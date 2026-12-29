@@ -43,7 +43,7 @@ engine in tests. [research.md](./research.md) gives the reason for each decision
 - The engine does not write to stdout or stderr.
 - RAM use for one response body is at most the RAM limit plus one chunk.
 
-**Scale/Scope**: 116 functional requirements, 6 user stories, and collections with 500 or more files
+**Scale/Scope**: 118 functional requirements, 6 user stories, and collections with 500 or more files
 
 ## Constitution Check
 

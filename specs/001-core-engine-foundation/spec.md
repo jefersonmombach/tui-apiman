@@ -45,6 +45,8 @@ requests.
 - Q: What should happen when a file contains a field that the official schema does not define? → A: The parser accepts the file and records a warning. The writer keeps the field. Invalid YAML and a known field with an incorrect type stay errors.
 - Q: Should the resolver support `{{process.env.NAME}}`? → A: Yes. It uses the `.env` value of `NAME`. It reads the process environment only when the active environment declares `NAME` with the `secret: true` flag.
 - Q: Does a request without the `auth` field inherit authentication? → A: No. Only `auth: inherit` inherits. A request without `auth` sends no credentials.
+- Q: Which `.env` file applies when no environment supplies `dotEnvFilePath`? → A: The `.env` file in the collection root directory applies, if it exists. If it does not exist, the run continues without `.env` values.
+- Q: How does the loader use a `dotEnvFilePath` value? → A: A relative path starts at the collection root directory. A missing file gives a structured not-found error, because the user selected that file.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -475,6 +477,11 @@ Clarified behavior:
   support. It MUST NOT send that request.
 - **FR-116**: The resolver MUST replace `{{process.env.NAME}}` with the `.env` value of `NAME`. FR-093
   controls access to the process environment for this form.
+- **FR-117**: If the active environment has no `dotEnvFilePath`, or no environment is active, `apiman-core`
+  MUST use the `.env` file in the collection root directory. A missing default file MUST NOT cause an error.
+- **FR-118**: `apiman-core` MUST resolve a relative `dotEnvFilePath` from the collection root directory. If that
+  file does not exist, `apiman-core` MUST return a structured not-found `CoreError`. FR-088 also applies to
+  this path.
 
 ### Key Entities
 

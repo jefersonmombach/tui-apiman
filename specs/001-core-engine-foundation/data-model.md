@@ -94,6 +94,10 @@ A capture comes from an action with type `set-variable`, phase `after-response`,
 - `Variable` contains `name`, `value`, `secret`, and `disabled`.
 - If a value has variants, the selected variant applies. Without a selection, the first variant applies.
 - `Environment` contains `name`, a list of `Variable`, and an optional `.env` path.
+- Without a `.env` path or an active environment, the `.env` file in the collection root directory applies.
+  If this default file does not exist, the `.env` scope is empty (FR-117).
+- A relative `.env` path starts at the collection root directory. A missing file gives `CoreError::NotFound`
+  (FR-118).
 - A disabled variable is not visible to the resolver.
 
 The resolver uses the first value in this order:
