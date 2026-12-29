@@ -268,7 +268,8 @@ Unknown keys come last, in source order.
 `RunReport.warnings` contains the warnings for collection, folder, and environment files. A step contains the
 warnings for its request file.
 
-The report limits `actual` to 256 characters. It masks `actual` and `expected` for a sensitive header. During the
+The report limits `actual` to 256 characters. An assertion on the full body (`res.body`) has no `actual`, because
+a report must not contain a full response body (FR-095). It masks `actual` and `expected` for a sensitive header. During the
 run, the engine keeps up to 4,096 characters of `actual`. The final pass redacts, sanitizes, and then shortens
 this text.
 

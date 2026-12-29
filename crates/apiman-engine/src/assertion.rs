@@ -157,12 +157,15 @@ pub(crate) fn evaluate(assertion: &Assertion, values: &ResponseValues<'_>) -> Ou
     };
     let result = target.and_then(|target| {
         let actual = values.get(&target, &assertion.expression)?;
-        outcome.actual = Some(
-            value_text(&actual)
-                .chars()
-                .take(KEPT_ACTUAL_CHARS)
-                .collect(),
-        );
+        // A report must not contain a full response body (FR-095).
+        if !matches!(&target, Target::Body(path) if path.is_empty()) {
+            outcome.actual = Some(
+                value_text(&actual)
+                    .chars()
+                    .take(KEPT_ACTUAL_CHARS)
+                    .collect(),
+            );
+        }
         let expected = assertion.value.as_deref().unwrap_or_default();
         holds(operator, &actual, expected, outcome.header.is_some())
     });
@@ -277,6 +280,23 @@ mod tests {
         ] {
             let result = key(&response, expression, operator, value);
             assert_eq!(result, expected, "{expression} {operator} {value}");
+        }
+    }
+
+    #[test]
+    fn keeps_no_full_body() {
+        for body in [r#"{"a":"b"}"#, "plain"] {
+            let response = response(1024, body);
+            let values = ResponseValues::new(&response);
+            let assertion = Assertion {
+                expression: "res.body".into(),
+                operator: "eq".into(),
+                value: Some("x".into()),
+                disabled: false,
+            };
+            let outcome = evaluate(&assertion, &values);
+            assert_eq!(outcome.actual, None, "{body}");
+            assert_eq!(outcome.error.unwrap().key(), "error.assertion.failed");
         }
     }
 

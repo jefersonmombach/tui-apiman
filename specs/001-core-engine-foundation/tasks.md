@@ -344,3 +344,12 @@ US1 alone gives no function to a user. US1 and US2 together are the first useful
 - Stop at a checkpoint to validate a story.
 - If a task needs a public function that the contracts do not contain, update the contract in the same commit.
   T038 and T040 need such functions.
+
+## Phase 10: Convergence
+
+- [ ] T070 CRITICAL: Remove the English limit names from the error arguments of `apiman-core`. Examples are `file size`, `directory depth`, `nodes`, and `expansions`. Use a translation key for each limit, and keep the text in `en.yml` per Constitution III and FR-057 (contradicts)
+- [ ] T071 Record a step with the status `error` for each folder that the scan cannot read or that exceeds the depth limit. The run of such a folder now returns `passed` with zero steps. Add a test to `crates/apiman-engine/tests/run.rs` per FR-071 and FR-078 (partial)
+- [ ] T072 Put into `RunReport.warnings` only the warnings of the files that apply to the current run. A `Collection` now keeps the warnings of earlier runs, also of other environments. Add a test per data-model: `RunReport` (contradicts)
+- [ ] T073 Report an incorrect type in the default settings of `folder.yml` or `opencollection.yml` with the path of that file. The error now names the request file. Also reject a protocol section of `settings` that is not a mapping per spec: Edge Cases, incorrect type in a known field (partial)
+- [ ] T074 Keep the description and the unknown keys of a header, variable, assertion, or capture that the caller renames. A save now drops them. Add a test to `crates/apiman-core/tests/write.rs` per FR-084 and FR-114 (partial)
+- [X] T075 Prevent a full response body in `AssertionResult.actual`. A `res.body` assertion now puts a body of 256 characters or less into the report. Omit the value for this target, or amend FR-095 with maintainer approval per FR-095 (contradicts)
