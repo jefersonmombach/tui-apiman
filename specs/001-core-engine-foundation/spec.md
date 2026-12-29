@@ -32,6 +32,16 @@ requests.
 - The legacy `.bru` file format
 - Request scripting and script runtimes
 
+## Clarifications
+
+### Session 2026-12-29
+
+- Q: When the application saves a request file that contains hand-written YAML comments, what should happen to those comments? → A: The writer returns a structured error if the save deletes comments, unless the caller explicitly permits the loss.
+- Q: If a request file changes on disk after the application opens it, what should happen when the application saves its own version? → A: The writer detects the change and returns a structured conflict error. The caller can reload the file or explicitly overwrite it.
+- Q: When a response is too large for the RAM limit and is stored on disk, how should the engine evaluate assertions and captures that read the response body? → A: Each body assertion and body capture fails with a clear "body exceeds the RAM limit" error. Other assertions run normally.
+- Q: When a caller cancels a collection run that is in progress, what should the engine do with the active request and the report? → A: The engine stops the active request immediately. It returns a partial report that marks the run as cancelled and the remaining steps as skipped.
+- Q: Should the redactor mask very short `.env` values, such as `1`, `dev`, or `8080`, everywhere they appear in logs and reports? → A: The redactor masks `.env` values of 6 or more characters. It always masks non-empty values of `secret: true` variables, whatever their length.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Build an Isolated Workspace (Priority: P1)
@@ -96,6 +106,10 @@ direct harm to users.
    identical bytes.
 5. **Given** a request file with sections that this feature does not use, **When** the caller edits and
    writes it, **Then** the writer keeps those sections.
+6. **Given** a YAML file with comments, **When** the caller writes it without permission to delete
+   comments, **Then** the writer returns a `CoreError` and the file stays intact.
+7. **Given** a file that changed on disk after the loader opened it, **When** the caller writes it,
+   **Then** the writer returns a conflict `CoreError` and the file stays intact.
 
 ---
 
@@ -162,6 +176,10 @@ formats.
    JSON and valid JUnit XML.
 5. **Given** a failed step and `stop_on_failure` set to true, **When** the engine records the failure,
    **Then** the engine does not run the remaining steps.
+6. **Given** a response body on disk, **When** the engine evaluates the step, **Then** body assertions
+   fail with a RAM limit error and other assertions run normally.
+7. **Given** a run in progress, **When** the caller cancels it, **Then** the engine stops the active
+   request and returns a partial report with cancelled status.
 
 ### Edge Cases
 
@@ -176,13 +194,22 @@ Collection files:
 - **Temporary file from an interrupted write**: The startup scan ignores the file.
 - **One damaged file in a collection**: The scan records an error for that item and continues.
 - **Link to a location outside the collection**: The loader does not follow the link.
+- **YAML comments in the target file**: The writer returns a `CoreError` unless the caller permits the
+  comment loss.
+- **File changed or deleted on disk after the caller opened it**: The writer returns a conflict
+  `CoreError` unless the caller permits the overwrite.
 
 Responses and variables:
 
 - **Response size equal to the RAM limit**: `ResponseBody` keeps the bytes in RAM.
 - **Response size 1 byte above the RAM limit**: `ResponseBody` writes the bytes to disk.
+- **Body assertion or body capture for a response on disk**: The engine records a failure with a RAM limit
+  error. It does not load the body into RAM.
 - **Same variable in the collection and the `.env` file**: The resolver uses the `.env` value. The
-  redactor masks this value.
+  redactor applies FR-052 to this value.
+- **Short `.env` value such as `1` or `8080`**: The redactor does not mask the value unless the variable
+  has the `secret: true` flag.
+- **Empty secret value**: The redactor ignores the value and does not change the text.
 - **Variables that refer to each other in a loop**: The resolver returns a structured `CoreError`.
 - **Variable token inside a captured response value**: The resolver keeps the token as plain text.
 
@@ -196,6 +223,8 @@ Collection runs:
 
 - **Empty folder in a collection**: `CollectionRunner` completes the folder with zero counts and pass
   status.
+- **Cancellation before the first step**: `CollectionRunner` returns a cancelled report and marks all
+  steps as skipped.
 - **Unregistered protocol in a collection**: `CollectionRunner` records an error and checks
   `stop_on_failure`.
 - **Request file that contains a script**: `CollectionRunner` does not run the script. It records a
@@ -301,8 +330,8 @@ Collection runs:
   - `Cookie` and `Set-Cookie`
   - `X-API-Key` and `Api-Key`
 - **FR-051**: Callers MUST be able to add custom sensitive header names to the redaction rules.
-- **FR-052**: The redactor MUST mask the value of each variable with the `secret: true` flag. It MUST
-  also mask every value from a `.env` file.
+- **FR-052**: The redactor MUST mask each non-empty value of a variable with the `secret: true` flag. It
+  MUST also mask each `.env` value of 6 or more characters.
 - **FR-053**: The redactor MUST replace each redacted value with the fixed marker `[REDACTED]`.
 - **FR-054**: Reports MUST omit all header names and values when `skip_all_headers` is true.
 - **FR-055**: The sanitizer MUST escape ANSI escape sequences and control characters.
@@ -409,6 +438,28 @@ Execution:
 - **FR-102**: The engine MUST record a failed assertion for an unknown operator or an invalid
   expression.
 
+Clarified behavior:
+
+- **FR-103**: The writer MUST return a structured `CoreError` when a write deletes YAML comments from the
+  target file. The caller can explicitly permit the comment loss for each write.
+- **FR-104**: The writer MUST compare the target file with the content that the loader read. It MUST do
+  this check immediately before the rename.
+- **FR-105**: The writer MUST return a structured conflict `CoreError` when the target file changed or no
+  longer exists. The caller can reload the file or explicitly permit the overwrite.
+- **FR-106**: The engine MUST NOT load a response body from disk into RAM to evaluate assertions or
+  captures.
+- **FR-107**: The engine MUST record a failure for each body assertion and body capture when the body is
+  on disk. The i18n error key MUST identify the RAM limit as the cause.
+- **FR-108**: The engine MUST evaluate status, header, and time assertions normally when the body is on
+  disk.
+- **FR-109**: Callers MUST be able to cancel a run that is in progress.
+- **FR-110**: After a cancellation, the engine MUST stop the active request immediately. It MUST NOT
+  start another step.
+- **FR-111**: The engine MUST return a partial `RunReport` after a cancellation. The report MUST keep the
+  results of all completed steps.
+- **FR-112**: The partial `RunReport` MUST mark the run and the active step as cancelled. It MUST mark the
+  remaining steps as skipped.
+
 ### Key Entities
 
 - **ProtocolKind**: The identifier of a protocol. It is built-in or custom.
@@ -426,7 +477,8 @@ Execution:
 - **ProtocolUiDescriptor**: The metadata that a future interface uses to show one protocol.
 - **ExecutorRegistry**: The map from each `ProtocolKind` to its executor and its optional descriptor.
 - **RunOptions**: The settings of one run.
-- **RunReport**: The redacted result of one run. It contains step results and assertion results.
+- **RunReport**: The redacted result of one run. It contains step results and assertion results. A
+  cancelled run has a partial report.
 
 ## Success Criteria *(mandatory)*
 
@@ -473,14 +525,16 @@ OpenCollection format:
   the method, URL, parameters, body, and authentication.
 - The schema has no fields for the custom CA, the insecure TLS toggle, or the cookie jar toggle. The
   caller supplies these values at run time.
-- The writer does not keep YAML comments. The writer does not write a file when the model has no
-  changes.
+- The writer cannot keep YAML comments. FR-103 prevents a silent comment loss.
+- The writer does not write a file when the model has no changes.
 
 Variables and secrets:
 
 - The official schema does not store a value for a secret variable. The resolver looks for the value in
   the process environment first, and then in the `.env` file.
-- A `.env` file has no secret flag. For this reason, the redactor masks all `.env` values.
+- A `.env` file has no secret flag. For this reason, the redactor masks `.env` values by length
+  (FR-052).
+- A user who has a short secret in a `.env` file declares that variable with the `secret: true` flag.
 - The runner uses strict mode by default. In non-strict mode, the resolver keeps an undefined token
   unchanged.
 - Captures use the OpenCollection `set-variable` action after the response. Only the `runtime` scope is
