@@ -46,6 +46,32 @@ Rules for an executor:
 contains a payload path, a label key, a field kind, and an `EditorHint`. The field kinds are text, choice,
 toggle, key-value list, and multiline text. An `EditorHint` gives the content type, for example `json`.
 
+## Constructors and helpers
+
+```rust
+impl ProtocolKind {
+    pub fn new(kind: &str) -> Result<Self, CoreError>; // Custom identifiers
+    pub fn as_str(&self) -> &str;
+}
+
+impl RequestModel {
+    pub fn new(name: impl Into<String>, protocol: ProtocolKind) -> Self;
+}
+
+impl ResponseModel {
+    pub fn new(status: u32, headers: Vec<(String, String)>, elapsed: Duration, body: ResponseBody) -> Self;
+}
+
+impl PathAccess {
+    pub fn permit(&mut self, path: impl Into<PathBuf>);
+    pub fn check(&self, root: &Path, path: &Path) -> Result<PathBuf, CoreError>;
+}
+
+pub const DEFAULT_RAM_LIMIT: u64; // 10 MiB
+
+pub fn yaml::parse::parse(text: &str, path: &Path) -> Result<Parsed, CoreError>;
+```
+
 ## Response storage
 
 ```rust
@@ -58,6 +84,7 @@ impl ResponseBodyWriter {
 impl ResponseBody {
     pub fn len(&self) -> u64;
     pub fn is_on_disk(&self) -> bool;
+    pub fn is_empty(&self) -> bool;
     pub fn bytes(&self) -> Option<&[u8]>;
     pub fn reader(&self) -> Result<Box<dyn Read + Send + '_>, CoreError>;
 }

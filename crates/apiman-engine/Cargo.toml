@@ -1,0 +1,21 @@
+[package]
+name = "apiman-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+apiman-core.workspace = true
+regex-lite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "sync", "time"] }
+
+[dev-dependencies]
+jsonschema.workspace = true
+roxmltree.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "test-util"] }
+
+[lints]
+workspace = true

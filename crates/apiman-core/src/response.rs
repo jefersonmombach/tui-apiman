@@ -1,0 +1,220 @@
+//! Response models and bounded body storage.
+
+use std::fmt;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use tempfile::NamedTempFile;
+
+use crate::error::CoreError;
+
+/// The default RAM limit of one response body.
+pub const DEFAULT_RAM_LIMIT: u64 = 10 * 1024 * 1024;
+
+/// Receives a response body in chunks. It moves the data to a file above the RAM limit.
+pub struct ResponseBodyWriter {
+    ram_limit: u64,
+    temp_dir: Option<PathBuf>,
+    buffer: Vec<u8>,
+    file: Option<NamedTempFile>,
+    length: u64,
+}
+
+impl ResponseBodyWriter {
+    /// `temp_dir` of `None` selects the system temporary directory.
+    pub fn new(ram_limit: u64, temp_dir: Option<&Path>) -> Self {
+        Self {
+            ram_limit,
+            temp_dir: temp_dir.map(Path::to_path_buf),
+            buffer: Vec::new(),
+            file: None,
+            length: 0,
+        }
+    }
+
+    /// Adds one chunk.
+    pub fn write_chunk(&mut self, chunk: &[u8]) -> Result<(), CoreError> {
+        let length = self.length + chunk.len() as u64;
+        if self.file.is_none() && length <= self.ram_limit {
+            self.reserve(chunk.len());
+            self.buffer.extend_from_slice(chunk);
+        } else {
+            self.write_to_file(chunk)?;
+        }
+        self.length = length;
+        Ok(())
+    }
+
+    /// Grows the buffer, but never beyond the RAM limit.
+    fn reserve(&mut self, additional: usize) {
+        let needed = self.buffer.len() + additional;
+        if needed > self.buffer.capacity() {
+            let limit = usize::try_from(self.ram_limit).unwrap_or(usize::MAX);
+            let target = self
+                .buffer
+                .capacity()
+                .saturating_mul(2)
+                .max(needed)
+                .min(limit);
+            self.buffer.reserve_exact(target - self.buffer.len());
+        }
+    }
+
+    fn write_to_file(&mut self, chunk: &[u8]) -> Result<(), CoreError> {
+        let directory = self.temp_dir.clone().unwrap_or_else(std::env::temp_dir);
+        let fail = |error: io::Error| CoreError::io(&directory, &error);
+        let file = match &mut self.file {
+            Some(file) => file,
+            empty => {
+                // `tempfile` creates the file with access for the current user only.
+                let mut file = NamedTempFile::new_in(&directory).map_err(fail)?;
+                file.write_all(&self.buffer).map_err(fail)?;
+                self.buffer = Vec::new();
+                empty.insert(file)
+            }
+        };
+        file.write_all(chunk).map_err(fail)
+    }
+
+    /// Completes the body.
+    pub fn finish(self) -> Result<ResponseBody, CoreError> {
+        let storage = match self.file {
+            Some(file) => Storage::Disk {
+                file,
+                length: self.length,
+            },
+            None => Storage::Memory(self.buffer),
+        };
+        Ok(ResponseBody(storage))
+    }
+}
+
+/// The bytes of one response, in RAM or in a temporary file. A drop deletes the file.
+pub struct ResponseBody(Storage);
+
+enum Storage {
+    Memory(Vec<u8>),
+    Disk { file: NamedTempFile, length: u64 },
+}
+
+impl ResponseBody {
+    /// The number of bytes.
+    pub fn len(&self) -> u64 {
+        match &self.0 {
+            Storage::Memory(bytes) => bytes.len() as u64,
+            Storage::Disk { length, .. } => *length,
+        }
+    }
+
+    /// True for a body without bytes.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// True when the bytes are in a temporary file.
+    pub fn is_on_disk(&self) -> bool {
+        matches!(self.0, Storage::Disk { .. })
+    }
+
+    /// The bytes of a body in RAM. A body on disk gives `None`.
+    pub fn bytes(&self) -> Option<&[u8]> {
+        match &self.0 {
+            Storage::Memory(bytes) => Some(bytes),
+            Storage::Disk { .. } => None,
+        }
+    }
+
+    /// Reads the body from the start.
+    pub fn reader(&self) -> Result<Box<dyn Read + Send + '_>, CoreError> {
+        match &self.0 {
+            Storage::Memory(bytes) => Ok(Box::new(bytes.as_slice())),
+            Storage::Disk { file, .. } => {
+                let handle: File = file
+                    .reopen()
+                    .map_err(|error| CoreError::io(file.path(), &error))?;
+                Ok(Box::new(handle))
+            }
+        }
+    }
+}
+
+impl fmt::Debug for ResponseBody {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResponseBody")
+            .field("length", &self.len())
+            .field("on_disk", &self.is_on_disk())
+            .finish()
+    }
+}
+
+/// The result of one request.
+pub struct ResponseModel {
+    /// The protocol crate selects the code.
+    pub status: u32,
+    /// Names and values. Repeated headers stay.
+    pub headers: Vec<(String, String)>,
+    pub elapsed: Duration,
+    pub byte_size: u64,
+    pub body: ResponseBody,
+}
+
+impl ResponseModel {
+    /// Creates a response. The byte size is the body size.
+    pub fn new(
+        status: u32,
+        headers: Vec<(String, String)>,
+        elapsed: Duration,
+        body: ResponseBody,
+    ) -> Self {
+        Self {
+            status,
+            headers,
+            elapsed,
+            byte_size: body.len(),
+            body,
+        }
+    }
+}
+
+impl fmt::Debug for ResponseModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("ResponseModel")
+            .field("status", &self.status)
+            .field("header_names", &names)
+            .field("elapsed", &self.elapsed)
+            .field("body", &self.body)
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buffer_capacity_stays_within_the_limit() {
+        let mut writer = ResponseBodyWriter::new(100, None);
+        for _ in 0..10 {
+            writer.write_chunk(&[0; 10]).unwrap();
+            assert!(writer.buffer.capacity() <= 100);
+        }
+        assert!(writer.file.is_none());
+        writer.write_chunk(&[0; 1]).unwrap();
+        assert_eq!(writer.buffer.capacity(), 0);
+        assert_eq!(writer.finish().unwrap().len(), 101);
+    }
+
+    #[test]
+    fn model_takes_the_size_of_the_body() {
+        let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
+        writer.write_chunk(b"abc").unwrap();
+        let body = writer.finish().unwrap();
+        let headers = vec![("Set-Cookie".to_owned(), "s3cret".to_owned())];
+        let response = ResponseModel::new(200, headers, Duration::ZERO, body);
+        assert_eq!(response.byte_size, 3);
+        assert!(!format!("{response:?}").contains("s3cret"));
+    }
+}

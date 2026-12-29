@@ -43,10 +43,10 @@ them.
 
 **Purpose**: Create the workspace and the module files.
 
-- [ ] T001 Create `.gitignore` with `/target`. Create `.gitattributes` with `* text=auto eol=lf`, so that fixture bytes are equal on all platforms.
-- [ ] T002 Create the workspace in `Cargo.toml`, `crates/apiman-core/Cargo.toml`, and `crates/apiman-engine/Cargo.toml`, with an empty `src/lib.rs` in each crate. Set resolver 3, edition 2024, and `rust-version = "1.88"` (R1). Declare the dependencies from the plan table in `[workspace.dependencies]`. Use `jsonschema` without default features (R16). Give Tokio only the `time`, `sync`, and `macros` features at run time (R8, FR-006). Deny `unsafe_code`, `clippy::print_stdout`, and `clippy::print_stderr` in `[workspace.lints]`. Each crate inherits these lints. Commit `Cargo.lock`. Run `cargo +1.88 check --workspace --all-targets --locked` and correct each version that needs a newer compiler, also for test dependencies (FR-001, FR-002, FR-007, FR-009).
-- [ ] T003 [P] Declare all modules from the plan tree in `crates/apiman-core/src/lib.rs`. Add a `limits` module at `crates/apiman-core/src/limits.rs`. Create each module file with one module comment, and declare the submodules in `yaml/mod.rs`, `collection/mod.rs`, and `variables/mod.rs`.
-- [ ] T004 [P] Declare all modules from the plan tree in `crates/apiman-engine/src/lib.rs`. Create each module file with one module comment, and declare the submodules in `crates/apiman-engine/src/report/mod.rs`.
+- [X] T001 Create `.gitignore` with `/target`. Create `.gitattributes` with `* text=auto eol=lf`, so that fixture bytes are equal on all platforms.
+- [X] T002 Create the workspace in `Cargo.toml`, `crates/apiman-core/Cargo.toml`, and `crates/apiman-engine/Cargo.toml`, with an empty `src/lib.rs` in each crate. Set resolver 3, edition 2024, and `rust-version = "1.88"` (R1). Declare the dependencies from the plan table in `[workspace.dependencies]`. Use `jsonschema` without default features (R16). Give Tokio only the `time`, `sync`, and `macros` features at run time (R8, FR-006). Deny `unsafe_code`, `clippy::print_stdout`, and `clippy::print_stderr` in `[workspace.lints]`. Each crate inherits these lints. Commit `Cargo.lock`. Run `cargo +1.88 check --workspace --all-targets --locked` and correct each version that needs a newer compiler, also for test dependencies (FR-001, FR-002, FR-007, FR-009).
+- [X] T003 [P] Declare all modules from the plan tree in `crates/apiman-core/src/lib.rs`. Add a `limits` module at `crates/apiman-core/src/limits.rs`. Create each module file with one module comment, and declare the submodules in `yaml/mod.rs`, `collection/mod.rs`, and `variables/mod.rs`.
+- [X] T004 [P] Declare all modules from the plan tree in `crates/apiman-engine/src/lib.rs`. Create each module file with one module comment, and declare the submodules in `crates/apiman-engine/src/report/mod.rs`.
 
 ---
 
@@ -56,13 +56,13 @@ them.
 
 **⚠️ CRITICAL**: User Stories 2 to 6 need this phase. User Story 1 needs only Phase 1.
 
-- [ ] T005 [P] Define each limit from the "Input limits" table in `data-model.md` as a named constant in `crates/apiman-core/src/limits.rs`.
-- [ ] T006 [P] Implement `CoreError` in `crates/apiman-core/src/error.rs` with the variants, keys, and arguments from the table in `contracts/core-api.md`. `Display` shows only the key. Add a `KEYS` constant that lists all static keys. Use an exhaustive `match` in `key()`. Add `FileWarning` with `key()` and `args()` in the same file (FR-066).
-- [ ] T007 [P] Write the English text for every key in `crates/apiman-core/i18n/en.yml`. Include the `CoreError` keys from `contracts/core-api.md`. Include the `EngineError` keys and the four warning keys from `contracts/engine-api.md`. Use a flat map and `{name}` arguments (R13).
-- [ ] T008 [P] Implement the `Node` tree in `crates/apiman-core/src/yaml/mod.rs` as `data-model.md` defines for `Node`. Add typed scalar reads (YAML 1.2 core schema), key lookup, path lookup, and ordered insert. Plain scalars keep their source text (R3).
-- [ ] T009 Implement the event parser in `crates/apiman-core/src/yaml/parse.rs` with `granit-parser` (R2). Return the `Node` tree and the comment count. Expand aliases into copies. Reject duplicate keys, complex keys, custom tags, and more than one document. Apply the limits from T005 to size, depth, and node count. Test an alias bomb and deep nesting (FR-047, FR-089). Depends on T005, T006, and T008.
-- [ ] T010 [P] Define the `Variable` and `Environment` types in `crates/apiman-core/src/variables/environment.rs`. Follow these fields in `data-model.md`: `Variable.name`, `Variable.value`, `Variable.secret`, `Variable.disabled`, and the content of `Environment`. Add the client certificates of the environment. Write a manual `Debug` that shows `[REDACTED]` for values.
-- [ ] T011 Implement `PathAccess` in `crates/apiman-core/src/collection/mod.rs`. It makes a path canonical and returns `CoreError::OutsideCollection` for a path outside the root, unless the caller permits the path. It is empty by default (FR-088). Depends on T006.
+- [X] T005 [P] Define each limit from the "Input limits" table in `data-model.md` as a named constant in `crates/apiman-core/src/limits.rs`.
+- [X] T006 [P] Implement `CoreError` in `crates/apiman-core/src/error.rs` with the variants, keys, and arguments from the table in `contracts/core-api.md`. `Display` shows only the key. Add a `KEYS` constant that lists all static keys. Use an exhaustive `match` in `key()`. Add `FileWarning` with `key()` and `args()` in the same file (FR-066).
+- [X] T007 [P] Write the English text for every key in `crates/apiman-core/i18n/en.yml`. Include the `CoreError` keys from `contracts/core-api.md`. Include the `EngineError` keys and the four warning keys from `contracts/engine-api.md`. Use a flat map and `{name}` arguments (R13).
+- [X] T008 [P] Implement the `Node` tree in `crates/apiman-core/src/yaml/mod.rs` as `data-model.md` defines for `Node`. Add typed scalar reads (YAML 1.2 core schema), key lookup, path lookup, and ordered insert. Plain scalars keep their source text (R3).
+- [X] T009 Implement the event parser in `crates/apiman-core/src/yaml/parse.rs` with `granit-parser` (R2). Return the `Node` tree and the comment count. Expand aliases into copies. Reject duplicate keys, complex keys, custom tags, and more than one document. Apply the limits from T005 to size, depth, and node count. Test an alias bomb and deep nesting (FR-047, FR-089). Depends on T005, T006, and T008.
+- [X] T010 [P] Define the `Variable` and `Environment` types in `crates/apiman-core/src/variables/environment.rs`. Follow these fields in `data-model.md`: `Variable.name`, `Variable.value`, `Variable.secret`, `Variable.disabled`, and the content of `Environment`. Add the client certificates of the environment. Write a manual `Debug` that shows `[REDACTED]` for values.
+- [X] T011 Implement `PathAccess` in `crates/apiman-core/src/collection/mod.rs`. It makes a path canonical and returns `CoreError::OutsideCollection` for a path outside the root, unless the caller permits the path. It is empty by default (FR-088). Depends on T006.
 
 **Checkpoint**: The parser reads `en.yml` in a unit test. All story phases can use the shared types.
 
@@ -74,9 +74,9 @@ them.
 
 **Independent Test**: Run `cargo test --workspace --test boundaries`. Examine `cargo tree` for each crate.
 
-- [ ] T012 [P] [US1] Add `[profile.release]` with `lto = true`, `codegen-units = 1`, and `strip = true` in `Cargo.toml`. Run `cargo build --release --workspace` (FR-003).
-- [ ] T013 [P] [US1] Write `crates/apiman-core/tests/boundaries.rs`. Run `cargo tree -p apiman-core --edges normal --prefix none --offline --locked` with the `CARGO` variable. Compare the direct dependencies with the plan table. Reject network, protocol, TUI, and async runtime crates in the full tree (FR-004, SC-004).
-- [ ] T014 [P] [US1] Write `crates/apiman-engine/tests/boundaries.rs` with the same method. Reject TUI crates and `apiman-proto-*` crates (FR-005, SC-005). Run `cargo tree` with `--edges normal,features`. Confirm that the `net`, `rt`, `process`, and `full` Tokio features are off (FR-006).
+- [X] T012 [P] [US1] Add `[profile.release]` with `lto = true`, `codegen-units = 1`, and `strip = true` in `Cargo.toml`. Run `cargo build --release --workspace` (FR-003).
+- [X] T013 [P] [US1] Write `crates/apiman-core/tests/boundaries.rs`. Run `cargo tree -p apiman-core --edges normal --prefix none --offline --locked` with the `CARGO` variable. Compare the direct dependencies with the plan table. Reject network, protocol, TUI, and async runtime crates in the full tree (FR-004, SC-004).
+- [X] T014 [P] [US1] Write `crates/apiman-engine/tests/boundaries.rs` with the same method. Reject TUI crates and `apiman-proto-*` crates (FR-005, SC-005). Run `cargo tree` with `--edges normal,features`. Confirm that the `net`, `rt`, `process`, and `full` Tokio features are off (FR-006).
 
 **Checkpoint**: User Story 1 is complete. The quality checks pass for both crates.
 
@@ -90,21 +90,21 @@ them.
 
 ### Implementation for User Story 2
 
-- [ ] T015 [US2] Implement `ProtocolKind` in `crates/apiman-core/src/protocol.rs`. Follow the `ProtocolKind` rules in `data-model.md`. An invalid custom identifier returns `CoreError::InvalidProtocolKind` (FR-010, FR-011).
-- [ ] T016 [US2] Implement the request types in `crates/apiman-core/src/request.rs`. Depends on T008, T010, and T015 (FR-012 to FR-017).
+- [X] T015 [US2] Implement `ProtocolKind` in `crates/apiman-core/src/protocol.rs`. Follow the `ProtocolKind` rules in `data-model.md`. An invalid custom identifier returns `CoreError::InvalidProtocolKind` (FR-010, FR-011).
+- [X] T016 [US2] Implement the request types in `crates/apiman-core/src/request.rs`. Depends on T008, T010, and T015 (FR-012 to FR-017).
   - Follow these fields in `data-model.md`: `RequestModel.name`, `RequestModel.protocol`, `RequestModel.folder_path`, `RequestModel.headers`, `RequestModel.payload`, `RequestModel.tags`, `RequestModel.variables`, `RequestModel.assertions`, `RequestModel.captures`, and `RequestModel.options`.
   - Follow the defaults of these fields in `data-model.md`: `RequestOptions.timeout`, `RequestOptions.max_redirects`, `RequestOptions.use_system_proxy`, `RequestOptions.use_cookie_jar`, `RequestOptions.ca_path`, `RequestOptions.use_default_trust_store`, `RequestOptions.client_certificates`, and `RequestOptions.allow_insecure_tls`.
   - Follow these fields in `data-model.md`: `Assertion.expression`, `Assertion.operator`, `Assertion.value`, `Assertion.disabled`, `Capture.variable`, `Capture.expression`, `Capture.disabled`, `Header.name`, `Header.value`, `Header.disabled`, and the content of `ClientCertificate`.
   - Hide the certificate passphrase, the header values, and the payload in `Debug` output.
-- [ ] T017 [P] [US2] Implement `ResponseBodyWriter`, `ResponseBody`, and `ResponseModel` in `crates/apiman-core/src/response.rs` with the signatures from `contracts/core-api.md`. Follow the `ResponseBody` state rules in `data-model.md` and R9. Follow these fields in `data-model.md`: `ResponseModel.status`, `ResponseModel.headers`, `ResponseModel.elapsed`, `ResponseModel.byte_size`, and `ResponseModel.body` (FR-018, FR-024 to FR-027, FR-090, FR-091). Depends on T006.
-- [ ] T018 [US2] Add `BoxFuture`, `ProtocolExecutor`, `ExecutionContext`, `ProtocolUiDescriptor`, `TabDescriptor`, `FieldDescriptor`, and `EditorHint` to `crates/apiman-core/src/protocol.rs`. Use the signatures from `contracts/core-api.md` and R7. Write the executor rules from the contract as API documentation, with the drop rule and the FR-115 rule (FR-019 to FR-023). Depends on T016 and T017.
-- [ ] T019 [P] [US2] Implement `EngineError` in `crates/apiman-engine/src/error.rs` with the variants and keys from the table in `contracts/engine-api.md`. Add a `KEYS` constant and an exhaustive `match`, as in T006 (FR-066).
-- [ ] T020 [US2] Implement `ExecutorRegistry` in `crates/apiman-engine/src/registry.rs` with the signatures from `contracts/engine-api.md`. A missing kind returns `UnregisteredProtocol`. A second registration returns `DuplicateProtocol` (FR-068 to FR-070). Depends on T018 and T019.
+- [X] T017 [P] [US2] Implement `ResponseBodyWriter`, `ResponseBody`, and `ResponseModel` in `crates/apiman-core/src/response.rs` with the signatures from `contracts/core-api.md`. Follow the `ResponseBody` state rules in `data-model.md` and R9. Follow these fields in `data-model.md`: `ResponseModel.status`, `ResponseModel.headers`, `ResponseModel.elapsed`, `ResponseModel.byte_size`, and `ResponseModel.body` (FR-018, FR-024 to FR-027, FR-090, FR-091). Depends on T006.
+- [X] T018 [US2] Add `BoxFuture`, `ProtocolExecutor`, `ExecutionContext`, `ProtocolUiDescriptor`, `TabDescriptor`, `FieldDescriptor`, and `EditorHint` to `crates/apiman-core/src/protocol.rs`. Use the signatures from `contracts/core-api.md` and R7. Write the executor rules from the contract as API documentation, with the drop rule and the FR-115 rule (FR-019 to FR-023). Depends on T016 and T017.
+- [X] T019 [P] [US2] Implement `EngineError` in `crates/apiman-engine/src/error.rs` with the variants and keys from the table in `contracts/engine-api.md`. Add a `KEYS` constant and an exhaustive `match`, as in T006 (FR-066).
+- [X] T020 [US2] Implement `ExecutorRegistry` in `crates/apiman-engine/src/registry.rs` with the signatures from `contracts/engine-api.md`. A missing kind returns `UnregisteredProtocol`. A second registration returns `DuplicateProtocol` (FR-068 to FR-070). Depends on T018 and T019.
 
 ### Tests for User Story 2
 
-- [ ] T021 [P] [US2] Write `crates/apiman-core/tests/response_body.rs`. Test sizes at the limit, 1 byte above the limit, and with many chunks. Test file deletion on drop, the selected directory, and mode `0600` on Unix (SC-010).
-- [ ] T022 [P] [US2] Write a fake `ProtocolExecutor` in `crates/apiman-engine/tests/support/mod.rs`. It returns scripted responses, records each received request, and can wait without an end. For an unsupported authentication type, it returns `CoreError::Protocol` and records no sent request (FR-115). Write `crates/apiman-engine/tests/registry.rs` with a custom `ProtocolKind`, a fake descriptor, a duplicate registration, and a missing kind.
+- [X] T021 [P] [US2] Write `crates/apiman-core/tests/response_body.rs`. Test sizes at the limit, 1 byte above the limit, and with many chunks. Test file deletion on drop, the selected directory, and mode `0600` on Unix (SC-010).
+- [X] T022 [P] [US2] Write a fake `ProtocolExecutor` in `crates/apiman-engine/tests/support/mod.rs`. It returns scripted responses, records each received request, and can wait without an end. For an unsupported authentication type, it returns `CoreError::Protocol` and records no sent request (FR-115). Write `crates/apiman-engine/tests/registry.rs` with a custom `ProtocolKind`, a fake descriptor, a duplicate registration, and a missing kind.
 
 **Checkpoint**: A fake protocol registers. `apiman-core` needs no edits for it.
 

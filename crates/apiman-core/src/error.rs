@@ -1,0 +1,249 @@
+//! Structured errors with i18n keys.
+
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Arguments of a translated message, as name and value pairs.
+pub type MessageArgs = Vec<(&'static str, String)>;
+
+/// A structured error of `apiman-core`.
+///
+/// `Display` shows only the translation key.
+#[derive(Clone, PartialEq, Eq)]
+pub enum CoreError {
+    /// A file system operation failed.
+    Io { path: PathBuf, detail: String },
+    /// A file does not exist.
+    NotFound { path: PathBuf },
+    /// A path leaves the collection directory without permission.
+    OutsideCollection { path: PathBuf },
+    /// The YAML text is not valid or uses an unsupported construct.
+    YamlSyntax {
+        path: PathBuf,
+        line: usize,
+        column: usize,
+    },
+    /// A known field has an incorrect type or value.
+    InvalidField { path: PathBuf, field: String },
+    /// An input exceeds a limit.
+    LimitExceeded { path: PathBuf, limit: String },
+    /// A write would delete comments.
+    CommentLoss { path: PathBuf, count: usize },
+    /// The target file changed after it was loaded.
+    WriteConflict { path: PathBuf },
+    /// A write would store a secret value.
+    SecretValue { path: PathBuf, name: String },
+    /// The file format has no section for this protocol.
+    UnsupportedProtocol { protocol: String },
+    /// A `.env` line is not valid. The line text is never stored.
+    DotenvSyntax { path: PathBuf, line: usize },
+    /// The environment does not exist.
+    UnknownEnvironment { name: String },
+    /// A variable has no value.
+    UndefinedVariable { name: String },
+    /// The caller did not permit a process environment variable.
+    ProcessVariableNotPermitted { name: String },
+    /// Variables refer to each other.
+    VariableLoop { names: Vec<String> },
+    /// A custom protocol identifier is not valid.
+    InvalidProtocolKind { kind: String },
+    /// A protocol executor failed.
+    Protocol {
+        key: &'static str,
+        args: MessageArgs,
+    },
+}
+
+impl CoreError {
+    /// All static translation keys. Executors supply their own keys.
+    pub const KEYS: &'static [&'static str] = &[
+        "error.io",
+        "error.file.not_found",
+        "error.file.outside_collection",
+        "error.yaml.syntax",
+        "error.yaml.invalid_field",
+        "error.limit_exceeded",
+        "error.write.comment_loss",
+        "error.write.conflict",
+        "error.write.secret_value",
+        "error.write.unsupported_protocol",
+        "error.dotenv.syntax",
+        "error.environment.unknown",
+        "error.variable.undefined",
+        "error.variable.process_not_permitted",
+        "error.variable.loop",
+        "error.protocol.invalid_kind",
+    ];
+
+    /// Creates an error from a failed file operation.
+    pub fn io(path: &Path, error: &io::Error) -> Self {
+        let path = path.to_path_buf();
+        if error.kind() == io::ErrorKind::NotFound {
+            Self::NotFound { path }
+        } else {
+            Self::Io {
+                path,
+                detail: error.to_string(),
+            }
+        }
+    }
+
+    /// The translation key.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::Io { .. } => "error.io",
+            Self::NotFound { .. } => "error.file.not_found",
+            Self::OutsideCollection { .. } => "error.file.outside_collection",
+            Self::YamlSyntax { .. } => "error.yaml.syntax",
+            Self::InvalidField { .. } => "error.yaml.invalid_field",
+            Self::LimitExceeded { .. } => "error.limit_exceeded",
+            Self::CommentLoss { .. } => "error.write.comment_loss",
+            Self::WriteConflict { .. } => "error.write.conflict",
+            Self::SecretValue { .. } => "error.write.secret_value",
+            Self::UnsupportedProtocol { .. } => "error.write.unsupported_protocol",
+            Self::DotenvSyntax { .. } => "error.dotenv.syntax",
+            Self::UnknownEnvironment { .. } => "error.environment.unknown",
+            Self::UndefinedVariable { .. } => "error.variable.undefined",
+            Self::ProcessVariableNotPermitted { .. } => "error.variable.process_not_permitted",
+            Self::VariableLoop { .. } => "error.variable.loop",
+            Self::InvalidProtocolKind { .. } => "error.protocol.invalid_kind",
+            Self::Protocol { key, .. } => key,
+        }
+    }
+
+    /// The arguments of the translated message.
+    pub fn args(&self) -> MessageArgs {
+        let show = |path: &Path| path.display().to_string();
+        match self {
+            Self::Io { path, detail } => vec![("path", show(path)), ("detail", detail.clone())],
+            Self::NotFound { path }
+            | Self::OutsideCollection { path }
+            | Self::WriteConflict { path } => vec![("path", show(path))],
+            Self::YamlSyntax { path, line, column } => vec![
+                ("path", show(path)),
+                ("line", line.to_string()),
+                ("column", column.to_string()),
+            ],
+            Self::InvalidField { path, field } => {
+                vec![("path", show(path)), ("field", field.clone())]
+            }
+            Self::LimitExceeded { path, limit } => {
+                vec![("path", show(path)), ("limit", limit.clone())]
+            }
+            Self::CommentLoss { path, count } => {
+                vec![("path", show(path)), ("count", count.to_string())]
+            }
+            Self::SecretValue { path, name } => {
+                vec![("path", show(path)), ("name", name.clone())]
+            }
+            Self::UnsupportedProtocol { protocol } => vec![("protocol", protocol.clone())],
+            Self::DotenvSyntax { path, line } => {
+                vec![("path", show(path)), ("line", line.to_string())]
+            }
+            Self::UnknownEnvironment { name }
+            | Self::UndefinedVariable { name }
+            | Self::ProcessVariableNotPermitted { name } => vec![("name", name.clone())],
+            Self::VariableLoop { names } => vec![("names", names.join(", "))],
+            Self::InvalidProtocolKind { kind } => vec![("kind", kind.clone())],
+            Self::Protocol { args, .. } => args.clone(),
+        }
+    }
+}
+
+impl fmt::Display for CoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.key())
+    }
+}
+
+impl fmt::Debug for CoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut args = self.args();
+        // Executor arguments can contain request data.
+        if matches!(self, Self::Protocol { .. }) {
+            for (_, value) in &mut args {
+                "[REDACTED]".clone_into(value);
+            }
+        }
+        f.debug_struct("CoreError")
+            .field("key", &self.key())
+            .field("args", &args)
+            .finish()
+    }
+}
+
+impl std::error::Error for CoreError {}
+
+/// A warning about one file. A warning does not stop an operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileWarning {
+    key: &'static str,
+    args: MessageArgs,
+}
+
+impl FileWarning {
+    /// Creates a warning with a translation key and arguments.
+    pub fn new(key: &'static str, args: MessageArgs) -> Self {
+        Self { key, args }
+    }
+
+    /// A warning for a field that the official schema does not define.
+    pub fn unknown_field(path: &Path, field: &str) -> Self {
+        Self::new(
+            "warning.unknown_field",
+            vec![
+                ("path", path.display().to_string()),
+                ("field", field.to_owned()),
+            ],
+        )
+    }
+
+    /// The translation key.
+    pub fn key(&self) -> &'static str {
+        self.key
+    }
+
+    /// The arguments of the translated message.
+    pub fn args(&self) -> &[(&'static str, String)] {
+        &self.args
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_shows_only_the_key() {
+        let error = CoreError::UndefinedVariable {
+            name: "token".into(),
+        };
+        assert_eq!(error.to_string(), "error.variable.undefined");
+        assert!(CoreError::KEYS.contains(&error.key()));
+        assert_eq!(error.args(), vec![("name", "token".to_owned())]);
+    }
+
+    #[test]
+    fn debug_hides_executor_arguments() {
+        let error = CoreError::Protocol {
+            key: "error.http.failed",
+            args: vec![("url", "http://user:pw@host".to_owned())],
+        };
+        assert!(!format!("{error:?}").contains("pw@host"));
+    }
+
+    #[test]
+    fn missing_file_maps_to_not_found() {
+        let source = io::Error::from(io::ErrorKind::NotFound);
+        let error = CoreError::io(Path::new("a.yml"), &source);
+        assert_eq!(error.key(), "error.file.not_found");
+    }
+
+    #[test]
+    fn unknown_field_warning_has_path_and_field() {
+        let warning = FileWarning::unknown_field(Path::new("a.yml"), "http.extra");
+        assert_eq!(warning.key(), "warning.unknown_field");
+        assert_eq!(warning.args()[1], ("field", "http.extra".to_owned()));
+    }
+}

@@ -207,6 +207,7 @@ Unknown keys come last, in source order.
 | YAML file size | 32 MiB |
 | YAML nesting depth | 64 levels |
 | Nodes in one document after alias expansion | 1,000,000 |
+| Text bytes in one document after alias expansion | 32 MiB |
 | Directory depth | 64 levels |
 | `.env` file size | 1 MiB |
 | Variable expansion depth | 64 levels |

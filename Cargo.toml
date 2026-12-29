@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/apiman-core", "crates/apiman-engine"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+
+[workspace.dependencies]
+apiman-core = { path = "crates/apiman-core" }
+granit-parser = "3.1"
+tempfile = "3"
+aho-corasick = "1"
+tokio = { version = "1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex-lite = "0.1"
+jsonschema = { version = "0.68", default-features = false }
+roxmltree = "0.21"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+print_stdout = "deny"
+print_stderr = "deny"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
