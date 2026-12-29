@@ -230,11 +230,11 @@ them.
 
 **Purpose**: Complete the documentation and verify the full feature.
 
-- [ ] T065 [P] Write crate documentation in `crates/apiman-core/src/lib.rs` and `crates/apiman-engine/src/lib.rs`. Add one compiled example that embeds the engine. Do not print from the example (FR-082).
-- [ ] T066 [P] Update `README.md` with the project purpose, the two crates, the required Rust version, and the quality commands. Use ASD-STE100 rules.
-- [ ] T067 [P] Add an ignored timing test to `crates/apiman-core/tests/scan.rs`. It scans 500 files of 200 KB each. Run it in a release build and confirm a time of less than 100 ms.
-- [ ] T068 Run `cargo +1.88 test --workspace --locked`. Correct each dependency version in `Cargo.toml` that needs a newer compiler.
-- [ ] T069 Do all steps in `specs/001-core-engine-foundation/quickstart.md`, with the manual write check. Correct each difference between the result and the guide.
+- [X] T065 [P] Write crate documentation in `crates/apiman-core/src/lib.rs` and `crates/apiman-engine/src/lib.rs`. Add one compiled example that embeds the engine. Do not print from the example (FR-082).
+- [X] T066 [P] Update `README.md` with the project purpose, the two crates, the required Rust version, and the quality commands. Use ASD-STE100 rules.
+- [X] T067 [P] Add an ignored timing test to `crates/apiman-core/tests/scan.rs`. It scans 500 files of 200 KB each. Run it in a release build and confirm a time of less than 100 ms.
+- [X] T068 Run `cargo +1.88 test --workspace --locked`. Correct each dependency version in `Cargo.toml` that needs a newer compiler.
+- [X] T069 Do all steps in `specs/001-core-engine-foundation/quickstart.md`, with the manual write check. Correct each difference between the result and the guide.
 
 ---
 

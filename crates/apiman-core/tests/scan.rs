@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use apiman_core::collection::{Collection, IndexItem, ItemKind, PathAccess};
 use apiman_core::protocol::ProtocolKind;
@@ -41,6 +42,27 @@ fn reads_no_bodies() {
     assert!(collection.items().iter().all(|item| item.error.is_none()));
     let error = collection.open(collection.items()[0].id).unwrap_err();
     assert_eq!(error.key(), "error.yaml.syntax");
+}
+
+/// The performance goal of the plan. Run it in a release build:
+/// `cargo test --release -p apiman-core --test scan -- --ignored`
+#[test]
+#[ignore = "timing test for a release build"]
+fn scans_500_large_files_in_less_than_100_ms() {
+    let directory = tempfile::tempdir().unwrap();
+    let line = "      0123456789012345678901234567890123456789\n";
+    let body = line.repeat(200 * 1024 / line.len() + 1);
+    for index in 0..500 {
+        let text =
+            format!("info:\n  name: r{index}\n  type: http\n\nhttp:\n  body:\n    data: |\n{body}");
+        assert!(text.len() >= 200 * 1024);
+        write(directory.path(), &format!("r{index}.yml"), &text);
+    }
+    let start = Instant::now();
+    let collection = scan(directory.path());
+    let elapsed = start.elapsed();
+    assert_eq!(collection.items().len(), 500);
+    assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
 }
 
 #[test]
