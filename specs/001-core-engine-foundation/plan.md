@@ -43,7 +43,7 @@ engine in tests. [research.md](./research.md) gives the reason for each decision
 - The engine does not write to stdout or stderr.
 - RAM use for one response body is at most the RAM limit plus one chunk.
 
-**Scale/Scope**: 118 functional requirements, 6 user stories, and collections with 500 or more files
+**Scale/Scope**: 120 functional requirements, 6 user stories, and collections with 500 or more files
 
 ## Constitution Check
 
@@ -94,6 +94,7 @@ specs/001-core-engine-foundation/
 Cargo.toml                       # Workspace, shared versions, lints, release profile
 Cargo.lock
 .gitignore
+.gitattributes                   # Equal line endings on all platforms
 crates/
 ├── apiman-core/
 │   ├── Cargo.toml
@@ -101,6 +102,7 @@ crates/
 │   ├── src/
 │   │   ├── lib.rs
 │   │   ├── error.rs             # CoreError, i18n keys, and arguments
+│   │   ├── limits.rs            # Named constants for all input limits
 │   │   ├── protocol.rs          # ProtocolKind, ProtocolExecutor, ProtocolUiDescriptor
 │   │   ├── request.rs           # RequestModel, RequestOptions, Assertion, Capture
 │   │   ├── response.rs          # ResponseModel, ResponseBody, ResponseBodyWriter
@@ -164,13 +166,15 @@ module has one responsibility. Future protocol, TUI, and CLI crates become new m
 
 ## Implementation Order
 
-1. Create the workspace, lints, `CoreError`, and the i18n catalog (User Stories 1 and 5).
+1. Create the workspace, lints, `CoreError`, the English text file, and the YAML parser (User Story 1). Then add
+   the i18n catalog, which uses this parser (User Story 5).
 2. Add the protocol traits, models, and response storage (User Story 2).
-3. Add the YAML parser, emitter, and key table. Then add the scan and the atomic write (User Story 3).
+3. Add the YAML key table and emitter. Then add the scan and the atomic write (User Story 3).
 4. Add the redactor, sanitizer, `.env` parser, and variable resolver (User Story 4).
 5. Add the registry, runner, assertions, captures, and reports (User Story 6).
 
-User Stories 3 and 4 do not depend on each other, except for the YAML parser. Every user story needs step 1.
+User Stories 3 and 4 do not depend on each other. Both use the request types from step 2. Every user story needs
+step 1. [tasks.md](./tasks.md) gives the exact order.
 
 ## Design Rules
 
@@ -178,7 +182,7 @@ User Stories 3 and 4 do not depend on each other, except for the YAML parser. Ev
   the allocator test permits `unsafe` code.
 - **Errors**: Each error contains an i18n key and arguments. The `Display` output contains only the key.
 - **Debug output**: Types that contain secrets use a manual `Debug` implementation. It shows `[REDACTED]`.
-- **Limits**: One module defines all input limits as named constants. See
+- **Limits**: The `limits.rs` module defines all input limits as named constants. See
   [data-model.md](./data-model.md#input-limits).
 - **Links**: The scan does not follow directory links. It accepts a file link only when the target is inside
   the collection.

@@ -9,7 +9,8 @@ impl RunReport {
 }
 ```
 
-Both outputs are UTF-8 text. They contain no ANSI codes, control codes, captured values, or full bodies.
+Both outputs are UTF-8 text. They contain no ANSI codes, control codes, or full bodies.
+The redactor masks captured values of 6 or more characters.
 
 ## JSON
 
@@ -32,6 +33,12 @@ Both outputs are UTF-8 text. They contain no ANSI codes, control codes, captured
 - `classname` is the relative path of the request file.
 - `type` is the i18n key.
 - Time values are seconds with three decimal places.
+- The counts follow these rules. Each rule uses the values in the JSON summary and the step results:
+  - The number of `testsuite` elements equals `steps.total`.
+  - `tests` is the sum of the steps, the assertions, and the captures.
+  - `failures` is the sum of the failed assertions and the failed captures.
+  - `errors` equals `steps.error`.
+  - `skipped` is the sum of `steps.cancelled` and `steps.skipped`.
 - The first test case of each suite is the request itself. Its name is `request`.
 - A step with the status `error` adds one `error` element to the first test case.
 - A cancelled step and a skipped step add one `skipped` element. The `type` gives the reason.

@@ -36,7 +36,7 @@ A text identifier in an `Arc<str>` or a static string.
 
 | Field | Default | Source |
 |-------|---------|--------|
-| `timeout` | 30 seconds | `settings.timeout` in milliseconds. The value 0 means "not set". |
+| `timeout` | none | `settings.timeout` in milliseconds. The value 0 means "not set". |
 | `max_redirects` | 5 | `settings.maxRedirects`. If `followRedirects` is false, the value is 0. |
 | `use_system_proxy` | true | `config.proxy.disabled` |
 | `use_cookie_jar` | true | Run time only |
@@ -112,8 +112,14 @@ The resolver uses the first value in this order:
 | 6 | `.env` values | No |
 | 7 | Collection defaults | Yes |
 
-A secret environment variable has no value in the file. The resolver looks in the process environment first
-and then in the `.env` file. If both lack the value, the variable is undefined.
+A secret environment variable has no value in the file. The resolver uses these steps:
+
+1. If the caller permits the name, look in the process environment.
+2. Look in the `.env` file.
+3. If no value exists, the variable is undefined.
+
+If the caller does not permit the name and the `.env` file lacks it, strict mode returns
+`CoreError::ProcessVariableNotPermitted`. The resolver does not examine the process environment in this case.
 
 The token `{{process.env.NAME}}` uses only the `.env` value of `NAME`. If the active environment declares
 `NAME` with the `secret: true` flag, the rule for secret variables applies. No other scope applies.
@@ -174,6 +180,7 @@ The writer merges the model into the tree and returns one of these results:
 | Condition | Result |
 |-----------|--------|
 | The tree has no changes. | `Unchanged`, with no file access |
+| The model adds or changes the value of a `secret: true` variable. | `CoreError::SecretValue` (FR-120) |
 | The target differs from the fingerprint. | `CoreError::WriteConflict`, unless the caller permits it |
 | The target contains comments. | `CoreError::CommentLoss`, unless the caller permits it |
 | All checks pass. | `Written`, and the document gets a new fingerprint |
@@ -210,9 +217,13 @@ Unknown keys come last, in source order.
 - The header set contains the names in FR-050 and the names that the caller adds. Names use lowercase.
 - The value set contains these values:
   - Each non-empty value of a variable with the `secret: true` flag
+  - Each non-empty caller override for a variable with the `secret: true` flag
+  - Each other caller override of 6 or more characters
   - Each `.env` value of 6 or more characters
   - Each captured value of 6 or more characters
-  - Each non-empty certificate passphrase
+  - Each non-empty certificate passphrase, after variable substitution
+- For each value, the set also contains the percent-encoded form and the escaped JSON form (FR-119).
+- The redactor does not find other encodings, such as Base64.
 
 ### I18nCatalog
 
@@ -229,14 +240,16 @@ Unknown keys come last, in source order.
 |-------|---------|
 | `environment` | none |
 | `overrides` | empty map |
+| `process_variables` | empty list. It contains the process variable names that the caller permits (FR-093). |
 | `stop_on_failure` | false |
-| `timeout` | none. If the request also has a timeout, the lower value applies. |
+| `timeout` | none. If the request also has a timeout, the lower value applies. If both have no timeout, 30 seconds apply. |
 | `ram_limit` | 10 MiB |
 | `strict_variables` | true |
 | `skip_all_headers` | false |
 | `sensitive_headers` | empty list |
 | `temp_dir` | system temporary directory |
-| `tls` and `use_cookie_jar` | The run time defaults in `RequestOptions` |
+| `tls` | `TlsOptions` with `ca_path`, `use_default_trust_store`, and `allow_insecure_tls`. The defaults are equal to the defaults in `RequestOptions`. |
+| `use_cookie_jar` | true |
 
 ### RunReport
 
@@ -252,7 +265,11 @@ Unknown keys come last, in source order.
 `RunReport.warnings` contains the warnings for collection, folder, and environment files. A step contains the
 warnings for its request file.
 
-The report limits `actual` to 256 characters. It masks `actual` and `expected` for a sensitive header.
+The report limits `actual` to 256 characters. It masks `actual` and `expected` for a sensitive header. During the
+run, the engine keeps up to 4,096 characters of `actual`. The final pass redacts, sanitizes, and then shortens
+this text.
+
+If the protocol of a damaged file is unknown, `StepResult.protocol` is empty text.
 
 ### Status rules
 

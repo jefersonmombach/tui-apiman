@@ -65,6 +65,8 @@ impl CancelToken {
 - The caller MUST run these functions in a Tokio runtime with the time driver.
 - `run_request` accepts a request with a custom `ProtocolKind`. It also gives the response to the future TUI.
 - The runner returns `EngineError` only when the run cannot start. The report contains all step failures.
+- A run cannot start when `opencollection.yml`, the active environment file, or the selected `.env` file has an
+  error. A damaged `folder.yml` gives the status `error` to each step in that folder.
 - The runner opens each request file immediately before its step. It unloads the file after the step if the
   caller did not open it earlier.
 
@@ -91,8 +93,13 @@ unknown field.
 | Headers | The nearest value replaces other values with the same name. Names have no case sensitivity. |
 | Authentication | Only `auth: inherit` inherits. The nearest folder or the collection supplies the value. |
 | Settings | Each missing field or `inherit` value uses the nearest folder or collection value. |
+| Proxy toggle | The `config.proxy.disabled` value of the collection sets `use_system_proxy`. |
+| Client certificates | The list contains the environment certificates first and then the collection certificates. The first matching domain applies. |
 
 A request without `auth` has no authentication. Bruno uses the same rule.
+
+`run` and `run_request` copy `RunOptions.tls` and `RunOptions.use_cookie_jar` into `RequestOptions`. These values
+replace the values in the request, because no collection file can contain them.
 
 ## Progress events
 
@@ -104,6 +111,9 @@ A request without `auth` has no authentication. Bruno uses the same rule.
 | `StepStarted` | `index`, `name`, `path` |
 | `StepFinished` | `index`, `StepResult` |
 | `RunFinished` | `status`, `Summary` |
+
+An event masks the secrets that the engine knows at that time. The engine cannot correct an earlier event when a
+later step captures a value. Only the final report masks such a value.
 
 The callback runs on the engine task. It MUST return quickly and MUST NOT block.
 

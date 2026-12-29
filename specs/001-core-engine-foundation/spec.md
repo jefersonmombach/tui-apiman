@@ -38,15 +38,19 @@ requests.
 
 - Q: When the application saves a request file that contains hand-written YAML comments, what should happen to those comments? → A: The writer returns a structured error if the save deletes comments, unless the caller explicitly permits the loss.
 - Q: If a request file changes on disk after the application opens it, what should happen when the application saves its own version? → A: The writer detects the change and returns a structured conflict error. The caller can reload the file or explicitly overwrite it.
-- Q: When a response is too large for the RAM limit and is stored on disk, how should the engine evaluate assertions and captures that read the response body? → A: Each body assertion and body capture fails with a clear "body exceeds the RAM limit" error. Other assertions run normally.
+- Q: A response above the RAM limit is on disk. How should the engine evaluate assertions and captures that read its body? → A: Each body assertion and body capture fails with a clear "body exceeds the RAM limit" error. Other assertions run normally.
 - Q: When a caller cancels a collection run that is in progress, what should the engine do with the active request and the report? → A: The engine stops the active request immediately. It returns a partial report that marks the run as cancelled and the remaining steps as skipped.
 - Q: Should the redactor mask very short `.env` values, such as `1`, `dev`, or `8080`, everywhere they appear in logs and reports? → A: The redactor masks `.env` values of 6 or more characters. It always masks non-empty values of `secret: true` variables, whatever their length.
 - Q: Which section is first in `opencollection.yml`? → A: The `opencollection` version field is first and `info` is second. Bruno uses the same order. The `info` section stays first in request files and folder files.
 - Q: What should happen when a file contains a field that the official schema does not define? → A: The parser accepts the file and records a warning. The writer keeps the field. Invalid YAML and a known field with an incorrect type stay errors.
-- Q: Should the resolver support `{{process.env.NAME}}`? → A: Yes. It uses the `.env` value of `NAME`. It reads the process environment only when the active environment declares `NAME` with the `secret: true` flag.
+- Q: Should the resolver support `{{process.env.NAME}}`? → A: Yes. It uses the `.env` value of `NAME`. FR-093 controls access to the process environment.
 - Q: Does a request without the `auth` field inherit authentication? → A: No. Only `auth: inherit` inherits. A request without `auth` sends no credentials.
 - Q: Which `.env` file applies when no environment supplies `dotEnvFilePath`? → A: The `.env` file in the collection root directory applies, if it exists. If it does not exist, the run continues without `.env` values.
 - Q: How does the loader use a `dotEnvFilePath` value? → A: A relative path starts at the collection root directory. A missing file gives a structured not-found error, because the user selected that file.
+- Q: Can a collection read a process environment variable when it declares the name with `secret: true`? → A: Only if the caller also permits that name. A hostile collection can contain its own environment files, so the flag alone gives no protection.
+- Q: Does the redactor mask caller overrides? → A: Yes. It always masks an override for a variable with the `secret: true` flag. It masks other override values of 6 or more characters.
+- Q: Which timeout applies when only the run has a timeout? → A: The run timeout applies. The default of 30 seconds applies only when the request and the run have no timeout.
+- Q: What should the writer do with a new value for a `secret: true` variable? → A: It returns a structured error. The file stays intact.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -112,12 +116,12 @@ direct harm to users.
    identical bytes.
 5. **Given** a request file with sections that this feature does not use, **When** the caller edits and
    writes it, **Then** the writer keeps those sections.
-6. **Given** a YAML file with comments, **When** the caller writes it without permission to delete
-   comments, **Then** the writer returns a `CoreError` and the file stays intact.
+6. **Given** a YAML file with comments, **When** the caller writes it without permission for comment loss,
+   **Then** the writer returns a `CoreError`. The file stays intact.
 7. **Given** a file that changed on disk after the loader opened it, **When** the caller writes it,
    **Then** the writer returns a conflict `CoreError` and the file stays intact.
-8. **Given** a file with a field that the official schema does not define, **When** the caller opens and
-   writes it, **Then** the loader records a warning and the writer keeps the field.
+8. **Given** a file with an unknown schema field, **When** the caller opens and writes it, **Then** the loader
+   records a warning. The writer keeps the field.
 
 ---
 
@@ -185,7 +189,7 @@ formats.
 5. **Given** a failed step and `stop_on_failure` set to true, **When** the engine records the failure,
    **Then** the engine does not run the remaining steps.
 6. **Given** a response body on disk, **When** the engine evaluates the step, **Then** body assertions
-   fail with a RAM limit error and other assertions run normally.
+   fail with a RAM limit error. Other assertions run normally.
 7. **Given** a run in progress, **When** the caller cancels it, **Then** the engine stops the active
    request and returns a partial report with cancelled status.
 
@@ -222,6 +226,8 @@ Responses and variables:
 - **Empty secret value**: The redactor ignores the value and does not change the text.
 - **Variables that refer to each other in a loop**: The resolver returns a structured `CoreError`.
 - **Variable token inside a captured response value**: The resolver keeps the token as plain text.
+- **Secret variable that the caller does not permit**: The resolver uses only the `.env` value. If that value
+  is missing, strict mode returns a `CoreError` with the variable name.
 
 Security and i18n:
 
@@ -275,8 +281,8 @@ Collection runs:
   - mTLS certificate fields
   - Opt-in toggle for insecure TLS
 - **FR-016**: `RequestOptions` MUST enable TLS verification and system proxy use by default.
-- **FR-017**: `RequestOptions` MUST set a default timeout of 30 seconds and a default limit of 5
-  redirects.
+- **FR-017**: `RequestOptions` MUST set a default limit of 5 redirects. If the request and the run have no
+  timeout, the engine MUST use a timeout of 30 seconds.
 - **FR-018**: `ResponseModel` MUST contain the status code, headers, elapsed time, byte size, and
   `ResponseBody`.
 - **FR-019**: The `ProtocolExecutor` trait MUST have `Send` and `Sync` bounds.
@@ -302,7 +308,8 @@ Collection runs:
   4. `.env` values
   5. Collection defaults
 - **FR-030**: `apiman-core` MUST read local `.env` files that stay outside Git version control.
-- **FR-031**: `apiman-core` MUST read secret values from process environment variables at runtime.
+- **FR-031**: `apiman-core` MUST read secret values from the process environment variables that the caller
+  permits.
 - **FR-032**: In strict mode, the resolver MUST return a structured `CoreError` with an i18n key for an
   undefined variable.
 
@@ -341,7 +348,8 @@ Collection runs:
   - `X-API-Key` and `Api-Key`
 - **FR-051**: Callers MUST be able to add custom sensitive header names to the redaction rules.
 - **FR-052**: The redactor MUST mask each non-empty value of a variable with the `secret: true` flag. It
-  MUST also mask each `.env` value of 6 or more characters.
+  MUST also mask each `.env` value and each caller override of 6 or more characters. The flag also applies to
+  an override of the same variable.
 - **FR-053**: The redactor MUST replace each redacted value with the fixed marker `[REDACTED]`.
 - **FR-054**: Reports MUST omit all header names and values when `skip_all_headers` is true.
 - **FR-055**: The sanitizer MUST escape ANSI escape sequences and control characters.
@@ -387,8 +395,8 @@ Collection runs:
   - Elapsed time
 - **FR-076**: The engine MUST record pass or fail status for each assertion. Each failed assertion MUST
   include an i18n error key.
-- **FR-077**: The engine MUST stop after the first failed request or assertion when `stop_on_failure` is
-  true.
+- **FR-077**: The engine MUST stop after the first failed request, assertion, or capture when
+  `stop_on_failure` is true.
 - **FR-078**: `RunReport` MUST contain summary counts, step results, assertion results, and elapsed time.
 - **FR-079**: The engine MUST apply the redaction rules and `skip_all_headers` before it builds the
   final `RunReport`.
@@ -426,18 +434,21 @@ Data safety:
 - **FR-091**: Only the current user MUST have access to the temporary response file.
 - **FR-092**: The resolver MUST NOT expand tokens inside captured values. This rule prevents secret
   theft by a hostile server.
-- **FR-093**: The resolver MUST read a process environment variable only for a variable with the
-  `secret: true` flag.
+- **FR-093**: The resolver MUST read a process environment variable only when both conditions are true:
+  - The active environment declares the variable with the `secret: true` flag.
+  - The caller permits the name of the variable. By default, the caller permits no names.
 - **FR-094**: The redactor MUST mask secret values in every text field of logs, progress events, and
-  reports. It MUST NOT change status codes, counts, or time values.
-- **FR-095**: `RunReport` MUST list the names of captured variables. It MUST NOT contain captured values
-  or full response bodies.
+  reports. It MUST NOT change status codes, counts, or time values. An event
+  cannot mask a value that a later step captures. The final report MUST mask it.
+- **FR-095**: `RunReport` MUST list the names of captured variables. It MUST NOT contain
+  full response bodies. The redactor MUST mask each captured value of 6 or more characters. A shorter captured
+  value can stay visible in an assertion result.
 
 Execution:
 
 - **FR-096**: The engine MUST give the RAM limit to `ProtocolExecutor` for each request.
 - **FR-097**: The engine MUST enforce the request timeout. If the timeout expires, the engine MUST record
-  a failed step.
+  the step with the `error` status.
 - **FR-098**: The engine MUST run items in ascending `seq` order. It MUST use the file name when `seq`
   values are equal or missing.
 - **FR-099**: The engine MUST apply the default headers and settings of the collection and folders to
@@ -482,6 +493,10 @@ Clarified behavior:
 - **FR-118**: `apiman-core` MUST resolve a relative `dotEnvFilePath` from the collection root directory. If that
   file does not exist, `apiman-core` MUST return a structured not-found `CoreError`. FR-088 also applies to
   this path.
+- **FR-119**: The redactor MUST also mask the percent-encoded form and the escaped JSON form of each secret
+  value.
+- **FR-120**: The writer MUST NOT add or change the value of a variable with the `secret: true` flag in a file.
+  It MUST return a structured `CoreError` for such a write.
 
 ### Key Entities
 
@@ -556,7 +571,8 @@ OpenCollection format:
 Variables and secrets:
 
 - The official schema does not store a value for a secret variable. The resolver looks for the value in
-  the process environment first, and then in the `.env` file.
+  the process environment first, and then in the `.env` file. The first step applies only to names that the
+  caller permits (FR-093).
 - A `.env` file has no secret flag. For this reason, the redactor masks `.env` values by length
   (FR-052).
 - A user who has a short secret in a `.env` file declares that variable with the `secret: true` flag.
@@ -569,7 +585,7 @@ Execution:
 
 - `stop_on_failure` is false by default.
 - The `RunOptions` timeout applies to each request, not to the full run. If the request also has a
-  timeout, the lower value applies.
+  timeout, the lower value applies. The default of 30 seconds applies only when both have no timeout.
 - The planning phase defines the assertion expression syntax and the report field names.
 
 Project:

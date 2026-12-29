@@ -26,7 +26,8 @@ The candidate runtime dependencies compile with Rust 1.88 and Rust 1.101.
 ## R1. Rust version and edition
 
 - **Decision**: Use edition 2024 and `rust-version = "1.88"`.
-- **Rationale**: Every selected crate supports Rust 1.88. This version also supports `let` chains.
+- **Rationale**: Every selected runtime crate supports Rust 1.88. T002 verifies the test dependencies.
+  This version also supports `let` chains.
 - **Alternatives considered**: The newest compiler would exclude users of older Linux packages.
 
 ## R2. YAML parser
@@ -153,7 +154,15 @@ The candidate runtime dependencies compile with Rust 1.88 and Rust 1.101.
   contains a control character.
 - **Final pass**: The engine redacts the report again at the end of the run. A later step can capture a
   value that an earlier step shows.
+- **Text during the run**: The engine keeps redacted text that is not sanitized. It keeps up to 4,096 characters
+  of `actual`, which limits RAM use. The final pass redacts, sanitizes, and then shortens `actual` to 256
+  characters. A marker thus cannot exceed the limit, and a secret at character 256 is complete.
+- **Known limit**: If the final pass removes more than 3,800 characters from one text, part of a cut value can
+  stay visible.
 - **Captured values**: The redactor also masks captured values of 6 or more characters (FR-095).
+- **Caller overrides**: CI systems often supply tokens as overrides. The `.env` length rule also applies to them.
+- **Encoded forms**: An error text can contain a URL or a JSON body. The redactor also finds the
+  percent-encoded form and the escaped JSON form (FR-119). It does not find other encodings, such as Base64.
 - **Sanitizer**: It escapes C0, DEL, and C1 control characters, and Unicode direction overrides. The
   escaped form is `\u{1b}`.
 
@@ -198,8 +207,9 @@ The candidate runtime dependencies compile with Rust 1.88 and Rust 1.101.
 
 The prototype and the Bruno source code gave these rules:
 
-- **Timeout zero**: Bruno writes `timeout: 0` in most files. The value means "not set". The engine uses
-  the default of 30 seconds. The constitution does not permit a request without a timeout.
+- **Timeout zero**: Bruno writes `timeout: 0` in most files. The value means "not set". If the
+  run also has no timeout, the engine uses the default of 30 seconds. The constitution does not permit a request
+  without a timeout.
 - **Missing authentication**: Bruno writes `auth: inherit` to inherit. It omits `auth` for no
   authentication. The engine inherits only for `inherit`. This rule prevents an unwanted credential leak.
 - **Missing folder authentication**: The engine continues with the parent folder and then the collection.
@@ -214,7 +224,8 @@ A project maintainer made these decisions on 2026-12-29. The specification conta
 - **Root file order**: `opencollection` is first and `info` is second (FR-086). Both tools thus write the same
   order.
 - **Process variables**: `{{process.env.NAME}}` uses the `.env` value (FR-116). 10 Bruno files use this form.
-  The `secret: true` rule stops a hostile collection from reading other process variables.
+  The `secret: true` flag alone does not stop a hostile collection, because the collection can contain its own
+  environment files. For this reason, the caller must also permit each process variable name (FR-093).
 - **Missing authentication**: Only `auth: inherit` inherits (FR-099).
 
 One limit stays. The engine does not apply `extends`, `externalSecrets`, or the explicit proxy configuration.

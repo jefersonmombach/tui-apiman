@@ -37,7 +37,8 @@ Rules for an executor:
 - The request contains no variable tokens that the resolver can replace.
 - The executor MUST create the body with `ResponseBodyWriter` and `context.ram_limit`.
 - The executor MUST stop all work when the caller drops the future.
-- The executor MUST obey `request.options`. The engine also enforces the timeout.
+- The executor MUST obey `request.options`. The engine always sets `timeout` before the call and also enforces
+  it.
 - The executor MUST return `CoreError::Protocol` with its own i18n key for a protocol failure.
 - The executor MUST return an error for an unsupported authentication type. It MUST NOT send the request.
 
@@ -67,9 +68,13 @@ impl ResponseBody {
 ```rust
 impl Collection {
     pub fn scan(root: &Path, access: &PathAccess) -> Result<Self, CoreError>;
+    pub fn root(&self) -> &Path;
+    pub fn access(&self) -> &PathAccess;
     pub fn items(&self) -> &[IndexItem];
     pub fn open(&self, id: ItemId) -> Result<Arc<RequestDocument>, CoreError>;
     pub fn unload(&self, id: ItemId);
+    pub fn defaults(&self) -> Result<Arc<Defaults>, CoreError>;
+    pub fn folder_defaults(&self, id: ItemId) -> Result<Vec<Arc<Defaults>>, CoreError>; // Nearest folder first
     pub fn warnings(&self) -> Vec<FileWarning>; // Collection, folder, and environment files
     pub fn environment(&self, name: &str) -> Result<Environment, CoreError>;
 }
@@ -77,6 +82,7 @@ impl Collection {
 impl RequestDocument {
     pub fn new(path: PathBuf, model: RequestModel) -> Self;
     pub fn model(&self) -> &RequestModel;
+    pub fn tree(&self) -> &Node;
     pub fn warnings(&self) -> &[FileWarning];
     pub fn set_model(&mut self, model: RequestModel);
     pub fn save(&mut self, options: WriteOptions) -> Result<WriteOutcome, CoreError>;
@@ -96,10 +102,23 @@ pub struct WriteOptions {
 - To edit a cached document, the caller clones it, saves the clone, and then calls `unload`. The next `open`
   reads the new file.
 - `scan` returns an error only when it cannot read the root directory.
+- `scan` reads only the `info` section of `opencollection.yml` and `folder.yml`. The first call of `defaults` or
+  `folder_defaults` parses the full file and keeps the result. A damaged file gives an error from that call.
+- `Defaults` contains the headers, authentication, variables, settings, proxy toggle, and client certificates of
+  one file. A missing `opencollection.yml` or `folder.yml` gives empty defaults.
+- `warnings` returns the warnings of the files that the loader parsed before the call.
+- `environment` finds the file `environments/<name>.yml`. It does not compare the `name` field. A name with a path
+  separator returns `CoreError::UnknownEnvironment`.
 
 ## Variables, redaction, and sanitization
 
 ```rust
+pub fn load_dotenv(
+    root: &Path,
+    access: &PathAccess,
+    environment: Option<&Environment>,
+) -> Result<DotenvValues, CoreError>;
+
 impl VariableScopes {
     pub fn resolve(&self, text: &str, mode: ResolveMode) -> Result<String, CoreError>;
     pub fn resolve_request(&self, request: &RequestModel, mode: ResolveMode)
@@ -116,8 +135,12 @@ pub fn sanitize(text: &str) -> Cow<'_, str>;           // Escapes all control ch
 pub fn sanitize_multiline(text: &str) -> Cow<'_, str>; // Keeps newline and tab
 ```
 
-`resolve_request` replaces tokens in header names, header values, payload text, and assertion values. It does
-not change mapping keys or expressions.
+`load_dotenv` selects and reads the `.env` file with the rules in FR-117 and FR-118. The engine and the future TUI
+use this function, so the rules exist in one place.
+
+`resolve_request` replaces tokens in header names, header values, payload text, and assertion values. It also
+replaces tokens in the passphrase and the file paths of each client certificate. It does not change mapping keys
+or expressions.
 
 ## i18n
 
@@ -147,10 +170,12 @@ Each variant supplies `key() -> &'static str` and `args()`. The `Display` output
 | `LimitExceeded` | `error.limit_exceeded` | `path`, `limit` |
 | `CommentLoss` | `error.write.comment_loss` | `path`, `count` |
 | `WriteConflict` | `error.write.conflict` | `path` |
+| `SecretValue` | `error.write.secret_value` | `path`, `name` |
 | `UnsupportedProtocol` | `error.write.unsupported_protocol` | `protocol` |
 | `DotenvSyntax` | `error.dotenv.syntax` | `path`, `line` |
 | `UnknownEnvironment` | `error.environment.unknown` | `name` |
 | `UndefinedVariable` | `error.variable.undefined` | `name` |
+| `ProcessVariableNotPermitted` | `error.variable.process_not_permitted` | `name` |
 | `VariableLoop` | `error.variable.loop` | `names` |
 | `InvalidProtocolKind` | `error.protocol.invalid_kind` | `kind` |
 | `Protocol` | The executor supplies the key. | The executor supplies the arguments. |

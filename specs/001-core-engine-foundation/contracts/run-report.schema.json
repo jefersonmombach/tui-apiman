@@ -63,7 +63,7 @@
       "properties": {
         "name": { "type": "string" },
         "path": { "type": "string" },
-        "protocol": { "type": "string" },
+        "protocol": { "type": "string", "description": "Empty when the request file is damaged and the protocol is unknown" },
         "status": { "enum": ["passed", "failed", "error", "cancelled", "skipped"] },
         "response": { "$ref": "#/definitions/response" },
         "assertions": { "type": "array", "items": { "$ref": "#/definitions/assertion" } },
