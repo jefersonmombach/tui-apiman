@@ -1,0 +1,19 @@
+info:
+  name: Feed
+  type: websocket
+  seq: 3
+
+websocket:
+  url: wss://api.example.com/feed
+  headers:
+    - name: Origin
+      value: https://example.com
+  message:
+    type: json
+    data: '{"subscribe": true}'
+
+settings:
+  timeout: 2000
+  keepAliveInterval: 500
+
+docs: Streams events.

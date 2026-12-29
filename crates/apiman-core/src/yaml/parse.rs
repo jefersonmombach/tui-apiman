@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use granit_parser::{Event, Marker, Parser, ScalarStyle, Tag};
+use granit_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
 
 use super::{Node, Scalar};
 use crate::error::CoreError;
@@ -99,6 +99,70 @@ impl Builder<'_> {
             return Err(self.limit("anchors"));
         }
         self.anchors.insert(anchor, (node.clone(), cost));
+        Ok(())
+    }
+
+    /// Adds one content event to the tree.
+    fn event(&mut self, event: Event<'_>, span: Span) -> Result<(), CoreError> {
+        let mark = span.start;
+        match event {
+            Event::Scalar {
+                value,
+                style,
+                anchor_id,
+                tag,
+                ..
+            } => {
+                if tag.as_ref().is_some_and(|tag| !tag.is_yaml_core_schema()) {
+                    return Err(self.syntax(mark));
+                }
+                let string_tag = tag.is_some_and(|tag| tag.is_yaml_core_schema_tag("str"));
+                let cost = Cost {
+                    nodes: 1,
+                    bytes: value.len(),
+                    height: 0,
+                };
+                self.charge(cost)?;
+                let quoted = string_tag || !matches!(style, ScalarStyle::Plain { .. });
+                // The parser reports `~` for an empty value. Keep the source text.
+                let empty = !quoted && span.start.index() == span.end.index();
+                let text = if empty {
+                    String::new()
+                } else {
+                    value.into_owned()
+                };
+                let node = Node::Scalar(Scalar { text, quoted });
+                self.remember(anchor_id, &node, cost)?;
+                self.place(node, cost, mark)?;
+            }
+            Event::SequenceStart { anchor_id, tag, .. } => {
+                let content = Content::Sequence(Vec::new());
+                self.open(anchor_id, tag.as_deref(), content, mark)?;
+            }
+            Event::MappingStart { anchor_id, tag, .. } => {
+                let content = Content::Mapping {
+                    entries: Vec::new(),
+                    keys: HashSet::new(),
+                    pending: None,
+                };
+                self.open(anchor_id, tag.as_deref(), content, mark)?;
+            }
+            Event::SequenceEnd { .. } | Event::MappingEnd { .. } => self.close(mark)?,
+            Event::Alias { anchor_id, .. } => {
+                // An anchor that is still open is not in the map, so no node contains itself.
+                let Some((_, cost)) = self.anchors.get(&anchor_id) else {
+                    return Err(self.syntax(mark));
+                };
+                let cost = *cost;
+                if self.stack.len() + cost.height > MAX_YAML_DEPTH {
+                    return Err(self.limit("nesting depth"));
+                }
+                self.charge(cost)?;
+                let node = self.anchors[&anchor_id].0.clone();
+                self.place(node, cost, mark)?;
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -201,63 +265,95 @@ pub fn parse(text: &str, path: &Path) -> Result<Parsed, CoreError> {
                     return Err(builder.syntax(mark));
                 }
             }
-            Event::Scalar {
-                value,
-                style,
-                anchor_id,
-                tag,
-                ..
-            } => {
-                if tag.as_ref().is_some_and(|tag| !tag.is_yaml_core_schema()) {
-                    return Err(builder.syntax(mark));
-                }
-                let string_tag = tag.is_some_and(|tag| tag.is_yaml_core_schema_tag("str"));
-                let cost = Cost {
-                    nodes: 1,
-                    bytes: value.len(),
-                    height: 0,
-                };
-                builder.charge(cost)?;
-                let node = Node::Scalar(Scalar {
-                    text: value.into_owned(),
-                    quoted: string_tag || !matches!(style, ScalarStyle::Plain { .. }),
-                });
-                builder.remember(anchor_id, &node, cost)?;
-                builder.place(node, cost, mark)?;
-            }
-            Event::SequenceStart { anchor_id, tag, .. } => {
-                let content = Content::Sequence(Vec::new());
-                builder.open(anchor_id, tag.as_deref(), content, mark)?;
-            }
-            Event::MappingStart { anchor_id, tag, .. } => {
-                let content = Content::Mapping {
-                    entries: Vec::new(),
-                    keys: HashSet::new(),
-                    pending: None,
-                };
-                builder.open(anchor_id, tag.as_deref(), content, mark)?;
-            }
-            Event::SequenceEnd { .. } | Event::MappingEnd { .. } => builder.close(mark)?,
-            Event::Alias { anchor_id, .. } => {
-                // An anchor that is still open is not in the map, so no node contains itself.
-                let Some((_, cost)) = builder.anchors.get(&anchor_id) else {
-                    return Err(builder.syntax(mark));
-                };
-                let cost = *cost;
-                if builder.stack.len() + cost.height > MAX_YAML_DEPTH {
-                    return Err(builder.limit("nesting depth"));
-                }
-                builder.charge(cost)?;
-                let node = builder.anchors[&anchor_id].0.clone();
-                builder.place(node, cost, mark)?;
-            }
-            _ => {}
+            event => builder.event(event, span)?,
         }
     }
     Ok(Parsed {
         node: builder.root.unwrap_or_else(|| Node::plain("")),
         comment_count,
     })
+}
+
+/// Reads the value of one key of the root mapping, and stops at the end of that value.
+///
+/// The parser discards the sections before the key and does not read the text after the
+/// value. An anchor in a discarded section is not available.
+pub(crate) fn parse_section(
+    chars: impl Iterator<Item = char>,
+    path: &Path,
+    section: &str,
+) -> Result<Option<Node>, CoreError> {
+    let mut builder = Builder {
+        path,
+        stack: Vec::new(),
+        anchors: HashMap::new(),
+        root: None,
+        total: Cost::default(),
+        anchored: Cost::default(),
+    };
+    let mut parser = Parser::new_from_iter(chars);
+    // Depth 1 is the root mapping. A discarded value adds more levels.
+    let mut depth = 0_usize;
+    let mut expects_key = true;
+    let mut wanted = false;
+    let mut building = false;
+    while let Some(next) = parser.next_event() {
+        let (event, span) = next.map_err(|error| builder.syntax(*error.marker()))?;
+        let mark = span.start;
+        if matches!(event, Event::Comment { .. }) {
+            continue;
+        }
+        if building {
+            builder.event(event, span)?;
+            if let Some(node) = builder.root.take() {
+                return Ok(Some(node));
+            }
+            continue;
+        }
+        match event {
+            Event::MappingStart { .. } if depth == 0 => depth = 1,
+            Event::Scalar { .. } | Event::SequenceStart { .. } | Event::Alias { .. }
+                if depth == 0 =>
+            {
+                return Ok(None);
+            }
+            Event::Scalar { value, .. } if depth == 1 && expects_key => {
+                wanted = value == section;
+                expects_key = false;
+            }
+            event @ (Event::Scalar { .. }
+            | Event::SequenceStart { .. }
+            | Event::MappingStart { .. }
+            | Event::Alias { .. })
+                if depth == 1 && !expects_key && wanted =>
+            {
+                building = true;
+                builder.event(event, span)?;
+                if let Some(node) = builder.root.take() {
+                    return Ok(Some(node));
+                }
+            }
+            Event::SequenceStart { .. } | Event::MappingStart { .. } => {
+                if depth == 1 && expects_key {
+                    return Err(builder.syntax(mark));
+                }
+                depth += 1;
+                if depth > MAX_YAML_DEPTH {
+                    return Err(builder.limit("nesting depth"));
+                }
+            }
+            Event::SequenceEnd { .. } | Event::MappingEnd { .. } => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Ok(None);
+                }
+                expects_key = depth == 1;
+            }
+            Event::Scalar { .. } | Event::Alias { .. } if depth == 1 => expects_key = true,
+            _ => {}
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

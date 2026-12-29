@@ -1,0 +1,4 @@
+# The collection file.
+opencollection: 1.0.0
+info:
+  name: Comments # The name.

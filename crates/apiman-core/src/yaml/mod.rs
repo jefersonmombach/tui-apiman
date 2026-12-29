@@ -3,14 +3,38 @@
 pub mod emit;
 pub mod parse;
 pub mod schema;
+pub(crate) mod view;
 
 /// A scalar value with its source text.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Two scalars are equal when their text and their type are equal. Quotes around a text
+/// that is a string without them make no difference.
+#[derive(Clone, Debug)]
 pub struct Scalar {
     /// The text after YAML escape processing.
     pub text: String,
     /// True for quoted and block text. Such text is always a string.
     pub quoted: bool,
+}
+
+impl Scalar {
+    fn is_string(&self) -> bool {
+        self.quoted || !resolves_to_non_string(&self.text)
+    }
+}
+
+impl PartialEq for Scalar {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text && self.is_string() == other.is_string()
+    }
+}
+
+impl Eq for Scalar {}
+
+/// True if the plain form of a text is a null, a boolean, or a number.
+pub(crate) fn resolves_to_non_string(text: &str) -> bool {
+    let node = Node::plain(text);
+    node.is_null() || node.as_bool().is_some() || node.as_f64().is_some()
 }
 
 /// One node of a YAML document. Mappings keep the source order.
@@ -175,6 +199,8 @@ mod tests {
         assert_eq!(Node::plain("1.5").as_f64(), Some(1.5));
         assert_eq!(Node::plain("inf").as_f64(), None);
         assert_eq!(Node::plain("1.0").as_str(), Some("1.0"));
+        assert_eq!(Node::plain("a"), Node::string("a"));
+        assert_ne!(Node::plain("1"), Node::string("1"));
     }
 
     #[test]

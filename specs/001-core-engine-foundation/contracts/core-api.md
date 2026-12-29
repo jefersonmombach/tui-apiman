@@ -70,6 +70,13 @@ impl PathAccess {
 pub const DEFAULT_RAM_LIMIT: u64; // 10 MiB
 
 pub fn yaml::parse::parse(text: &str, path: &Path) -> Result<Parsed, CoreError>;
+pub fn yaml::emit::emit(root: &Node, kind: FileKind) -> String;
+pub fn yaml::schema::unknown_fields(root: &Node, kind: FileKind, path: &Path) -> Vec<FileWarning>;
+pub fn yaml::schema::request_definition(protocol: &str) -> &'static Def;
+
+impl Environment {
+    pub fn from_node(node: &Node, path: &Path) -> Result<(Self, Vec<FileWarning>), CoreError>;
+}
 ```
 
 ## Response storage
@@ -97,6 +104,7 @@ impl Collection {
     pub fn scan(root: &Path, access: &PathAccess) -> Result<Self, CoreError>;
     pub fn root(&self) -> &Path;
     pub fn access(&self) -> &PathAccess;
+    pub fn name(&self) -> &str;
     pub fn items(&self) -> &[IndexItem];
     pub fn open(&self, id: ItemId) -> Result<Arc<RequestDocument>, CoreError>;
     pub fn unload(&self, id: ItemId);
@@ -108,6 +116,7 @@ impl Collection {
 
 impl RequestDocument {
     pub fn new(path: PathBuf, model: RequestModel) -> Self;
+    pub fn path(&self) -> &Path;
     pub fn model(&self) -> &RequestModel;
     pub fn tree(&self) -> &Node;
     pub fn warnings(&self) -> &[FileWarning];
@@ -118,6 +127,19 @@ impl RequestDocument {
 pub struct WriteOptions {
     pub allow_comment_loss: bool, // Default: false
     pub allow_overwrite: bool,    // Default: false
+}
+
+pub enum WriteOutcome { Unchanged, Written }
+
+// The two steps of an atomic write. `RequestDocument::save` uses them.
+pub fn collection::write::prepare(target: &Path, bytes: &[u8]) -> Result<PreparedWrite, CoreError>;
+
+impl PreparedWrite {
+    pub fn commit(self, expected: Fingerprint, options: WriteOptions) -> Result<Fingerprint, CoreError>;
+}
+
+impl Fingerprint {
+    pub fn of(bytes: &[u8]) -> Self;
 }
 ```
 
@@ -131,7 +153,8 @@ pub struct WriteOptions {
 - `scan` returns an error only when it cannot read the root directory.
 - `scan` reads only the `info` section of `opencollection.yml` and `folder.yml`. The first call of `defaults` or
   `folder_defaults` parses the full file and keeps the result. A damaged file gives an error from that call.
-- `Defaults` contains the headers, authentication, variables, settings, proxy toggle, and client certificates of
+- `IndexItem.path` is relative to the collection root. `RequestDocument::path` is the full path.
+- `Defaults` contains the headers, gRPC metadata, authentication, variables, settings, proxy toggle, and client certificates of
   one file. A missing `opencollection.yml` or `folder.yml` gives empty defaults.
 - `warnings` returns the warnings of the files that the loader parsed before the call.
 - `environment` finds the file `environments/<name>.yml`. It does not compare the `name` field. A name with a path

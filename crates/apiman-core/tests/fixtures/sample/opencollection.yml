@@ -1,0 +1,54 @@
+opencollection: 1.0.0
+
+info:
+  name: Sample
+  summary: A sample collection
+  version: "1.0"
+  authors:
+    - name: Example Author
+      email: author@example.com
+      url: https://example.com
+
+config:
+  protobuf:
+    protoFiles:
+      - type: file
+        path: proto/user.proto
+    importPaths:
+      - path: proto
+  proxy:
+    inherit: true
+  clientCertificates:
+    - domain: secure.example.com
+      type: pem
+      certificateFilePath: certs/client.pem
+      privateKeyFilePath: certs/client.key
+
+request:
+  headers:
+    - name: Accept
+      value: application/json
+  auth:
+    type: bearer
+    token: "{{token}}"
+  variables:
+    - name: host
+      value: https://api.example.com
+  scripts:
+    - type: before-request
+      code: console.log("collection");
+  settings:
+    http:
+      timeout: 5000
+      maxRedirects: 3
+
+docs:
+  content: Collection documentation.
+  type: text/markdown
+
+bundled: false
+
+extensions:
+  zeta: 1
+  alpha:
+    - two

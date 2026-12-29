@@ -1,13 +1,249 @@
 //! Collections on disk.
 
 pub mod document;
+mod merge;
 pub mod scan;
 pub mod write;
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use crate::error::CoreError;
+pub use document::{Defaults, RequestDocument, WriteOutcome};
+pub use write::WriteOptions;
+
+use crate::error::{CoreError, FileWarning};
+use crate::protocol::ProtocolKind;
+use crate::variables::environment::Environment;
+use crate::yaml::Node;
+use crate::yaml::parse::parse;
+use crate::yaml::schema::FileKind;
+use scan::{COLLECTION_FILE, ENVIRONMENT_DIR, FOLDER_FILE, Scanner};
+
+/// The identifier of one item of one scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ItemId(u32);
+
+/// The type of an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemKind {
+    Folder,
+    Request,
+}
+
+/// The metadata of one folder or request. It has no headers, body, or assertions.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IndexItem {
+    pub id: ItemId,
+    pub kind: ItemKind,
+    /// The path of the file or folder, relative to the collection root.
+    pub path: PathBuf,
+    pub name: String,
+    /// `None` for a folder, and for a request with a damaged `info` section.
+    pub protocol: Option<ProtocolKind>,
+    pub seq: Option<f64>,
+    pub tags: Vec<String>,
+    /// The error that the scan found.
+    pub error: Option<CoreError>,
+    pub children: Vec<IndexItem>,
+}
+
+/// The index of a collection directory. It parses a file only when the caller asks for it.
+#[derive(Debug)]
+pub struct Collection {
+    root: PathBuf,
+    access: PathAccess,
+    name: String,
+    items: Vec<IndexItem>,
+    /// The child positions from the root to each item, in the order of the identifiers.
+    positions: Vec<Vec<usize>>,
+    cache: Mutex<HashMap<ItemId, Arc<RequestDocument>>>,
+    defaults: OnceLock<Arc<Defaults>>,
+    folder_defaults: Mutex<HashMap<ItemId, Arc<Defaults>>>,
+    warnings: Mutex<Vec<FileWarning>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // Each update is one insert, so the data stays valid after a panic.
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn locate(items: &[IndexItem], prefix: &mut Vec<usize>, positions: &mut Vec<(ItemId, Vec<usize>)>) {
+    for (index, item) in items.iter().enumerate() {
+        prefix.push(index);
+        positions.push((item.id, prefix.clone()));
+        locate(&item.children, prefix, positions);
+        prefix.pop();
+    }
+}
+
+impl Collection {
+    /// Reads the directory tree and the `info` section of each file.
+    pub fn scan(root: &Path, access: &PathAccess) -> Result<Self, CoreError> {
+        let root = fs::canonicalize(root).map_err(|error| CoreError::io(root, &error))?;
+        let mut scanner = Scanner::new(&root, access);
+        let items = scanner.directory(Path::new(""), 0)?;
+        let name = scanner.collection_name();
+        let mut positions = Vec::new();
+        locate(&items, &mut Vec::new(), &mut positions);
+        positions.sort_by_key(|(id, _)| id.0);
+        Ok(Self {
+            positions: positions
+                .into_iter()
+                .map(|(_, position)| position)
+                .collect(),
+            root,
+            access: access.clone(),
+            name,
+            items,
+            cache: Mutex::default(),
+            defaults: OnceLock::new(),
+            folder_defaults: Mutex::default(),
+            warnings: Mutex::default(),
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn access(&self) -> &PathAccess {
+        &self.access
+    }
+
+    /// The name of the collection.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The items of the root directory, in run order.
+    pub fn items(&self) -> &[IndexItem] {
+        &self.items
+    }
+
+    /// The item and the folders that contain it, from the root.
+    fn chain(&self, id: ItemId) -> Result<Vec<&IndexItem>, CoreError> {
+        let position = self
+            .positions
+            .get(id.0 as usize)
+            .ok_or_else(|| CoreError::NotFound {
+                path: self.root.clone(),
+            })?;
+        let mut items = self.items.as_slice();
+        Ok(position
+            .iter()
+            .map(|&index| {
+                let item = &items[index];
+                items = &item.children;
+                item
+            })
+            .collect())
+    }
+
+    /// Reads and parses one request file. The result stays in the cache.
+    pub fn open(&self, id: ItemId) -> Result<Arc<RequestDocument>, CoreError> {
+        if let Some(document) = lock(&self.cache).get(&id) {
+            return Ok(Arc::clone(document));
+        }
+        let chain = self.chain(id)?;
+        let Some(item) = chain.last().filter(|item| item.kind == ItemKind::Request) else {
+            return Err(CoreError::NotFound {
+                path: self.root.clone(),
+            });
+        };
+        // The file can have changed into a link after the scan.
+        let path = self.access.check(&self.root, &item.path)?;
+        let folder = item.path.parent().unwrap_or(Path::new("")).to_path_buf();
+        let document = Arc::new(RequestDocument::load(path, folder)?);
+        lock(&self.cache).insert(id, Arc::clone(&document));
+        Ok(document)
+    }
+
+    /// Removes a document from the cache.
+    pub fn unload(&self, id: ItemId) {
+        lock(&self.cache).remove(&id);
+    }
+
+    /// The tree of a file, or `None` if the file does not exist.
+    fn read_tree(&self, relative: &Path) -> Result<Option<(Node, PathBuf)>, CoreError> {
+        if fs::symlink_metadata(self.root.join(relative)).is_err() {
+            return Ok(None);
+        }
+        let path = self.access.check(&self.root, relative)?;
+        let Some(bytes) = write::read_limited(&path)? else {
+            return Ok(None);
+        };
+        let node = parse(&write::to_text(bytes, &path)?, &path)?.node;
+        Ok(Some((node, path)))
+    }
+
+    fn add_warnings(&self, new: Vec<FileWarning>) {
+        let mut warnings = lock(&self.warnings);
+        for warning in new {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+    }
+
+    fn read_defaults(&self, file: &Path, kind: FileKind) -> Result<Arc<Defaults>, CoreError> {
+        let Some((node, path)) = self.read_tree(file)? else {
+            return Ok(Arc::default());
+        };
+        let (defaults, warnings) = Defaults::from_node(&node, kind, &path)?;
+        self.add_warnings(warnings);
+        Ok(Arc::new(defaults))
+    }
+
+    /// The defaults of `opencollection.yml`.
+    pub fn defaults(&self) -> Result<Arc<Defaults>, CoreError> {
+        if let Some(defaults) = self.defaults.get() {
+            return Ok(Arc::clone(defaults));
+        }
+        let defaults = self.read_defaults(Path::new(COLLECTION_FILE), FileKind::Collection)?;
+        Ok(Arc::clone(self.defaults.get_or_init(|| defaults)))
+    }
+
+    /// The defaults of the folders of an item, with the nearest folder first. A folder item
+    /// is its own nearest folder.
+    pub fn folder_defaults(&self, id: ItemId) -> Result<Vec<Arc<Defaults>>, CoreError> {
+        self.chain(id)?
+            .into_iter()
+            .rev()
+            .filter(|item| item.kind == ItemKind::Folder)
+            .map(|folder| {
+                if let Some(defaults) = lock(&self.folder_defaults).get(&folder.id) {
+                    return Ok(Arc::clone(defaults));
+                }
+                let file = folder.path.join(FOLDER_FILE);
+                let defaults = self.read_defaults(&file, FileKind::Folder)?;
+                lock(&self.folder_defaults).insert(folder.id, Arc::clone(&defaults));
+                Ok(defaults)
+            })
+            .collect()
+    }
+
+    /// The warnings of the collection, folder, and environment files that were parsed.
+    pub fn warnings(&self) -> Vec<FileWarning> {
+        lock(&self.warnings).clone()
+    }
+
+    /// Reads `environments/<name>.yml`.
+    pub fn environment(&self, name: &str) -> Result<Environment, CoreError> {
+        let unknown = || CoreError::UnknownEnvironment {
+            name: name.to_owned(),
+        };
+        if name.is_empty() || name.contains(['/', '\\']) {
+            return Err(unknown());
+        }
+        let file = Path::new(ENVIRONMENT_DIR).join(format!("{name}.yml"));
+        let (node, path) = self.read_tree(&file)?.ok_or_else(unknown)?;
+        let (environment, warnings) = Environment::from_node(&node, &path)?;
+        self.add_warnings(warnings);
+        Ok(environment)
+    }
+}
 
 /// The paths outside a collection that the caller permits. It is empty by default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

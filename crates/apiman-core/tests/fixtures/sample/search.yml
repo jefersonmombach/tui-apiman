@@ -1,0 +1,28 @@
+info:
+  name: Search
+  type: graphql
+  seq: 2
+
+graphql:
+  method: POST
+  url: "{{host}}/graphql"
+  body:
+    query: |-
+      query Users {
+        users { id }
+      }
+    variables: '{"first": 10}'
+  auth:
+    type: basic
+    username: reader
+    password: "{{password}}"
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+
+settings:
+  timeout: inherit
+  followRedirects: inherit

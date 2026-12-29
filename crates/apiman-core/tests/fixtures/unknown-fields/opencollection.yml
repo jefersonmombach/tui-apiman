@@ -1,0 +1,15 @@
+opencollection: 1.0.0
+info:
+  name: Unknown fields
+  homepage: https://example.com
+config:
+  proxy:
+    disabled: true
+    custom: 1
+request:
+  headers:
+    - name: Accept
+      value: "*/*"
+      note: unknown
+vendor:
+  key: value

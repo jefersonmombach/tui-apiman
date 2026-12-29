@@ -1,0 +1,22 @@
+name: prod
+
+extends: dev
+
+description: Production
+
+variables:
+  - name: host
+    value: https://api.example.com
+  - name: retries
+    value:
+      type: number
+      data: "3"
+    disabled: true
+
+externalSecrets:
+  type: aws-secrets-manager
+  variables:
+    - name: api_key
+      secretName: sample/api-key
+
+dotEnvFilePath: .env.prod

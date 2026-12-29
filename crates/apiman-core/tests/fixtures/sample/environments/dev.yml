@@ -1,0 +1,16 @@
+name: dev
+
+color: "#00ff00"
+
+variables:
+  - name: host
+    value: http://localhost:8080
+  - name: region
+    value:
+      - title: North
+        selected: true
+        value: north
+      - title: South
+        value: south
+  - secret: true
+    name: token
