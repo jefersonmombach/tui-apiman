@@ -177,8 +177,15 @@ Terminal safety and log rules:
   3. Print the stack trace.
 - The application MUST NOT write debug logs to stdout or stderr while the TUI runs.
 - The application MUST write debug logs to a log file or show them in an internal debug panel.
-- The application MUST store configuration, cache, and log files in XDG standard directories.
-  Examples are `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`.
+- The application MUST store configuration, cache, and log files in the standard user directories.
+- On Linux and macOS, the application MUST use the XDG variables when they are set. If a variable is
+  not set, the application MUST use the default directory in this table:
+
+| Files | XDG variable | Linux and macOS default | Windows |
+|-------|--------------|-------------------------|---------|
+| Configuration | `XDG_CONFIG_HOME` | `~/.config/tui-apiman` | `%APPDATA%\tui-apiman` |
+| Cache | `XDG_CACHE_HOME` | `~/.cache/tui-apiman` | `%LOCALAPPDATA%\tui-apiman\cache` |
+| Logs | `XDG_STATE_HOME` | `~/.local/state/tui-apiman` | `%LOCALAPPDATA%\tui-apiman\logs` |
 
 Clipboard rules:
 
@@ -353,10 +360,13 @@ Release preset rules:
 | Headless HTTP | Optional | Minimal CLI runner with only the `http` feature | `http` |
 
 - Users who need other feature combinations build from source with Cargo.
-- The project MUST define one binary naming rule before the first public release.
-- The naming rule MUST select one of these options:
-  - One shared binary name, for example `apiman`
-  - Separate binary names for TUI presets and headless presets
+
+Binary name rules:
+
+- Every release preset MUST use the shared binary name `apiman`. On Windows, the file name is
+  `apiman.exe`.
+- If a user starts the TUI in a build without TUI support, the binary MUST show a clear error
+  message.
 
 Installer rules:
 
