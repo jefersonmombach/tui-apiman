@@ -196,8 +196,8 @@ impl Collection {
         let Some((node, path)) = self.read_tree(file)? else {
             return Ok(Arc::default());
         };
-        let (defaults, warnings) = Defaults::from_node(&node, kind, &path)?;
-        self.add_warnings(warnings);
+        let defaults = Defaults::from_node(&node, kind, &path)?;
+        self.add_warnings(defaults.warnings.clone());
         Ok(Arc::new(defaults))
     }
 
@@ -236,6 +236,14 @@ impl Collection {
 
     /// Reads `environments/<name>.yml`.
     pub fn environment(&self, name: &str) -> Result<Environment, CoreError> {
+        Ok(self.environment_with_warnings(name)?.0)
+    }
+
+    /// Reads `environments/<name>.yml` and returns the warnings of this file.
+    pub fn environment_with_warnings(
+        &self,
+        name: &str,
+    ) -> Result<(Environment, Vec<FileWarning>), CoreError> {
         let unknown = || CoreError::UnknownEnvironment {
             name: name.to_owned(),
         };
@@ -245,8 +253,8 @@ impl Collection {
         let file = Path::new(ENVIRONMENT_DIR).join(format!("{name}.yml"));
         let (node, path) = self.read_tree(&file)?.ok_or_else(unknown)?;
         let (environment, warnings) = Environment::from_node(&node, &path)?;
-        self.add_warnings(warnings);
-        Ok(environment)
+        self.add_warnings(warnings.clone());
+        Ok((environment, warnings))
     }
 }
 

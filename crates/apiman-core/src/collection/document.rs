@@ -317,6 +317,8 @@ pub struct Defaults {
     /// False when the collection disables the proxy.
     pub use_system_proxy: bool,
     pub client_certificates: Vec<ClientCertificate>,
+    /// The warnings of the file.
+    pub warnings: Vec<FileWarning>,
 }
 
 impl Default for Defaults {
@@ -329,6 +331,7 @@ impl Default for Defaults {
             settings: None,
             use_system_proxy: true,
             client_certificates: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 }
@@ -349,11 +352,7 @@ impl fmt::Debug for Defaults {
 
 impl Defaults {
     /// Reads the tree of a collection file or a folder file.
-    pub(super) fn from_node(
-        node: &Node,
-        kind: FileKind,
-        path: &Path,
-    ) -> Result<(Self, Vec<FileWarning>), CoreError> {
+    pub(super) fn from_node(node: &Node, kind: FileKind, path: &Path) -> Result<Self, CoreError> {
         let root = View::root(node, path);
         let mut defaults = Self::default();
         let mut warnings = schema::unknown_fields(node, kind, path);
@@ -362,7 +361,15 @@ impl Defaults {
             defaults.metadata = request.headers("metadata")?;
             defaults.auth = request.get("auth")?.map(|auth| auth.node.clone());
             defaults.variables = request.variables("variables")?;
-            defaults.settings = request.get("settings")?.map(|view| view.node.clone());
+            if let Some(settings) = request.get("settings")? {
+                // Check the types here, so that an error names this file.
+                for protocol in [ProtocolKind::HTTP, ProtocolKind::GRAPHQL] {
+                    if let Some(section) = settings.get(protocol.as_str())? {
+                        read_settings(&section, &mut RequestOptions::default())?;
+                    }
+                }
+                defaults.settings = Some(settings.node.clone());
+            }
             if !request.list("scripts")?.is_empty() {
                 warnings.push(FileWarning::new(
                     "warning.script_not_run",
@@ -387,7 +394,8 @@ impl Defaults {
                 }
             }
         }
-        Ok((defaults, warnings))
+        defaults.warnings = warnings;
+        Ok(defaults)
     }
 }
 

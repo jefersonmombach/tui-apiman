@@ -8,7 +8,7 @@ use std::path::Path;
 
 use super::environment::Environment;
 use crate::collection::PathAccess;
-use crate::error::CoreError;
+use crate::error::{CoreError, Limit};
 use crate::limits::MAX_DOTENV_FILE_BYTES;
 
 const DEFAULT_FILE: &str = ".env";
@@ -137,7 +137,7 @@ pub fn load_dotenv(
     if bytes.len() as u64 > MAX_DOTENV_FILE_BYTES {
         return Err(CoreError::LimitExceeded {
             path,
-            limit: "file size".into(),
+            limit: Limit::FileSize,
         });
     }
     let text = std::str::from_utf8(&bytes).map_err(|error| {

@@ -241,3 +241,53 @@ fn rejects_a_custom_protocol() {
     assert_eq!(error.key(), "error.write.unsupported_protocol");
     assert!(!path.exists());
 }
+
+#[test]
+fn a_rename_keeps_the_other_keys() {
+    let (_directory, mut document) = collection_with(concat!(
+        "info: {name: r, type: http}\n",
+        "http:\n",
+        "  url: u\n",
+        "  headers:\n",
+        "    - {name: a, value: '1', description: header-note, extra: header-extra}\n",
+        "runtime:\n",
+        "  variables:\n",
+        "    - {name: v, value: '2', description: variable-note}\n",
+        "  assertions:\n",
+        "    - {expression: res.status, operator: eq, value: '200', description: assertion-note}\n",
+        "  actions:\n",
+        "    - {type: set-variable, description: capture-note, phase: after-response, selector: {expression: res.body.id, method: jsonq}, variable: {name: id, scope: runtime}}\n",
+    ));
+    edit(&mut document, |model| {
+        model.headers[0].name = "b".into();
+        model.variables[0].name = "w".into();
+        model.assertions[0].expression = "res.responseTime".into();
+        model.captures[0].variable = "key".into();
+    });
+    document.save(WriteOptions::default()).unwrap();
+    let text = fs::read_to_string(document.path()).unwrap();
+    for kept in [
+        "header-note",
+        "header-extra",
+        "variable-note",
+        "assertion-note",
+        "capture-note",
+        "name: key",
+    ] {
+        assert!(text.contains(kept), "{kept} in {text}");
+    }
+}
+
+#[test]
+fn a_replaced_item_gets_no_other_keys() {
+    let (_directory, mut document) = collection_with(
+        "info: {name: r, type: http}\nhttp:\n  url: u\n  headers:\n    - {name: a, value: '1', description: old-note}\n",
+    );
+    edit(&mut document, |model| {
+        model.headers[0].name = "b".into();
+        model.headers[0].value = "2".into();
+    });
+    document.save(WriteOptions::default()).unwrap();
+    let text = fs::read_to_string(document.path()).unwrap();
+    assert!(!text.contains("old-note"), "{text}");
+}

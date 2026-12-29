@@ -6,7 +6,7 @@ use std::path::Path;
 use granit_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
 
 use super::{Node, Scalar};
-use crate::error::CoreError;
+use crate::error::{CoreError, Limit};
 use crate::limits::{MAX_YAML_DEPTH, MAX_YAML_EXPANDED_BYTES, MAX_YAML_FILE_BYTES, MAX_YAML_NODES};
 
 /// A parsed YAML document.
@@ -59,10 +59,10 @@ impl Builder<'_> {
         }
     }
 
-    fn limit(&self, name: &str) -> CoreError {
+    fn limit(&self, limit: Limit) -> CoreError {
         CoreError::LimitExceeded {
             path: self.path.to_path_buf(),
-            limit: name.to_owned(),
+            limit,
         }
     }
 
@@ -80,10 +80,10 @@ impl Builder<'_> {
         self.total.nodes += cost.nodes;
         self.total.bytes += cost.bytes;
         if self.total.nodes > MAX_YAML_NODES {
-            return Err(self.limit("nodes"));
+            return Err(self.limit(Limit::Nodes));
         }
         if self.total.bytes > MAX_YAML_EXPANDED_BYTES {
-            return Err(self.limit("text bytes"));
+            return Err(self.limit(Limit::TextBytes));
         }
         Ok(())
     }
@@ -96,7 +96,7 @@ impl Builder<'_> {
         self.anchored.nodes += cost.nodes;
         self.anchored.bytes += cost.bytes;
         if self.anchored.nodes > MAX_YAML_NODES || self.anchored.bytes > MAX_YAML_EXPANDED_BYTES {
-            return Err(self.limit("anchors"));
+            return Err(self.limit(Limit::Anchors));
         }
         self.anchors.insert(anchor, (node.clone(), cost));
         Ok(())
@@ -155,7 +155,7 @@ impl Builder<'_> {
                 };
                 let cost = *cost;
                 if self.stack.len() + cost.height > MAX_YAML_DEPTH {
-                    return Err(self.limit("nesting depth"));
+                    return Err(self.limit(Limit::NestingDepth));
                 }
                 self.charge(cost)?;
                 let node = self.anchors[&anchor_id].0.clone();
@@ -209,7 +209,7 @@ impl Builder<'_> {
             return Err(self.syntax(mark));
         }
         if self.stack.len() >= MAX_YAML_DEPTH {
-            return Err(self.limit("nesting depth"));
+            return Err(self.limit(Limit::NestingDepth));
         }
         let cost = Cost {
             nodes: 1,
@@ -249,7 +249,7 @@ pub fn parse(text: &str, path: &Path) -> Result<Parsed, CoreError> {
         anchored: Cost::default(),
     };
     if text.len() as u64 > MAX_YAML_FILE_BYTES {
-        return Err(builder.limit("file size"));
+        return Err(builder.limit(Limit::FileSize));
     }
     let mut parser = Parser::new_from_str(text);
     let mut comment_count = 0;
@@ -339,7 +339,7 @@ pub(crate) fn parse_section(
                 }
                 depth += 1;
                 if depth > MAX_YAML_DEPTH {
-                    return Err(builder.limit("nesting depth"));
+                    return Err(builder.limit(Limit::NestingDepth));
                 }
             }
             Event::SequenceEnd { .. } | Event::MappingEnd { .. } => {
@@ -416,7 +416,7 @@ mod tests {
             let items = vec![previous; 10].join(", ");
             text.push_str(&format!("a{level}: &a{level} [{items}]\n"));
         }
-        assert_eq!(key_of(&text), "error.limit_exceeded");
+        assert_eq!(key_of(&text), "error.limit.nodes");
     }
 
     #[test]
@@ -426,16 +426,19 @@ mod tests {
             "x".repeat(1024 * 1024),
             vec!["*a"; 40].join(", ")
         );
-        assert_eq!(key_of(&text), "error.limit_exceeded");
+        assert_eq!(key_of(&text), "error.limit.text_bytes");
     }
 
     #[test]
     fn stops_deep_nesting() {
         let nested = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
         assert!(read(&nested(MAX_YAML_DEPTH)).is_ok());
-        assert_eq!(key_of(&nested(MAX_YAML_DEPTH + 1)), "error.limit_exceeded");
+        assert_eq!(
+            key_of(&nested(MAX_YAML_DEPTH + 1)),
+            "error.limit.nesting_depth"
+        );
         let aliased = format!("a: &a {}\nb: [[[[*a]]]]\n", nested(60));
-        assert_eq!(key_of(&aliased), "error.limit_exceeded");
+        assert_eq!(key_of(&aliased), "error.limit.nesting_depth");
     }
 
     #[test]

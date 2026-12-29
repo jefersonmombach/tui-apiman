@@ -30,7 +30,7 @@ The redactor masks captured values of 6 or more characters.
 | `testcase` | The request, each assertion, and each capture | `name`, `classname`, `time` |
 | `failure`, `error`, `skipped` | The result of a test case | `message`, `type` |
 
-- `classname` is the relative path of the request file.
+- `classname` is the relative path of the request file. For the step of an unread folder, it is the folder path.
 - `type` is the i18n key.
 - Time values are seconds with three decimal places.
 - The counts follow these rules. Each rule uses the values in the JSON summary and the step results:

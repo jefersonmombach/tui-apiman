@@ -167,12 +167,17 @@ trait Item<T> {
     /// The item of a node, or `None` if the node does not belong to this list.
     fn read(&self, node: &Node) -> Option<T>;
     fn same_identity(&self, a: &T, b: &T) -> bool;
+    /// True when only the identity differs, so the caller renamed the item.
+    fn renamed(&self, old: &T, new: &T) -> bool;
     /// Writes the fields that differ into the node.
     fn write(&self, node: &mut Node, old: Option<&T>, new: &T);
 }
 
-/// Replaces the items of a list. The node of an equal item, or of an item with the same
-/// name or expression, keeps its other keys.
+/// True when an old item and a new item are a pair.
+type Match<'a, T> = &'a dyn Fn(&T, &T) -> bool;
+
+/// Replaces the items of a list. The node of an equal item, of an item with the same
+/// name or expression, or of a renamed item keeps its other keys.
 /// Nodes that do not belong to the list stay.
 fn merge_list<T: PartialEq>(section: &mut Node, key: &str, items: &[T], kind: &impl Item<T>) {
     let nodes = section
@@ -188,19 +193,16 @@ fn merge_list<T: PartialEq>(section: &mut Node, key: &str, items: &[T], kind: &i
             .find(|(index, item)| !used[*index] && item.as_ref().is_some_and(accept))
             .map(|(index, _)| index)
     };
-    // Equal items first, then items with the same identity.
-    for exact in [true, false] {
+    // Equal items first, then items with the same identity, then renamed items.
+    let same = |old: &T, new: &T| kind.same_identity(old, new);
+    let renamed = |old: &T, new: &T| kind.renamed(old, new);
+    let tests: [Match<'_, T>; 3] = [&T::eq, &same, &renamed];
+    for accept in tests {
         for (item, found) in items.iter().zip(&mut matches) {
             if found.is_some() {
                 continue;
             }
-            *found = find(&used, &|other| {
-                if exact {
-                    other == item
-                } else {
-                    kind.same_identity(other, item)
-                }
-            });
+            *found = find(&used, &|other| accept(other, item));
             if let Some(index) = *found {
                 used[index] = true;
             }
@@ -238,6 +240,12 @@ impl Item<Header> for HeaderItem {
         a.name == b.name
     }
 
+    fn renamed(&self, old: &Header, new: &Header) -> bool {
+        let mut expected = old.clone();
+        expected.name.clone_from(&new.name);
+        expected == *new
+    }
+
     fn write(&self, node: &mut Node, old: Option<&Header>, new: &Header) {
         if old.is_none_or(|old| old.name != new.name) {
             set(node, "name", Node::string(&new.name));
@@ -260,6 +268,12 @@ impl Item<Variable> for VariableItem {
 
     fn same_identity(&self, a: &Variable, b: &Variable) -> bool {
         a.name == b.name
+    }
+
+    fn renamed(&self, old: &Variable, new: &Variable) -> bool {
+        let mut expected = old.clone();
+        expected.name.clone_from(&new.name);
+        expected == *new
     }
 
     fn write(&self, node: &mut Node, old: Option<&Variable>, new: &Variable) {
@@ -308,6 +322,12 @@ impl Item<Assertion> for AssertionItem {
         a.expression == b.expression
     }
 
+    fn renamed(&self, old: &Assertion, new: &Assertion) -> bool {
+        let mut expected = old.clone();
+        expected.expression.clone_from(&new.expression);
+        expected == *new
+    }
+
     fn write(&self, node: &mut Node, old: Option<&Assertion>, new: &Assertion) {
         if old.is_none_or(|old| old.expression != new.expression) {
             set(node, "expression", Node::string(&new.expression));
@@ -336,6 +356,12 @@ impl Item<Capture> for CaptureItem {
 
     fn same_identity(&self, a: &Capture, b: &Capture) -> bool {
         a.variable == b.variable
+    }
+
+    fn renamed(&self, old: &Capture, new: &Capture) -> bool {
+        let mut expected = old.clone();
+        expected.variable.clone_from(&new.variable);
+        expected == *new
     }
 
     fn write(&self, node: &mut Node, old: Option<&Capture>, new: &Capture) {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::{Builder, NamedTempFile};
 
-use crate::error::CoreError;
+use crate::error::{CoreError, Limit};
 use crate::limits::MAX_YAML_FILE_BYTES;
 use crate::yaml::parse::parse;
 
@@ -90,7 +90,7 @@ pub(super) fn read_limited(path: &Path) -> Result<Option<Vec<u8>>, CoreError> {
     if bytes.len() as u64 > MAX_YAML_FILE_BYTES {
         return Err(CoreError::LimitExceeded {
             path: path.to_path_buf(),
-            limit: "file size".into(),
+            limit: Limit::FileSize,
         });
     }
     Ok(Some(bytes))

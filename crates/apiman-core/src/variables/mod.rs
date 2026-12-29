@@ -8,7 +8,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::error::CoreError;
+use crate::error::{CoreError, ExpansionKind};
 use crate::limits::{MAX_EXPANSION_DEPTH, MAX_EXPANSIONS_PER_TEXT, MAX_RESOLVED_TEXT_BYTES};
 use crate::request::{CertificateFiles, RequestModel};
 use crate::yaml::{Node, Scalar};
@@ -104,16 +104,16 @@ struct Expansion {
 impl Expansion {
     fn push(&mut self, text: &str) -> Result<(), CoreError> {
         if self.output.len() + text.len() > MAX_RESOLVED_TEXT_BYTES {
-            return Err(self.limit("text bytes"));
+            return Err(self.limit(ExpansionKind::TextBytes));
         }
         self.output.push_str(text);
         Ok(())
     }
 
-    fn limit(&self, limit: &str) -> CoreError {
+    fn limit(&self, limit: ExpansionKind) -> CoreError {
         CoreError::ExpansionLimit {
             name: self.active.first().cloned().unwrap_or_default(),
-            limit: limit.to_owned(),
+            limit,
         }
     }
 }
@@ -246,13 +246,13 @@ impl VariableScopes {
                 Some(found) => {
                     state.count += 1;
                     if state.count > MAX_EXPANSIONS_PER_TEXT {
-                        return Err(state.limit("expansions"));
+                        return Err(state.limit(ExpansionKind::Expansions));
                     }
                     match found {
                         Found::Plain(value) => state.push(&value)?,
                         Found::Template(value) => {
                             if state.active.len() >= MAX_EXPANSION_DEPTH {
-                                return Err(state.limit("depth"));
+                                return Err(state.limit(ExpansionKind::Depth));
                             }
                             state.active.push(name.to_owned());
                             self.expand(&value, mode, state)?;

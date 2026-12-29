@@ -86,6 +86,11 @@ impl CancelToken {
 The engine records a warning for each script, unsupported action, unsupported environment option, and
 unknown field.
 
+A folder that the scan cannot read, or that exceeds the depth limit, is one step with the status `error`. Its
+`path` is the folder path, and its `protocol` is empty.
+
+`RunReport.warnings` contains only the warnings of the files that the run uses.
+
 ## Inheritance
 
 | Item | Rule |

@@ -73,7 +73,11 @@ impl<'a> Inherited<'a> {
         key: &str,
         is_set: impl Fn(&Node) -> bool,
     ) -> Option<&'a Node> {
-        let section = document.model().protocol.as_str();
+        // The schema has default settings for these protocols only.
+        let protocol = &document.model().protocol;
+        let section = [ProtocolKind::HTTP, ProtocolKind::GRAPHQL]
+            .contains(protocol)
+            .then(|| protocol.as_str());
         let set = |node: &&Node| !node.is_null() && node.as_str() != Some(INHERIT) && is_set(node);
         document
             .tree()
@@ -81,7 +85,7 @@ impl<'a> Inherited<'a> {
             .filter(set)
             .or_else(|| {
                 self.levels()
-                    .filter_map(|level| level.settings.as_ref()?.get_path(&[section, key]))
+                    .filter_map(|level| level.settings.as_ref()?.get_path(&[section?, key]))
                     .find(set)
             })
     }

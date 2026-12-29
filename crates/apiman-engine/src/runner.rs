@@ -132,10 +132,12 @@ fn find<'a>(items: &'a [IndexItem], matches: &dyn Fn(&IndexItem) -> bool) -> Opt
     })
 }
 
-/// The requests of the items, in run order.
+/// The steps of the items, in run order: the requests, and the folders that the scan
+/// could not read.
 fn requests<'a>(items: &'a [IndexItem], result: &mut Vec<&'a IndexItem>) {
     for item in items {
-        if item.kind == ItemKind::Request {
+        let unread = item.error.is_some() && item.children.is_empty();
+        if item.kind == ItemKind::Request || unread {
             result.push(item);
         } else {
             requests(&item.children, result);
@@ -174,16 +176,23 @@ struct Shared {
     environment: Vec<Variable>,
     certificates: Vec<ClientCertificate>,
     dotenv: DotenvValues,
+    /// The warnings of the collection file and the environment file.
+    warnings: Vec<FileWarning>,
 }
 
 impl Shared {
     fn load(collection: &Collection, options: &RunOptions) -> Result<Self, EngineError> {
         let defaults = collection.defaults()?;
+        let mut warnings = defaults.warnings.clone();
         let environment = options
             .environment
             .as_deref()
-            .map(|name| collection.environment(name))
-            .transpose()?;
+            .map(|name| collection.environment_with_warnings(name))
+            .transpose()?
+            .map(|(environment, new)| {
+                warnings.extend(new);
+                environment
+            });
         let dotenv = load_dotenv(collection.root(), collection.access(), environment.as_ref())?;
         let environment = environment.unwrap_or_default();
         Ok(Self {
@@ -191,6 +200,7 @@ impl Shared {
             environment: environment.variables,
             certificates: environment.client_certificates,
             dotenv,
+            warnings,
         })
     }
 
@@ -237,6 +247,7 @@ impl CollectionRunner {
         let shared = Shared::load(collection, options)?;
         let mut secrets = Secrets::new(options);
         let mut captured = BTreeMap::new();
+        let mut warnings_of_run = shared.warnings.clone();
         secrets.add(&shared.scopes(options, &captured));
         control.send(|| RunEvent::RunStarted {
             total_steps: items.len(),
@@ -269,6 +280,7 @@ impl CollectionRunner {
                     &shared,
                     &mut captured,
                     &mut secrets,
+                    &mut warnings_of_run,
                     options,
                     control,
                     &mut step,
@@ -285,7 +297,7 @@ impl CollectionRunner {
             steps.push(step);
         }
 
-        let mut report = clock.report(name.to_owned(), &collection.warnings(), steps);
+        let mut report = clock.report(name.to_owned(), &warnings_of_run, steps);
         report.finish(&secrets.redactor(), control.cancel.is_cancelled());
         control.send(|| RunEvent::RunFinished {
             status: report.status,
@@ -360,15 +372,27 @@ impl CollectionRunner {
         shared: &Shared,
         captured: &mut BTreeMap<String, String>,
         secrets: &mut Secrets,
+        run_warnings: &mut Vec<FileWarning>,
         options: &RunOptions,
         control: &RunControl,
         step: &mut StepResult,
     ) {
+        // A folder is a step only when the scan could not read it.
+        if item.kind == ItemKind::Folder {
+            step.status = StepStatus::Error;
+            step.error = item.error.as_ref().map(Message::from);
+            return;
+        }
         let loaded = collection.is_loaded(item.id);
         let prepared = collection.open(item.id).and_then(|document| {
             step.protocol = document.model().protocol.to_string();
             step.warnings = warnings(&document);
             let folders = collection.folder_defaults(item.id)?;
+            for warning in folders.iter().flat_map(|folder| &folder.warnings) {
+                if !run_warnings.contains(warning) {
+                    run_warnings.push(warning.clone());
+                }
+            }
             let inherited = Inherited {
                 collection: &shared.defaults,
                 folders: &folders,

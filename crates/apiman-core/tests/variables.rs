@@ -115,8 +115,7 @@ fn stops_loops_and_large_expansions() {
 
     let limit = |scopes: &VariableScopes, name: &str| {
         let error = scopes.resolve(name, STRICT).unwrap_err();
-        assert_eq!(error.key(), "error.variable.expansion_limit");
-        error.args()[1].1.clone()
+        error.key()
     };
     // Each level doubles the number of expansions.
     scopes.request = (0..30)
@@ -128,15 +127,18 @@ fn stops_loops_and_large_expansions() {
         })
         .collect();
     scopes.request.push(variable("v30", ""));
-    assert_eq!(limit(&scopes, "{{v0}}"), "expansions");
+    assert_eq!(limit(&scopes, "{{v0}}"), "error.variable.limit.expansions");
 
     scopes.request = (0..70)
         .map(|i| variable(&format!("v{i}"), &format!("{{{{v{}}}}}", i + 1)))
         .collect();
-    assert_eq!(limit(&scopes, "{{v0}}"), "depth");
+    assert_eq!(limit(&scopes, "{{v0}}"), "error.variable.limit.depth");
 
     scopes.request = vec![variable("big", &"x".repeat(1024 * 1024))];
-    assert_eq!(limit(&scopes, &"{{big}}".repeat(40)), "text bytes");
+    assert_eq!(
+        limit(&scopes, &"{{big}}".repeat(40)),
+        "error.variable.limit.text_bytes"
+    );
 }
 
 #[test]
@@ -265,5 +267,5 @@ fn loads_the_selected_dotenv_file() {
 
     fs::write(root.join(".env"), "x".repeat(1024 * 1024 + 1)).unwrap();
     let error = load(&access, None).unwrap_err();
-    assert_eq!(error.key(), "error.limit_exceeded");
+    assert_eq!(error.key(), "error.limit.file_size");
 }

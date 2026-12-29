@@ -9,7 +9,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use super::{IndexItem, ItemId, ItemKind, PathAccess};
-use crate::error::CoreError;
+use crate::error::{CoreError, Limit};
 use crate::limits::{MAX_DIRECTORY_DEPTH, MAX_YAML_FILE_BYTES};
 use crate::protocol::ProtocolKind;
 use crate::yaml::Node;
@@ -117,7 +117,7 @@ fn read_info(source: impl Read, path: &Path) -> Result<Option<Node>, CoreError> 
         }),
         Some(Failure::TooLarge) => Err(CoreError::LimitExceeded {
             path: path.to_path_buf(),
-            limit: "file size".into(),
+            limit: Limit::FileSize,
         }),
         None => result,
     }
@@ -284,7 +284,7 @@ impl<'a> Scanner<'a> {
         let children = if depth > MAX_DIRECTORY_DEPTH {
             error = Some(CoreError::LimitExceeded {
                 path: path.clone(),
-                limit: "directory depth".into(),
+                limit: Limit::DirectoryDepth,
             });
             Vec::new()
         } else {

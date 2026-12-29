@@ -7,6 +7,48 @@ use std::path::{Path, PathBuf};
 /// Arguments of a translated message, as name and value pairs.
 pub type MessageArgs = Vec<(&'static str, String)>;
 
+/// The input limit that a file exceeds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    FileSize,
+    Nodes,
+    TextBytes,
+    Anchors,
+    NestingDepth,
+    DirectoryDepth,
+}
+
+impl Limit {
+    fn key(self) -> &'static str {
+        match self {
+            Self::FileSize => "error.limit.file_size",
+            Self::Nodes => "error.limit.nodes",
+            Self::TextBytes => "error.limit.text_bytes",
+            Self::Anchors => "error.limit.anchors",
+            Self::NestingDepth => "error.limit.nesting_depth",
+            Self::DirectoryDepth => "error.limit.directory_depth",
+        }
+    }
+}
+
+/// The limit that the expansion of a variable exceeds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExpansionKind {
+    TextBytes,
+    Expansions,
+    Depth,
+}
+
+impl ExpansionKind {
+    fn key(self) -> &'static str {
+        match self {
+            Self::TextBytes => "error.variable.limit.text_bytes",
+            Self::Expansions => "error.variable.limit.expansions",
+            Self::Depth => "error.variable.limit.depth",
+        }
+    }
+}
+
 /// A structured error of `apiman-core`.
 ///
 /// `Display` shows only the translation key.
@@ -27,7 +69,7 @@ pub enum CoreError {
     /// A known field has an incorrect type or value.
     InvalidField { path: PathBuf, field: String },
     /// An input exceeds a limit.
-    LimitExceeded { path: PathBuf, limit: String },
+    LimitExceeded { path: PathBuf, limit: Limit },
     /// A write would delete comments.
     CommentLoss { path: PathBuf, count: usize },
     /// The target file changed after it was loaded.
@@ -47,7 +89,7 @@ pub enum CoreError {
     /// Variables refer to each other.
     VariableLoop { names: Vec<String> },
     /// The expansion of a variable exceeds a limit.
-    ExpansionLimit { name: String, limit: String },
+    ExpansionLimit { name: String, limit: ExpansionKind },
     /// A custom protocol identifier is not valid.
     InvalidProtocolKind { kind: String },
     /// A protocol executor failed.
@@ -65,7 +107,12 @@ impl CoreError {
         "error.file.outside_collection",
         "error.yaml.syntax",
         "error.yaml.invalid_field",
-        "error.limit_exceeded",
+        "error.limit.file_size",
+        "error.limit.nodes",
+        "error.limit.text_bytes",
+        "error.limit.anchors",
+        "error.limit.nesting_depth",
+        "error.limit.directory_depth",
         "error.write.comment_loss",
         "error.write.conflict",
         "error.write.secret_value",
@@ -75,7 +122,9 @@ impl CoreError {
         "error.variable.undefined",
         "error.variable.process_not_permitted",
         "error.variable.loop",
-        "error.variable.expansion_limit",
+        "error.variable.limit.text_bytes",
+        "error.variable.limit.expansions",
+        "error.variable.limit.depth",
         "error.protocol.invalid_kind",
     ];
 
@@ -100,7 +149,7 @@ impl CoreError {
             Self::OutsideCollection { .. } => "error.file.outside_collection",
             Self::YamlSyntax { .. } => "error.yaml.syntax",
             Self::InvalidField { .. } => "error.yaml.invalid_field",
-            Self::LimitExceeded { .. } => "error.limit_exceeded",
+            Self::LimitExceeded { limit, .. } => limit.key(),
             Self::CommentLoss { .. } => "error.write.comment_loss",
             Self::WriteConflict { .. } => "error.write.conflict",
             Self::SecretValue { .. } => "error.write.secret_value",
@@ -110,7 +159,7 @@ impl CoreError {
             Self::UndefinedVariable { .. } => "error.variable.undefined",
             Self::ProcessVariableNotPermitted { .. } => "error.variable.process_not_permitted",
             Self::VariableLoop { .. } => "error.variable.loop",
-            Self::ExpansionLimit { .. } => "error.variable.expansion_limit",
+            Self::ExpansionLimit { limit, .. } => limit.key(),
             Self::InvalidProtocolKind { .. } => "error.protocol.invalid_kind",
             Self::Protocol { key, .. } => key,
         }
@@ -123,7 +172,8 @@ impl CoreError {
             Self::Io { path, detail } => vec![("path", show(path)), ("detail", detail.clone())],
             Self::NotFound { path }
             | Self::OutsideCollection { path }
-            | Self::WriteConflict { path } => vec![("path", show(path))],
+            | Self::WriteConflict { path }
+            | Self::LimitExceeded { path, .. } => vec![("path", show(path))],
             Self::YamlSyntax { path, line, column } => vec![
                 ("path", show(path)),
                 ("line", line.to_string()),
@@ -132,9 +182,7 @@ impl CoreError {
             Self::InvalidField { path, field } => {
                 vec![("path", show(path)), ("field", field.clone())]
             }
-            Self::LimitExceeded { path, limit } => {
-                vec![("path", show(path)), ("limit", limit.clone())]
-            }
+
             Self::CommentLoss { path, count } => {
                 vec![("path", show(path)), ("count", count.to_string())]
             }
@@ -147,11 +195,10 @@ impl CoreError {
             }
             Self::UnknownEnvironment { name }
             | Self::UndefinedVariable { name }
+            | Self::ExpansionLimit { name, .. }
             | Self::ProcessVariableNotPermitted { name } => vec![("name", name.clone())],
             Self::VariableLoop { names } => vec![("names", names.join(", "))],
-            Self::ExpansionLimit { name, limit } => {
-                vec![("name", name.clone()), ("limit", limit.clone())]
-            }
+
             Self::InvalidProtocolKind { kind } => vec![("kind", kind.clone())],
             Self::Protocol { args, .. } => args.clone(),
         }

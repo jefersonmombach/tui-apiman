@@ -468,3 +468,80 @@ fn the_run_futures_can_move_between_threads() {
     let scopes = VariableScopes::default();
     check(runner.run_request(&model, scopes, &options, &control));
 }
+
+#[tokio::test]
+async fn reports_a_folder_that_the_scan_cannot_read() {
+    let directory = tempfile::tempdir().unwrap();
+    write(directory.path(), "a.yml", &request("a", 1, ""));
+    // The folders below the depth limit of 64 levels are not read.
+    let deep = "d/".repeat(70);
+    write(
+        directory.path(),
+        &format!("{deep}b.yml"),
+        &request("b", 1, ""),
+    );
+    let (report, sent) = run_all(&directory, vec![], &RunOptions::default()).await;
+    let report = report.unwrap();
+    assert_eq!(report.status, RunStatus::Failed);
+    assert_eq!(report.summary.steps.error, 1);
+    let step = &report.steps[1];
+    assert_eq!(
+        step.error.as_ref().unwrap().key,
+        "error.limit.directory_depth"
+    );
+    assert!(step.path.starts_with("d/d/"), "{}", step.path);
+    assert_eq!(sent.len(), 1);
+}
+
+#[tokio::test]
+async fn reports_only_the_warnings_of_the_run() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "environments/a.yml", "name: a\nbogus: 1\n");
+    write(root, "environments/b.yml", "name: b\n");
+    write(root, "f/folder.yml", "bogus: 1\n");
+    write(root, "f/a.yml", &request("a", 1, ""));
+    write(root, "c.yml", &request("c", 2, ""));
+    let collection = scan(root);
+    let (runner, _) = runner([]);
+    let run = async |environment: &str, target| {
+        let options = RunOptions {
+            environment: Some(environment.into()),
+            ..RunOptions::default()
+        };
+        let control = RunControl::default();
+        let report = runner.run(&collection, target, &options, &control).await;
+        report.unwrap().warnings.len()
+    };
+    assert_eq!(run("a", RunTarget::Collection).await, 2);
+    assert_eq!(run("b", RunTarget::Collection).await, 1);
+    let outside = RunTarget::Request(collection.items()[0].id);
+    assert_eq!(run("b", outside).await, 0);
+}
+
+#[tokio::test]
+async fn an_invalid_default_setting_names_its_file() {
+    for settings in [
+        "{http: {timeout: soon}}",
+        "{http: 5}",
+        "{graphql: {maxRedirects: x}}",
+    ] {
+        let text = format!("request:\n  settings: {settings}\n");
+
+        let directory = tempfile::tempdir().unwrap();
+        write(directory.path(), "f/folder.yml", &text);
+        write(directory.path(), "f/a.yml", &request("a", 1, ""));
+        let (report, _) = run_all(&directory, vec![], &RunOptions::default()).await;
+        let error = report.unwrap().steps[0].error.clone().unwrap();
+        assert_eq!(error.key, "error.yaml.invalid_field", "{settings}");
+        assert!(error.args[0].1.ends_with("folder.yml"), "{error:?}");
+
+        write(directory.path(), "opencollection.yml", &text);
+        let (report, _) = run_all(&directory, vec![], &RunOptions::default()).await;
+        let error = report.unwrap_err();
+        assert!(
+            error.args()[0].1.ends_with("opencollection.yml"),
+            "{settings}"
+        );
+    }
+}

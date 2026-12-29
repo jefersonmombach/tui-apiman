@@ -113,6 +113,8 @@ impl Collection {
     pub fn folder_defaults(&self, id: ItemId) -> Result<Vec<Arc<Defaults>>, CoreError>; // Nearest folder first
     pub fn warnings(&self) -> Vec<FileWarning>; // Collection, folder, and environment files
     pub fn environment(&self, name: &str) -> Result<Environment, CoreError>;
+    pub fn environment_with_warnings(&self, name: &str)
+        -> Result<(Environment, Vec<FileWarning>), CoreError>;
 }
 
 impl RequestDocument {
@@ -156,7 +158,8 @@ impl Fingerprint {
   `folder_defaults` parses the full file and keeps the result. A damaged file gives an error from that call.
 - `IndexItem.path` is relative to the collection root. `RequestDocument::path` is the full path.
 - `Defaults` contains the headers, gRPC metadata, authentication, variables, settings, proxy toggle, and client certificates of
-  one file. A missing `opencollection.yml` or `folder.yml` gives empty defaults.
+  one file. It also contains the warnings of that file. An incorrect type in the `http` or `graphql` settings is an
+  error of that file. A missing `opencollection.yml` or `folder.yml` gives empty defaults.
 - `warnings` returns the warnings of the files that the loader parsed before the call. A script in a collection
   file or a folder file gives `warning.script_not_run`.
 - `environment` finds the file `environments/<name>.yml`. It does not compare the `name` field. A name with a path
@@ -236,7 +239,7 @@ Each variant supplies `key() -> &'static str` and `args()`. The `Display` output
 | `OutsideCollection` | `error.file.outside_collection` | `path` |
 | `YamlSyntax` | `error.yaml.syntax` | `path`, `line`, `column` |
 | `InvalidField` | `error.yaml.invalid_field` | `path`, `field` |
-| `LimitExceeded` | `error.limit_exceeded` | `path`, `limit` |
+| `LimitExceeded` | `error.limit.<limit>` | `path` |
 | `CommentLoss` | `error.write.comment_loss` | `path`, `count` |
 | `WriteConflict` | `error.write.conflict` | `path` |
 | `SecretValue` | `error.write.secret_value` | `path`, `name` |
@@ -246,8 +249,11 @@ Each variant supplies `key() -> &'static str` and `args()`. The `Display` output
 | `UndefinedVariable` | `error.variable.undefined` | `name` |
 | `ProcessVariableNotPermitted` | `error.variable.process_not_permitted` | `name` |
 | `VariableLoop` | `error.variable.loop` | `names` |
-| `ExpansionLimit` | `error.variable.expansion_limit` | `name`, `limit` |
+| `ExpansionLimit` | `error.variable.limit.<kind>` | `name` |
 | `InvalidProtocolKind` | `error.protocol.invalid_kind` | `kind` |
 | `Protocol` | The executor supplies the key. | The executor supplies the arguments. |
+
+`Limit` selects the key of `LimitExceeded`: `file_size`, `nodes`, `text_bytes`, `anchors`, `nesting_depth`, or
+`directory_depth`. `ExpansionKind` selects the key of `ExpansionLimit`: `text_bytes`, `expansions`, or `depth`.
 
 The `DotenvSyntax` error MUST NOT contain the text of the line. The line can contain a secret.
