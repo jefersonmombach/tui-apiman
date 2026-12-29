@@ -133,7 +133,17 @@ impl std::error::Error for EngineError {}
 
 #[cfg(test)]
 mod tests {
+    use apiman_core::i18n::I18nCatalog;
+
     use super::*;
+
+    #[test]
+    fn the_english_catalog_has_each_engine_key() {
+        let catalog = I18nCatalog::english();
+        for key in EngineError::KEYS {
+            assert_ne!(catalog.get(key), *key, "{key}");
+        }
+    }
 
     #[test]
     fn display_shows_the_key() {

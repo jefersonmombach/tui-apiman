@@ -218,7 +218,9 @@ impl I18nCatalog {
 }
 ```
 
-- `LocaleSource` returns the catalog text for a locale, or `None` for an unknown locale.
+- `LocaleSource` has one method, `fn load(&self, locale: &str) -> Option<String>`. It returns the catalog text
+  for a locale, or `None` for an unknown locale.
+- `with_locale` returns an error for a catalog that is not a flat map of texts.
 - `with_locale` calls the source only for a locale that is not `en`.
 
 ## CoreError

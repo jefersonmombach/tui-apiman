@@ -177,10 +177,10 @@ them.
 
 **Independent Test**: Run `cargo test -p apiman-core --test i18n --test i18n_alloc`.
 
-- [ ] T044 [US5] Implement `I18nCatalog` and `LocaleSource` in `crates/apiman-core/src/i18n.rs` with the signatures from `contracts/core-api.md`. Follow the `I18nCatalog` rules in `data-model.md`. Embed `i18n/en.yml` with `include_str!` and parse it with the parser from T009. Do not use argument text as a new template in `format` (FR-058 to FR-065).
-- [ ] T045 [P] [US5] Write `crates/apiman-core/tests/i18n.rs`. Use a small secondary catalog in the test. Test the fallback to English, the fallback to the key, an unknown locale `zz`, and argument text that contains `{name}`. Prove that the source gets no call for `en`. Prove that the catalog contains each key in `CoreError::KEYS` and the four warning keys (FR-067).
-- [ ] T046 [P] [US5] Write `crates/apiman-core/tests/i18n_alloc.rs` with a counting global allocator. Permit `unsafe_code` only in this file. Keep one test in the file, so that no other test allocates. Prove zero allocations for a hit, an English fallback, and a missing key (SC-012).
-- [ ] T047 [P] [US5] Add a unit test to `crates/apiman-engine/src/error.rs`. It proves that the English catalog contains each key in `EngineError::KEYS` (FR-067). Depends on T019 and T044.
+- [X] T044 [US5] Implement `I18nCatalog` and `LocaleSource` in `crates/apiman-core/src/i18n.rs` with the signatures from `contracts/core-api.md`. Follow the `I18nCatalog` rules in `data-model.md`. Embed `i18n/en.yml` with `include_str!` and parse it with the parser from T009. Do not use argument text as a new template in `format` (FR-058 to FR-065).
+- [X] T045 [P] [US5] Write `crates/apiman-core/tests/i18n.rs`. Use a small secondary catalog in the test. Test the fallback to English, the fallback to the key, an unknown locale `zz`, and argument text that contains `{name}`. Prove that the source gets no call for `en`. Prove that the catalog contains each key in `CoreError::KEYS` and the four warning keys (FR-067).
+- [X] T046 [P] [US5] Write `crates/apiman-core/tests/i18n_alloc.rs` with a counting global allocator. Permit `unsafe_code` only in this file. Keep one test in the file, so that no other test allocates. Prove zero allocations for a hit, an English fallback, and a missing key (SC-012).
+- [X] T047 [P] [US5] Add a unit test to `crates/apiman-engine/src/error.rs`. It proves that the English catalog contains each key in `EngineError::KEYS` (FR-067). Depends on T019 and T044.
 
 **Checkpoint**: Each error and warning has English text.
 
