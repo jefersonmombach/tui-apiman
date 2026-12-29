@@ -81,7 +81,8 @@ impl CancelToken {
 9. Redact the step result and send the progress event.
 10. If the step did not pass and `stop_on_failure` is true, mark the remaining steps as `skipped`.
 
-The engine records a warning for each script, unsupported action, and unsupported environment option.
+The engine records a warning for each script, unsupported action, unsupported environment option, and
+unknown field.
 
 ## Inheritance
 
@@ -125,5 +126,5 @@ Each variant supplies `key()` and `args()`, as `CoreError` does.
 | `BodyNotJson` | `error.expression.body_not_json` |
 | `BodyExceedsRamLimit` | `error.expression.body_exceeds_ram_limit` |
 
-The warning keys are `warning.script_not_run`, `warning.action_unsupported`, and
-`warning.environment_option_unsupported`.
+The warning keys are `warning.script_not_run`, `warning.action_unsupported`,
+`warning.environment_option_unsupported`, and `warning.unknown_field`.

@@ -39,6 +39,7 @@ Rules for an executor:
 - The executor MUST stop all work when the caller drops the future.
 - The executor MUST obey `request.options`. The engine also enforces the timeout.
 - The executor MUST return `CoreError::Protocol` with its own i18n key for a protocol failure.
+- The executor MUST return an error for an unsupported authentication type. It MUST NOT send the request.
 
 `TabDescriptor` contains an identifier, a label key, and a list of `FieldDescriptor`. `FieldDescriptor`
 contains a payload path, a label key, a field kind, and an `EditorHint`. The field kinds are text, choice,
@@ -69,12 +70,14 @@ impl Collection {
     pub fn items(&self) -> &[IndexItem];
     pub fn open(&self, id: ItemId) -> Result<Arc<RequestDocument>, CoreError>;
     pub fn unload(&self, id: ItemId);
+    pub fn warnings(&self) -> Vec<FileWarning>; // Collection, folder, and environment files
     pub fn environment(&self, name: &str) -> Result<Environment, CoreError>;
 }
 
 impl RequestDocument {
     pub fn new(path: PathBuf, model: RequestModel) -> Self;
     pub fn model(&self) -> &RequestModel;
+    pub fn warnings(&self) -> &[FileWarning];
     pub fn set_model(&mut self, model: RequestModel);
     pub fn save(&mut self, options: WriteOptions) -> Result<WriteOutcome, CoreError>;
 }
@@ -85,6 +88,8 @@ pub struct WriteOptions {
 }
 ```
 
+- `FileWarning` supplies `key()` and `args()`. The key for an unknown field is `warning.unknown_field`. The
+  arguments are `path` and `field`, without the field value.
 - `PathAccess` contains the paths outside the collection that the caller permits. It is empty by default.
 - `save` returns `CoreError::UnsupportedProtocol` for a custom `ProtocolKind`. The official schema has no
   section for it.
@@ -138,7 +143,6 @@ Each variant supplies `key() -> &'static str` and `args()`. The `Display` output
 | `NotFound` | `error.file.not_found` | `path` |
 | `OutsideCollection` | `error.file.outside_collection` | `path` |
 | `YamlSyntax` | `error.yaml.syntax` | `path`, `line`, `column` |
-| `UnknownField` | `error.yaml.unknown_field` | `path`, `field` |
 | `InvalidField` | `error.yaml.invalid_field` | `path`, `field` |
 | `LimitExceeded` | `error.limit_exceeded` | `path`, `limit` |
 | `CommentLoss` | `error.write.comment_loss` | `path`, `count` |

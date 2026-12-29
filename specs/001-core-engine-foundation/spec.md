@@ -41,6 +41,10 @@ requests.
 - Q: When a response is too large for the RAM limit and is stored on disk, how should the engine evaluate assertions and captures that read the response body? → A: Each body assertion and body capture fails with a clear "body exceeds the RAM limit" error. Other assertions run normally.
 - Q: When a caller cancels a collection run that is in progress, what should the engine do with the active request and the report? → A: The engine stops the active request immediately. It returns a partial report that marks the run as cancelled and the remaining steps as skipped.
 - Q: Should the redactor mask very short `.env` values, such as `1`, `dev`, or `8080`, everywhere they appear in logs and reports? → A: The redactor masks `.env` values of 6 or more characters. It always masks non-empty values of `secret: true` variables, whatever their length.
+- Q: Which section is first in `opencollection.yml`? → A: The `opencollection` version field is first and `info` is second. Bruno uses the same order. The `info` section stays first in request files and folder files.
+- Q: What should happen when a file contains a field that the official schema does not define? → A: The parser accepts the file and records a warning. The writer keeps the field. Invalid YAML and a known field with an incorrect type stay errors.
+- Q: Should the resolver support `{{process.env.NAME}}`? → A: Yes. It uses the `.env` value of `NAME`. It reads the process environment only when the active environment declares `NAME` with the `secret: true` flag.
+- Q: Does a request without the `auth` field inherit authentication? → A: No. Only `auth: inherit` inherits. A request without `auth` sends no credentials.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -110,6 +114,8 @@ direct harm to users.
    comments, **Then** the writer returns a `CoreError` and the file stays intact.
 7. **Given** a file that changed on disk after the loader opened it, **When** the caller writes it,
    **Then** the writer returns a conflict `CoreError` and the file stays intact.
+8. **Given** a file with a field that the official schema does not define, **When** the caller opens and
+   writes it, **Then** the loader records a warning and the writer keeps the field.
 
 ---
 
@@ -186,8 +192,10 @@ formats.
 Collection files:
 
 - **Empty collection directory**: The lazy loader returns an empty index with no error.
-- **Invalid YAML file or unknown schema field**: The parser returns a `CoreError` with the file path
-  and an i18n key.
+- **Invalid YAML file or incorrect type in a known field**: The parser returns a `CoreError` with the
+  file path and an i18n key.
+- **Unknown schema field**: The parser accepts the file and records a warning. The writer keeps the
+  field.
 - **Request file deleted after the scan**: The loader returns a structured not-found `CoreError` when
   the caller opens the item.
 - **Repeated writes or concurrent writes**: Each atomic write uses a unique temporary file name.
@@ -400,7 +408,8 @@ File safety:
   are authentication, scripts, examples, and documentation.
 - **FR-085**: The writer MUST NOT write `RequestOptions` fields that the official schema does not
   define.
-- **FR-086**: The writer MUST write the `info` section first in each file.
+- **FR-086**: The writer MUST write the `info` section first in request files and folder files. In
+  `opencollection.yml`, it MUST write the `opencollection` field first and the `info` section second.
 - **FR-087**: The startup scan MUST stop reading a file at the end of the `info` section. If other
   sections come first, the scan MUST discard them.
 - **FR-088**: The loader MUST NOT read collection files or `.env` files outside the collection
@@ -429,9 +438,9 @@ Execution:
   a failed step.
 - **FR-098**: The engine MUST run items in ascending `seq` order. It MUST use the file name when `seq`
   values are equal or missing.
-- **FR-099**: The engine MUST apply the default headers, authentication, and settings of the collection
-  and folders to each request. The value nearest to the request MUST have priority. FR-029 controls the
-  priority of variables.
+- **FR-099**: The engine MUST apply the default headers and settings of the collection and folders to
+  each request. The value nearest to the request MUST have priority. FR-029 controls the priority of
+  variables. The engine MUST apply default authentication only to a request with `auth: inherit`.
 - **FR-100**: The engine MUST record a warning when a step contains a script or an unsupported action.
 - **FR-101**: The engine MUST support these assertion operators: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`,
   `contains`, `notContains`, `matches`, and `isDefined`.
@@ -459,6 +468,13 @@ Clarified behavior:
   results of all completed steps.
 - **FR-112**: The partial `RunReport` MUST mark the run and the active step as cancelled. It MUST mark the
   remaining steps as skipped.
+- **FR-113**: The parser MUST accept a field that the official schema does not define. It MUST record a
+  warning with the file path and the field path.
+- **FR-114**: The writer MUST keep each unknown field and its value.
+- **FR-115**: A `ProtocolExecutor` MUST return a `CoreError` for an authentication type that it does not
+  support. It MUST NOT send that request.
+- **FR-116**: The resolver MUST replace `{{process.env.NAME}}` with the `.env` value of `NAME`. FR-093
+  controls access to the process environment for this form.
 
 ### Key Entities
 
@@ -525,6 +541,8 @@ OpenCollection format:
   the method, URL, parameters, body, and authentication.
 - The schema has no fields for the custom CA, the insecure TLS toggle, or the cookie jar toggle. The
   caller supplies these values at run time.
+- A file with unknown fields does not pass the official schema. The schema tests use files without unknown
+  fields.
 - The writer cannot keep YAML comments. FR-103 prevents a silent comment loss.
 - The writer does not write a file when the model has no changes.
 

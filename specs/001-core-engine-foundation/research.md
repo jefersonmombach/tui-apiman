@@ -57,16 +57,18 @@ The candidate runtime dependencies compile with Rust 1.88 and Rust 1.101.
 ## R4. Unknown fields and key order
 
 - **Decision**: Use one static table in `apiman-core`. For each schema definition, the table lists the
-  permitted keys in canonical order.
-  - The parser uses the table to reject unknown keys.
-  - The writer uses the table to sort keys.
+  known keys in canonical order.
+  - The parser uses the table to find unknown keys. It keeps them and records a warning (FR-113).
+  - The writer uses the table to sort keys. Unknown keys come last, in source order.
   - A test compares the table with the pinned official schema.
 - **Rationale**: One table supplies both rules. The runtime does not need a JSON Schema library.
 - **Key order**: The table uses the order that the Bruno writer uses. The schema property order is
-  different and would create large diffs. FR-086 adds one exception: `info` is first in each file.
+  different and would create large diffs. This order also follows FR-086.
 - **Union rule**: When a definition is a `oneOf` union, the parser accepts the keys of all variants. It
-  does not reject an unknown `type` value. The executor reports an unsupported value.
+  does not reject an unknown `type` value. The executor returns an error for an unsupported value (FR-115).
 - **Free-form data**: The `extensions` section accepts every key and keeps the source order.
+- **Reason to accept unknown keys**: The official schema changes without a new version identifier. A strict
+  parser would block valid new files. It would also reject 18 of the 632 Bruno files.
 - **Alternatives considered**: `jsonschema` at runtime adds many dependencies to the binary.
 
 ## R5. YAML writer
@@ -202,16 +204,18 @@ The prototype and the Bruno source code gave these rules:
   authentication. The engine inherits only for `inherit`. This rule prevents an unwanted credential leak.
 - **Missing folder authentication**: The engine continues with the parent folder and then the collection.
 
-## R18. Interoperability limits for review
+## R18. Interoperability decisions
 
-These limits follow the current specification. A maintainer can change them with a specification edit.
+A project maintainer made these decisions on 2026-12-29. The specification contains them.
 
-- **Strict fields**: 18 of 632 Bruno files contain keys outside the official schema. Examples are
-  `akamai-edgegrid` authentication and `enabled` in environment variables. The parser rejects these
-  files.
-- **Root file order**: Bruno writes `opencollection` before `info` in `opencollection.yml`. FR-086 requires
-  `info` first. If a team uses both tools, each tool moves this line.
-- **Process variables**: 10 Bruno files use `{{process.env.NAME}}`. The specification does not define this
-  form. The resolver reports an undefined variable.
-- **Environment options**: The engine does not apply `extends`, `externalSecrets`, or the explicit proxy
-  configuration. It records a warning for each one.
+- **Unknown fields**: The parser accepts them with a warning (FR-113, FR-114). Examples in the Bruno files
+  are `akamai-edgegrid` authentication and `enabled` in environment variables.
+- **Unsupported authentication**: The executor returns an error and does not send the request (FR-115).
+- **Root file order**: `opencollection` is first and `info` is second (FR-086). Both tools thus write the same
+  order.
+- **Process variables**: `{{process.env.NAME}}` uses the `.env` value (FR-116). 10 Bruno files use this form.
+  The `secret: true` rule stops a hostile collection from reading other process variables.
+- **Missing authentication**: Only `auth: inherit` inherits (FR-099).
+
+One limit stays. The engine does not apply `extends`, `externalSecrets`, or the explicit proxy configuration.
+It records a warning for each one.

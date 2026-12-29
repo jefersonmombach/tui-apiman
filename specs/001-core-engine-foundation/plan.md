@@ -43,7 +43,7 @@ engine in tests. [research.md](./research.md) gives the reason for each decision
 - The engine does not write to stdout or stderr.
 - RAM use for one response body is at most the RAM limit plus one chunk.
 
-**Scale/Scope**: 112 functional requirements, 6 user stories, and collections with 500 or more files
+**Scale/Scope**: 116 functional requirements, 6 user stories, and collections with 500 or more files
 
 ## Constitution Check
 
@@ -64,8 +64,8 @@ engine in tests. [research.md](./research.md) gives the reason for each decision
 | XI. Quality checks | Deferred items D2 and D3 | Developers run all checks locally. |
 | XII. Releases | Not applicable | This feature creates no binary. |
 
-[Complexity Tracking](#complexity-tracking) records the deferred items. A project maintainer MUST approve
-them before implementation starts.
+[Complexity Tracking](#complexity-tracking) records the deferred items. A project maintainer
+approved them on 2026-12-29.
 
 ## Project Structure
 
@@ -108,7 +108,7 @@ crates/
 │   │   │   ├── mod.rs           # Node tree
 │   │   │   ├── parse.rs         # Events to nodes, limits, comment count
 │   │   │   ├── emit.rs          # Deterministic writer
-│   │   │   └── schema.rs        # Permitted keys and canonical order
+│   │   │   └── schema.rs        # Known keys and canonical order
 │   │   ├── collection/
 │   │   │   ├── mod.rs           # Collection, open, and unload
 │   │   │   ├── scan.rs          # Lazy index
@@ -189,15 +189,16 @@ User Stories 3 and 4 do not depend on each other, except for the YAML parser. Ev
 |------|--------|---------|
 | `granit-parser` is a young crate. | An API change can break the parser. | Only `yaml/parse.rs` and `collection/scan.rs` use it. |
 | The official schema changes under the same version. | New files can fail to open. | The commit and checksum identify the copy. |
-| The parser rejects some Bruno extensions. | Users cannot open these files. | R18 lists them for a maintainer decision. |
+| An unknown field can be a typing error. | The engine ignores the field. | The parser records a warning with the field path. |
 | An executor starts a detached task. | A cancelled request continues. | The trait contract forbids it. |
 
 ## Complexity Tracking
 
-These items are temporary gaps. They are not permanent exceptions.
+These items are temporary gaps. They are not permanent exceptions. A project maintainer approved them on
+2026-12-29.
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |-----------|------------|-------------------------------------|
 | **D1**: `default-members` does not contain only `apiman-cli`. | The `apiman-cli` crate does not exist yet. | An empty CLI crate is out of scope. The CLI feature adds this setting. |
-| **D2**: Engine tests use a fake executor, not a local mock server. | No protocol crate exists yet. | A network client in the tests would duplicate `apiman-proto-http`. |
-| **D3**: No CI workflow runs the checks. | The specification excludes CI files. | [quickstart.md](./quickstart.md) gives the local commands. A later feature adds CI. |
+| **D2**: Engine tests use a fake executor, not a local mock server. | No protocol crate exists yet. | A network client in the tests would duplicate `apiman-proto-http`. The HTTP feature adds the mock server. |
+| **D3**: No CI workflow runs the checks. | The specification excludes CI files. | [quickstart.md](./quickstart.md) gives the local commands. A small CI feature follows this feature, before the HTTP feature. |

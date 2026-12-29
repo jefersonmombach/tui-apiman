@@ -3,7 +3,7 @@
   "title": "tui-apiman run report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "name", "status", "started_at", "duration_ms", "summary", "steps"],
+  "required": ["schema_version", "name", "status", "started_at", "duration_ms", "summary", "warnings", "steps"],
   "properties": {
     "schema_version": { "const": 1 },
     "name": { "type": "string" },
@@ -11,6 +11,7 @@
     "started_at": { "type": "integer", "minimum": 0, "description": "Unix time in milliseconds" },
     "duration_ms": { "type": "integer", "minimum": 0 },
     "summary": { "$ref": "#/definitions/summary" },
+    "warnings": { "type": "array", "items": { "$ref": "#/definitions/message" } },
     "steps": { "type": "array", "items": { "$ref": "#/definitions/step" } }
   },
   "definitions": {

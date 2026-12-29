@@ -111,6 +111,9 @@ The resolver uses the first value in this order:
 A secret environment variable has no value in the file. The resolver looks in the process environment first
 and then in the `.env` file. If both lack the value, the variable is undefined.
 
+The token `{{process.env.NAME}}` uses only the `.env` value of `NAME`. If the active environment declares
+`NAME` with the `secret: true` flag, the rule for secret variables applies. No other scope applies.
+
 ## Collection storage (`apiman-core`)
 
 ### Node
@@ -123,6 +126,7 @@ and then in the `.env` file. If both lack the value, the variable is undefined.
 
 - Plain text follows the YAML 1.2 core schema for `null`, booleans, and numbers.
 - The parser expands aliases into copies, within the limits.
+- The parser keeps unknown keys and records a warning for each one.
 - The parser rejects duplicate keys, complex keys, custom tags, and more than one document.
 
 ### Collection
@@ -158,6 +162,7 @@ Indexed --open--> CoreError (the item stays Indexed)
 | `path` | Path of the file |
 | `tree` | `Node` tree of the full file |
 | `model` | `RequestModel` |
+| `warnings` | List of unknown fields, with a path for each field |
 | `fingerprint` | Length and hash of the loaded bytes, or `Absent` for a new file |
 
 The writer merges the model into the tree and returns one of these results:
@@ -174,7 +179,7 @@ The writer merges the model into the tree and returns one of these results:
 | Mapping | Order |
 |---------|-------|
 | Request file | `info`, protocol section, `runtime`, `settings`, `examples`, `docs`, `app` |
-| `opencollection.yml` | `info`, `opencollection`, `config`, `items`, `request`, `docs`, `bundled`, `extensions` |
+| `opencollection.yml` | `opencollection`, `info`, `config`, `items`, `request`, `docs`, `bundled`, `extensions` |
 | `folder.yml` | `info`, `items`, `request`, `docs` |
 | Environment file | `name`, `extends`, `color`, `description`, `variables`, `externalSecrets`, `clientCertificates`, `dotEnvFilePath` |
 | `info` in a request | `name`, `type`, `seq`, `tags`, `description` |
@@ -182,6 +187,7 @@ The writer merges the model into the tree and returns one of these results:
 | `runtime` | `variables`, `scripts`, `assertions`, `actions` |
 
 An environment file has no `info` section in the official schema. Other mappings use the schema order.
+Unknown keys come last, in source order.
 
 ### Input limits
 
@@ -208,7 +214,7 @@ An environment file has no `info` section in the official schema. Other mappings
 
 - It contains the English map and one optional map for the selected locale.
 - The lookup order is the selected locale, English, and then the key itself.
-- Keys use lowercase words with dots, such as `error.yaml.unknown_field`.
+- Keys use lowercase words with dots, such as `error.yaml.invalid_field`.
 - Arguments use the form `{name}`.
 
 ## Execution entities (`apiman-engine`)
@@ -232,12 +238,15 @@ An environment file has no `info` section in the official schema. Other mappings
 
 | Entity | Fields |
 |--------|--------|
-| `RunReport` | `schema_version`, `name`, `status`, `started_at`, `duration_ms`, `summary`, `steps` |
+| `RunReport` | `schema_version`, `name`, `status`, `started_at`, `duration_ms`, `summary`, `warnings`, `steps` |
 | `Summary` | Step counts by status, and assertion counts by result |
 | `StepResult` | `name`, `path`, `protocol`, `status`, `response`, `assertions`, `captures`, `warnings`, `error` |
 | `ResponseSummary` | `status_code`, `duration_ms`, `byte_size`, `headers`, `body_on_disk` |
 | `AssertionResult` | `expression`, `operator`, `expected`, `actual`, `passed`, `error` |
 | `CaptureResult` | `variable`, `passed`, `error`. It never contains the value. |
+
+`RunReport.warnings` contains the warnings for collection, folder, and environment files. A step contains the
+warnings for its request file.
 
 The report limits `actual` to 256 characters. It masks `actual` and `expected` for a sensitive header.
 
