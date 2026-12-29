@@ -169,13 +169,28 @@ pub fn load_dotenv(
     environment: Option<&Environment>,
 ) -> Result<DotenvValues, CoreError>;
 
+pub enum ResolveMode { Strict, KeepUndefined }
+
+impl DotenvValues {
+    pub fn parse(text: &str, path: &Path) -> Result<Self, CoreError>;
+    pub fn get(&self, name: &str) -> Option<&str>;
+    pub fn values(&self) -> impl Iterator<Item = &str>;
+}
+
+// The scopes `overrides`, `request`, `folders`, `environment`, `dotenv`, and `collection` are public fields.
 impl VariableScopes {
+    pub fn new(permitted: Vec<String>, lookup: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Self;
+    pub fn capture(&mut self, name: impl Into<String>, value: impl Into<String>);
+    pub fn redaction_values(&self) -> RedactionValues; // Fields: `secrets` and `limited`
     pub fn resolve(&self, text: &str, mode: ResolveMode) -> Result<String, CoreError>;
     pub fn resolve_request(&self, request: &RequestModel, mode: ResolveMode)
         -> Result<RequestModel, CoreError>;
 }
 
 impl Redactor {
+    pub fn new(custom_headers, secrets, limited) -> Self; // Each argument is an iterator of text
+    pub fn add_captured(&mut self, value: &str); // Masks a value of 6 or more characters
+    pub fn add_secret(&mut self, value: &str);   // Masks each non-empty value
     pub fn text<'a>(&self, text: &'a str) -> Cow<'a, str>;
     pub fn header<'a>(&self, name: &str, value: &'a str) -> Cow<'a, str>;
     pub fn is_sensitive_header(&self, name: &str) -> bool;
@@ -227,6 +242,7 @@ Each variant supplies `key() -> &'static str` and `args()`. The `Display` output
 | `UndefinedVariable` | `error.variable.undefined` | `name` |
 | `ProcessVariableNotPermitted` | `error.variable.process_not_permitted` | `name` |
 | `VariableLoop` | `error.variable.loop` | `names` |
+| `ExpansionLimit` | `error.variable.expansion_limit` | `name`, `limit` |
 | `InvalidProtocolKind` | `error.protocol.invalid_kind` | `kind` |
 | `Protocol` | The executor supplies the key. | The executor supplies the arguments. |
 

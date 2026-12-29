@@ -16,3 +16,5 @@ pub const MAX_DOTENV_FILE_BYTES: u64 = 1024 * 1024;
 pub const MAX_EXPANSION_DEPTH: usize = 64;
 /// Maximum number of variable expansions in one text.
 pub const MAX_EXPANSIONS_PER_TEXT: usize = 10_000;
+/// Maximum size of one text after variable expansion.
+pub const MAX_RESOLVED_TEXT_BYTES: usize = 32 * 1024 * 1024;

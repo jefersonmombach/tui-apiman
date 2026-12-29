@@ -46,6 +46,8 @@ pub enum CoreError {
     ProcessVariableNotPermitted { name: String },
     /// Variables refer to each other.
     VariableLoop { names: Vec<String> },
+    /// The expansion of a variable exceeds a limit.
+    ExpansionLimit { name: String, limit: String },
     /// A custom protocol identifier is not valid.
     InvalidProtocolKind { kind: String },
     /// A protocol executor failed.
@@ -73,6 +75,7 @@ impl CoreError {
         "error.variable.undefined",
         "error.variable.process_not_permitted",
         "error.variable.loop",
+        "error.variable.expansion_limit",
         "error.protocol.invalid_kind",
     ];
 
@@ -107,6 +110,7 @@ impl CoreError {
             Self::UndefinedVariable { .. } => "error.variable.undefined",
             Self::ProcessVariableNotPermitted { .. } => "error.variable.process_not_permitted",
             Self::VariableLoop { .. } => "error.variable.loop",
+            Self::ExpansionLimit { .. } => "error.variable.expansion_limit",
             Self::InvalidProtocolKind { .. } => "error.protocol.invalid_kind",
             Self::Protocol { key, .. } => key,
         }
@@ -145,6 +149,9 @@ impl CoreError {
             | Self::UndefinedVariable { name }
             | Self::ProcessVariableNotPermitted { name } => vec![("name", name.clone())],
             Self::VariableLoop { names } => vec![("names", names.join(", "))],
+            Self::ExpansionLimit { name, limit } => {
+                vec![("name", name.clone()), ("limit", limit.clone())]
+            }
             Self::InvalidProtocolKind { kind } => vec![("kind", kind.clone())],
             Self::Protocol { args, .. } => args.clone(),
         }

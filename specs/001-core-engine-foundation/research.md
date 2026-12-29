@@ -148,8 +148,9 @@ The candidate runtime dependencies compile with Rust 1.88 and Rust 1.101.
 
 ## R12. Redaction and sanitization
 
-- **Decision**: Use `aho-corasick` to find all secret values in one pass. The longest match has priority.
-- **Rationale**: Repeated replacement can damage earlier markers. One pass prevents this error.
+- **Decision**: Use `aho-corasick` to find all secret values in one pass. Matches that overlap get one marker.
+- **Rationale**: Repeated replacement can damage earlier markers. One pass prevents this error. With only the
+  longest match, a part of a second secret that overlaps would stay visible.
 - **Order**: The engine redacts first and sanitizes second. Sanitized text could hide a secret that
   contains a control character.
 - **Final pass**: The engine redacts the report again at the end of the run. A later step can capture a

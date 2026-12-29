@@ -212,6 +212,7 @@ Unknown keys come last, in source order.
 | `.env` file size | 1 MiB |
 | Variable expansion depth | 64 levels |
 | Variable expansions in one text | 10,000 |
+| Text bytes after variable expansion | 32 MiB |
 
 ### Redaction rules
 
@@ -224,6 +225,7 @@ Unknown keys come last, in source order.
   - Each captured value of 6 or more characters
   - Each non-empty certificate passphrase, after variable substitution
 - For each value, the set also contains the percent-encoded form and the escaped JSON form (FR-119).
+- Secrets that overlap in a text get one marker.
 - The redactor does not find other encodings, such as Base64.
 
 ### I18nCatalog
