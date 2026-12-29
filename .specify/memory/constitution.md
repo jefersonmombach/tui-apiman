@@ -136,7 +136,13 @@ users pay only for the functions that they use.
 - When a response exceeds the RAM limit, the application MUST write the data to temporary disk
   storage.
 - The TUI MUST render only visible rows for large trees and large response bodies.
-- The TUI render loop MUST NOT allocate RAM on each frame.
+- The TUI render loop MUST follow these rules:
+  - The render code MUST NOT copy response bodies or collections.
+  - The RAM cost of each frame MUST depend only on the visible rows, not on the total data size.
+  - The TUI MUST draw a frame only after an event or a state change.
+  - An animation timer MUST run only while the related operation is in progress.
+- Automated tests MUST compare the RAM that one frame allocates for small and large data sets.
+- Automated tests MUST confirm that the TUI draws no frames when no event or state change occurs.
 - Code MUST use borrowed or shared data when possible, for example `Cow`, `Arc<str>`, and slices.
 - Contributors MUST prefer small pure-Rust crates over C libraries, for example `rustls` instead of
   OpenSSL.
