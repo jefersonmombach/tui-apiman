@@ -1,0 +1,118 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "tui-apiman run report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "name", "status", "started_at", "duration_ms", "summary", "steps"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "name": { "type": "string" },
+    "status": { "enum": ["passed", "failed", "cancelled"] },
+    "started_at": { "type": "integer", "minimum": 0, "description": "Unix time in milliseconds" },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "summary": { "$ref": "#/definitions/summary" },
+    "steps": { "type": "array", "items": { "$ref": "#/definitions/step" } }
+  },
+  "definitions": {
+    "count": { "type": "integer", "minimum": 0 },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "assertions"],
+      "properties": {
+        "steps": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["total", "passed", "failed", "error", "cancelled", "skipped"],
+          "properties": {
+            "total": { "$ref": "#/definitions/count" },
+            "passed": { "$ref": "#/definitions/count" },
+            "failed": { "$ref": "#/definitions/count" },
+            "error": { "$ref": "#/definitions/count" },
+            "cancelled": { "$ref": "#/definitions/count" },
+            "skipped": { "$ref": "#/definitions/count" }
+          }
+        },
+        "assertions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["total", "passed", "failed"],
+          "properties": {
+            "total": { "$ref": "#/definitions/count" },
+            "passed": { "$ref": "#/definitions/count" },
+            "failed": { "$ref": "#/definitions/count" }
+          }
+        }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "args", "message"],
+      "properties": {
+        "key": { "type": "string" },
+        "args": { "type": "object", "additionalProperties": { "type": "string" } },
+        "message": { "type": "string" }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "path", "protocol", "status", "assertions", "captures", "warnings"],
+      "properties": {
+        "name": { "type": "string" },
+        "path": { "type": "string" },
+        "protocol": { "type": "string" },
+        "status": { "enum": ["passed", "failed", "error", "cancelled", "skipped"] },
+        "response": { "$ref": "#/definitions/response" },
+        "assertions": { "type": "array", "items": { "$ref": "#/definitions/assertion" } },
+        "captures": { "type": "array", "items": { "$ref": "#/definitions/capture" } },
+        "warnings": { "type": "array", "items": { "$ref": "#/definitions/message" } },
+        "error": { "$ref": "#/definitions/message" }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status_code", "duration_ms", "byte_size", "body_on_disk"],
+      "properties": {
+        "status_code": { "$ref": "#/definitions/count" },
+        "duration_ms": { "$ref": "#/definitions/count" },
+        "byte_size": { "$ref": "#/definitions/count" },
+        "body_on_disk": { "type": "boolean" },
+        "headers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "value"],
+            "properties": { "name": { "type": "string" }, "value": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "assertion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expression", "operator", "passed"],
+      "properties": {
+        "expression": { "type": "string" },
+        "operator": { "type": "string" },
+        "expected": { "type": "string" },
+        "actual": { "type": "string", "maxLength": 256 },
+        "passed": { "type": "boolean" },
+        "error": { "$ref": "#/definitions/message" }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["variable", "passed"],
+      "properties": {
+        "variable": { "type": "string" },
+        "passed": { "type": "boolean" },
+        "error": { "$ref": "#/definitions/message" }
+      }
+    }
+  }
+}

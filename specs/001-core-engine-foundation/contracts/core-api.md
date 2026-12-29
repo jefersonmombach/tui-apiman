@@ -1,0 +1,154 @@
+# Contract: `apiman-core` Public API
+
+**Plan**: [../plan.md](../plan.md) | **Data model**: [../data-model.md](../data-model.md)
+
+This contract gives the function signatures that other crates use. Field details are in the data model.
+
+## Protocol traits
+
+```rust
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+pub trait ProtocolExecutor: Send + Sync {
+    fn kind(&self) -> ProtocolKind;
+
+    fn execute<'a>(
+        &'a self,
+        request: &'a RequestModel,
+        context: &'a ExecutionContext,
+    ) -> BoxFuture<'a, Result<ResponseModel, CoreError>>;
+}
+
+pub struct ExecutionContext {
+    pub ram_limit: u64,
+    pub temp_dir: Option<PathBuf>,
+    pub collection_root: Option<PathBuf>,
+}
+
+pub trait ProtocolUiDescriptor: Send + Sync {
+    fn kind(&self) -> ProtocolKind;
+    fn label_key(&self) -> &'static str;
+    fn tabs(&self) -> &[TabDescriptor];
+}
+```
+
+Rules for an executor:
+
+- The request contains no variable tokens that the resolver can replace.
+- The executor MUST create the body with `ResponseBodyWriter` and `context.ram_limit`.
+- The executor MUST stop all work when the caller drops the future.
+- The executor MUST obey `request.options`. The engine also enforces the timeout.
+- The executor MUST return `CoreError::Protocol` with its own i18n key for a protocol failure.
+
+`TabDescriptor` contains an identifier, a label key, and a list of `FieldDescriptor`. `FieldDescriptor`
+contains a payload path, a label key, a field kind, and an `EditorHint`. The field kinds are text, choice,
+toggle, key-value list, and multiline text. An `EditorHint` gives the content type, for example `json`.
+
+## Response storage
+
+```rust
+impl ResponseBodyWriter {
+    pub fn new(ram_limit: u64, temp_dir: Option<&Path>) -> Self;
+    pub fn write_chunk(&mut self, chunk: &[u8]) -> Result<(), CoreError>;
+    pub fn finish(self) -> Result<ResponseBody, CoreError>;
+}
+
+impl ResponseBody {
+    pub fn len(&self) -> u64;
+    pub fn is_on_disk(&self) -> bool;
+    pub fn bytes(&self) -> Option<&[u8]>;
+    pub fn reader(&self) -> Result<Box<dyn Read + Send + '_>, CoreError>;
+}
+```
+
+## Collections
+
+```rust
+impl Collection {
+    pub fn scan(root: &Path, access: &PathAccess) -> Result<Self, CoreError>;
+    pub fn items(&self) -> &[IndexItem];
+    pub fn open(&self, id: ItemId) -> Result<Arc<RequestDocument>, CoreError>;
+    pub fn unload(&self, id: ItemId);
+    pub fn environment(&self, name: &str) -> Result<Environment, CoreError>;
+}
+
+impl RequestDocument {
+    pub fn new(path: PathBuf, model: RequestModel) -> Self;
+    pub fn model(&self) -> &RequestModel;
+    pub fn set_model(&mut self, model: RequestModel);
+    pub fn save(&mut self, options: WriteOptions) -> Result<WriteOutcome, CoreError>;
+}
+
+pub struct WriteOptions {
+    pub allow_comment_loss: bool, // Default: false
+    pub allow_overwrite: bool,    // Default: false
+}
+```
+
+- `PathAccess` contains the paths outside the collection that the caller permits. It is empty by default.
+- `save` returns `CoreError::UnsupportedProtocol` for a custom `ProtocolKind`. The official schema has no
+  section for it.
+- To edit a cached document, the caller clones it, saves the clone, and then calls `unload`. The next `open`
+  reads the new file.
+- `scan` returns an error only when it cannot read the root directory.
+
+## Variables, redaction, and sanitization
+
+```rust
+impl VariableScopes {
+    pub fn resolve(&self, text: &str, mode: ResolveMode) -> Result<String, CoreError>;
+    pub fn resolve_request(&self, request: &RequestModel, mode: ResolveMode)
+        -> Result<RequestModel, CoreError>;
+}
+
+impl Redactor {
+    pub fn text<'a>(&self, text: &'a str) -> Cow<'a, str>;
+    pub fn header<'a>(&self, name: &str, value: &'a str) -> Cow<'a, str>;
+    pub fn is_sensitive_header(&self, name: &str) -> bool;
+}
+
+pub fn sanitize(text: &str) -> Cow<'_, str>;           // Escapes all control characters
+pub fn sanitize_multiline(text: &str) -> Cow<'_, str>; // Keeps newline and tab
+```
+
+`resolve_request` replaces tokens in header names, header values, payload text, and assertion values. It does
+not change mapping keys or expressions.
+
+## i18n
+
+```rust
+impl I18nCatalog {
+    pub fn english() -> Self;
+    pub fn with_locale(locale: &str, source: &dyn LocaleSource) -> Result<Self, CoreError>;
+    pub fn get<'a>(&'a self, key: &'a str) -> &'a str;
+    pub fn format(&self, key: &str, args: &[(&str, &str)]) -> String;
+}
+```
+
+- `LocaleSource` returns the catalog text for a locale, or `None` for an unknown locale.
+- `with_locale` calls the source only for a locale that is not `en`.
+
+## CoreError
+
+Each variant supplies `key() -> &'static str` and `args()`. The `Display` output is the key.
+
+| Variant | Key | Arguments |
+|---------|-----|-----------|
+| `Io` | `error.io` | `path`, `detail` |
+| `NotFound` | `error.file.not_found` | `path` |
+| `OutsideCollection` | `error.file.outside_collection` | `path` |
+| `YamlSyntax` | `error.yaml.syntax` | `path`, `line`, `column` |
+| `UnknownField` | `error.yaml.unknown_field` | `path`, `field` |
+| `InvalidField` | `error.yaml.invalid_field` | `path`, `field` |
+| `LimitExceeded` | `error.limit_exceeded` | `path`, `limit` |
+| `CommentLoss` | `error.write.comment_loss` | `path`, `count` |
+| `WriteConflict` | `error.write.conflict` | `path` |
+| `UnsupportedProtocol` | `error.write.unsupported_protocol` | `protocol` |
+| `DotenvSyntax` | `error.dotenv.syntax` | `path`, `line` |
+| `UnknownEnvironment` | `error.environment.unknown` | `name` |
+| `UndefinedVariable` | `error.variable.undefined` | `name` |
+| `VariableLoop` | `error.variable.loop` | `names` |
+| `InvalidProtocolKind` | `error.protocol.invalid_kind` | `kind` |
+| `Protocol` | The executor supplies the key. | The executor supplies the arguments. |
+
+The `DotenvSyntax` error MUST NOT contain the text of the line. The line can contain a secret.
