@@ -363,6 +363,12 @@ impl Defaults {
             defaults.auth = request.get("auth")?.map(|auth| auth.node.clone());
             defaults.variables = request.variables("variables")?;
             defaults.settings = request.get("settings")?.map(|view| view.node.clone());
+            if !request.list("scripts")?.is_empty() {
+                warnings.push(FileWarning::new(
+                    "warning.script_not_run",
+                    vec![("path", path.display().to_string())],
+                ));
+            }
         }
         if kind == FileKind::Collection
             && let Some(config) = root.get("config")?

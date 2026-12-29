@@ -112,6 +112,8 @@ replace the values in the request, because no collection file can contain them.
 | `StepFinished` | `index`, `StepResult` |
 | `RunFinished` | `status`, `Summary` |
 
+`StepFinished` contains a boxed `StepResult`. A skipped step sends only `StepFinished`.
+
 An event masks the secrets that the engine knows at that time. The engine cannot correct an earlier event when a
 later step captures a value. Only the final report masks such a value.
 

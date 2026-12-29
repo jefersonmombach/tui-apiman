@@ -107,6 +107,7 @@ impl Collection {
     pub fn name(&self) -> &str;
     pub fn items(&self) -> &[IndexItem];
     pub fn open(&self, id: ItemId) -> Result<Arc<RequestDocument>, CoreError>;
+    pub fn is_loaded(&self, id: ItemId) -> bool;
     pub fn unload(&self, id: ItemId);
     pub fn defaults(&self) -> Result<Arc<Defaults>, CoreError>;
     pub fn folder_defaults(&self, id: ItemId) -> Result<Vec<Arc<Defaults>>, CoreError>; // Nearest folder first
@@ -156,7 +157,8 @@ impl Fingerprint {
 - `IndexItem.path` is relative to the collection root. `RequestDocument::path` is the full path.
 - `Defaults` contains the headers, gRPC metadata, authentication, variables, settings, proxy toggle, and client certificates of
   one file. A missing `opencollection.yml` or `folder.yml` gives empty defaults.
-- `warnings` returns the warnings of the files that the loader parsed before the call.
+- `warnings` returns the warnings of the files that the loader parsed before the call. A script in a collection
+  file or a folder file gives `warning.script_not_run`.
 - `environment` finds the file `environments/<name>.yml`. It does not compare the `name` field. A name with a path
   separator returns `CoreError::UnknownEnvironment`.
 

@@ -143,6 +143,9 @@ mod tests {
         for key in EngineError::KEYS {
             assert_ne!(catalog.get(key), *key, "{key}");
         }
+        for key in ["report.step.cancelled", "report.step.skipped"] {
+            assert_ne!(catalog.get(key), key, "{key}");
+        }
     }
 
     #[test]

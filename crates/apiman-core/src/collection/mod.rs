@@ -160,6 +160,11 @@ impl Collection {
         Ok(document)
     }
 
+    /// True when the cache holds the document of an item.
+    pub fn is_loaded(&self, id: ItemId) -> bool {
+        lock(&self.cache).contains_key(&id)
+    }
+
     /// Removes a document from the cache.
     pub fn unload(&self, id: ItemId) {
         lock(&self.cache).remove(&id);

@@ -1,0 +1,470 @@
+//! Runs of a collection with a fake executor (SC-013).
+
+mod support;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use apiman_core::protocol::ProtocolKind;
+use apiman_core::request::RequestModel;
+use apiman_core::variables::VariableScopes;
+use apiman_engine::error::EngineError;
+use apiman_engine::event::RunEvent;
+use apiman_engine::options::{RunOptions, RunTarget};
+use apiman_engine::report::{RunReport, RunStatus, StepStatus};
+use apiman_engine::runner::RunControl;
+
+use support::{Reply, reply, request, runner, sample_collection, scan, write};
+
+const LOGIN: &str = r#"{"token": "tk-123456"}"#;
+
+fn options() -> RunOptions {
+    RunOptions {
+        environment: Some("test".into()),
+        ..RunOptions::default()
+    }
+}
+
+async fn run_all(
+    directory: &tempfile::TempDir,
+    replies: Vec<Reply>,
+    options: &RunOptions,
+) -> (Result<RunReport, EngineError>, Vec<RequestModel>) {
+    let (runner, sent) = runner(replies);
+    let collection = scan(directory.path());
+    let report = runner
+        .run(
+            &collection,
+            RunTarget::Collection,
+            options,
+            &RunControl::default(),
+        )
+        .await;
+    let sent = sent.lock().unwrap().clone();
+    (report, sent)
+}
+
+fn header<'a>(request: &'a RequestModel, name: &str) -> Vec<&'a str> {
+    request
+        .headers
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case(name))
+        .map(|header| header.value.as_str())
+        .collect()
+}
+
+fn text<'a>(request: &'a RequestModel, path: &[&str]) -> Option<&'a str> {
+    request.payload.get_path(path)?.as_str()
+}
+
+#[tokio::test]
+async fn runs_the_steps_in_order_with_captures_and_inheritance() {
+    let directory = sample_collection();
+    let (report, sent) = run_all(&directory, vec![reply(200, LOGIN)], &options()).await;
+    let report = report.unwrap();
+    assert_eq!(report.status, RunStatus::Passed, "{report:?}");
+    assert_eq!(report.name, "Sample");
+    let paths: Vec<_> = report.steps.iter().map(|step| step.path.as_str()).collect();
+    assert_eq!(paths, ["login.yml", "profile.yml", "nested/item.yml"]);
+    assert_eq!(report.summary.steps.passed, 3);
+    assert_eq!(report.summary.assertions.passed, 1);
+    assert_eq!(report.steps[0].captures[0].variable, "token");
+
+    let [login, profile, item] = sent.as_slice() else {
+        panic!("three requests");
+    };
+    assert_eq!(text(login, &["body", "data"]), Some(r#"{"user": "ada"}"#));
+    assert_eq!(text(login, &["url"]), Some("http://collection/login"));
+    assert_eq!(text(login, &["auth"]), None, "no auth without `inherit`");
+    // The captured token and the default `.env` value (FR-117).
+    assert_eq!(text(profile, &["auth", "token"]), Some("tk-123456"));
+    assert_eq!(text(profile, &["url"]), Some("http://collection/me/4242"));
+    assert_eq!(header(profile, "x-level"), ["request"]);
+    assert_eq!(header(profile, "x-collection"), ["yes"]);
+    assert_eq!(profile.options.max_redirects, 2);
+    assert_eq!(profile.options.timeout, Some(Duration::from_secs(7)));
+    assert_eq!(header(item, "x-level"), ["folder"]);
+    assert_eq!(text(item, &["url"]), Some("http://folder/item"));
+    assert_eq!(item.options.max_redirects, 1);
+}
+
+#[tokio::test]
+async fn runs_a_folder_or_one_request() {
+    let directory = sample_collection();
+    let collection = scan(directory.path());
+    let folder = &collection.items()[2];
+    let (runner, _) = runner([]);
+    let control = RunControl::default();
+    let report = runner
+        .run(
+            &collection,
+            RunTarget::Folder(folder.id),
+            &options(),
+            &control,
+        )
+        .await
+        .unwrap();
+    assert_eq!((report.name.as_str(), report.steps.len()), ("Nested", 1));
+    let target = RunTarget::Request(folder.children[0].id);
+    let report = runner
+        .run(&collection, target, &options(), &control)
+        .await
+        .unwrap();
+    assert_eq!(report.name, "Item");
+    let wrong = RunTarget::Folder(folder.children[0].id);
+    let error = runner
+        .run(&collection, wrong, &options(), &control)
+        .await
+        .unwrap_err();
+    assert_eq!(error.key(), "error.engine.unknown_target");
+}
+
+#[tokio::test]
+async fn keeps_documents_that_the_caller_opened() {
+    let directory = sample_collection();
+    let collection = scan(directory.path());
+    let id = collection.items()[0].id;
+    collection.open(id).unwrap();
+    let (runner, _) = runner([reply(200, LOGIN)]);
+    runner
+        .run(
+            &collection,
+            RunTarget::Collection,
+            &options(),
+            &RunControl::default(),
+        )
+        .await
+        .unwrap();
+    assert!(collection.is_loaded(id));
+    assert!(!collection.is_loaded(collection.items()[1].id));
+}
+
+#[tokio::test]
+async fn evaluates_all_targets_and_stops_on_failure() {
+    let directory = tempfile::tempdir().unwrap();
+    let assertions = r#"runtime:
+  assertions:
+    - {expression: res.status, operator: eq, value: "201"}
+    - {expression: res.headers.x-id, operator: eq, value: "7"}
+    - {expression: res.responseTime, operator: lt, value: "1000"}
+    - {expression: res.body.id, operator: eq, value: "7"}
+    - {expression: res.status, operator: like, value: "1"}
+    - {expression: res.status, operator: eq, value: "0", disabled: true}
+"#;
+    write(directory.path(), "a.yml", &request("a", 1, assertions));
+    write(directory.path(), "b.yml", &request("b", 2, ""));
+    let response = || Reply::Response {
+        status: 201,
+        headers: vec![("X-Id".into(), "7".into())],
+        body: br#"{"id": 7}"#.to_vec(),
+    };
+
+    let (report, _) = run_all(&directory, vec![response()], &RunOptions::default()).await;
+    let report = report.unwrap();
+    let passed: Vec<_> = report.steps[0]
+        .assertions
+        .iter()
+        .map(|a| a.passed)
+        .collect();
+    assert_eq!(passed, [true, true, true, true, false]);
+    let error = report.steps[0].assertions[4].error.as_ref().unwrap();
+    assert_eq!(error.key, "error.assertion.unknown_operator");
+    assert_eq!(report.status, RunStatus::Failed);
+    assert_eq!(report.steps[1].status, StepStatus::Passed);
+
+    let stop = RunOptions {
+        stop_on_failure: true,
+        ..RunOptions::default()
+    };
+    let (report, sent) = run_all(&directory, vec![response()], &stop).await;
+    let report = report.unwrap();
+    assert_eq!(report.steps[0].status, StepStatus::Failed);
+    assert_eq!(report.steps[1].status, StepStatus::Skipped);
+    assert_eq!(sent.len(), 1);
+}
+
+#[tokio::test]
+async fn reports_step_errors_and_continues() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let body_checks = r#"runtime:
+  scripts: [{type: tests, code: x}]
+  assertions:
+    - {expression: res.body.a, operator: isDefined}
+    - {expression: res.status, operator: eq, value: "200"}
+  actions:
+    - {type: set-variable, phase: before-request, selector: {expression: a, method: jsonq}, variable: {name: b, scope: runtime}}
+"#;
+    write(root, "a.yml", &request("a", 1, body_checks));
+    write(
+        root,
+        "b.yml",
+        "info: {name: b, type: graphql, seq: 2}\ngraphql: {url: u}\n",
+    );
+    write(
+        root,
+        "c.yml",
+        &request("c", 3, "  headers: [{name: a, value: '{{none}}'}]\n"),
+    );
+    write(
+        root,
+        "d.yml",
+        "info: {name: d, type: http, seq: 4}\nhttp: [\n",
+    );
+    write(root, "e.yml", &request("e", 5, "  auth: {type: digest}\n"));
+    std::fs::create_dir(root.join("empty")).unwrap();
+    let options = RunOptions {
+        ram_limit: 2,
+        ..RunOptions::default()
+    };
+    let (report, sent) = run_all(&directory, vec![reply(200, r#"{"a":1}"#)], &options).await;
+    let report = report.unwrap();
+
+    let first = &report.steps[0];
+    assert!(first.response.as_ref().unwrap().body_on_disk);
+    assert_eq!(
+        first.assertions[0].error.as_ref().unwrap().key,
+        "error.expression.body_exceeds_ram_limit"
+    );
+    assert!(first.assertions[1].passed);
+    let warnings: Vec<_> = first.warnings.iter().map(|warning| warning.key).collect();
+    assert_eq!(
+        warnings,
+        ["warning.script_not_run", "warning.action_unsupported"]
+    );
+    let keys: Vec<_> = report.steps[1..]
+        .iter()
+        .map(|step| step.error.as_ref().unwrap().key)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "error.engine.unregistered_protocol",
+            "error.variable.undefined",
+            "error.yaml.syntax",
+            "error.fake.unsupported_auth",
+        ]
+    );
+    assert_eq!(report.summary.steps.error, 4);
+    assert_eq!(sent.len(), 1);
+}
+
+#[tokio::test]
+async fn an_empty_folder_passes() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir(directory.path().join("empty")).unwrap();
+    let collection = scan(directory.path());
+    let (runner, _) = runner([]);
+    let target = RunTarget::Folder(collection.items()[0].id);
+    let report = runner
+        .run(
+            &collection,
+            target,
+            &RunOptions::default(),
+            &RunControl::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(report.status, RunStatus::Passed);
+    assert_eq!(report.summary.steps.total, 0);
+}
+
+#[tokio::test]
+async fn sends_the_events_in_order() {
+    let directory = tempfile::tempdir().unwrap();
+    write(directory.path(), "a.yml", &request("a", 1, ""));
+    write(
+        directory.path(),
+        "b.yml",
+        &request("b", 2, "  headers: [{name: a, value: '{{none}}'}]\n"),
+    );
+    write(directory.path(), "c.yml", &request("c", 3, ""));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let store = Arc::clone(&events);
+    let control = RunControl {
+        events: Some(Arc::new(move |event| {
+            store.lock().unwrap().push(match event {
+                RunEvent::RunStarted { total_steps } => format!("run {total_steps}"),
+                RunEvent::StepStarted { index, name, .. } => format!("start {index} {name}"),
+                RunEvent::StepFinished { index, result } => {
+                    format!("end {index} {:?}", result.status)
+                }
+                RunEvent::RunFinished { status, .. } => format!("done {status:?}"),
+            });
+        })),
+        ..RunControl::default()
+    };
+    let options = RunOptions {
+        stop_on_failure: true,
+        ..RunOptions::default()
+    };
+    let (runner, _) = runner([]);
+    runner
+        .run(
+            &scan(directory.path()),
+            RunTarget::Collection,
+            &options,
+            &control,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            "run 3",
+            "start 0 a",
+            "end 0 Passed",
+            "start 1 b",
+            "end 1 Error",
+            "end 2 Skipped",
+            "done Failed",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn selects_the_dotenv_file() {
+    let directory = sample_collection();
+    let root = directory.path();
+    std::fs::remove_file(root.join(".env")).unwrap();
+    // Without the file, the run starts and the variable is undefined (FR-117).
+    let (report, _) = run_all(&directory, vec![reply(200, LOGIN)], &options()).await;
+    let error = report.unwrap().steps[1].error.clone().unwrap();
+    assert_eq!(error.key, "error.variable.undefined");
+
+    write(root, "env/other.env", "DOTENV_ID=9\n");
+    let environment =
+        "name: test\nvariables: [{name: user, value: ada}]\ndotEnvFilePath: env/other.env\n";
+    write(root, "environments/test.yml", environment);
+    let (_, sent) = run_all(&directory, vec![reply(200, LOGIN)], &options()).await;
+    assert_eq!(text(&sent[1], &["url"]), Some("http://collection/me/9"));
+
+    // FR-118: a missing target stops the run.
+    std::fs::remove_file(root.join("env/other.env")).unwrap();
+    let (report, sent) = run_all(&directory, vec![], &options()).await;
+    assert_eq!(report.unwrap_err().key(), "error.file.not_found");
+    assert!(sent.is_empty());
+}
+
+#[tokio::test]
+async fn gives_the_network_settings_to_the_executor() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(
+        root,
+        "opencollection.yml",
+        "config:\n  proxy: {disabled: true}\n  clientCertificates:\n    - {domain: b, type: pem, certificateFilePath: c.pem, privateKeyFilePath: k.pem}\n",
+    );
+    write(
+        root,
+        "environments/test.yml",
+        "name: test\nclientCertificates:\n  - {domain: a, type: pkcs12, pkcs12FilePath: a.p12, passphrase: '{{pass}}'}\n",
+    );
+    write(root, "a.yml", &request("a", 1, ""));
+    let mut options = options();
+    options
+        .overrides
+        .insert("pass".into(), "open sesame".into());
+    options.tls.ca_path = Some("ca.pem".into());
+    options.tls.use_default_trust_store = false;
+    options.tls.allow_insecure_tls = true;
+    options.use_cookie_jar = false;
+    let (_, sent) = run_all(&directory, vec![], &options).await;
+    let sent = &sent[0].options;
+    assert_eq!(sent.ca_path, options.tls.ca_path);
+    assert!(!sent.use_default_trust_store && sent.allow_insecure_tls);
+    assert!(!sent.use_cookie_jar && !sent.use_system_proxy);
+    let domains: Vec<_> = sent
+        .client_certificates
+        .iter()
+        .map(|certificate| certificate.domain.as_str())
+        .collect();
+    assert_eq!(domains, ["a", "b"]);
+    assert_eq!(
+        sent.client_certificates[0].passphrase.as_deref(),
+        Some("open sesame")
+    );
+}
+
+#[tokio::test]
+async fn selects_the_timeout() {
+    for (request_value, run_value, expected) in [
+        (Some(5), None, 5),
+        (None, Some(9), 9),
+        (Some(5), Some(9), 5),
+        (Some(9), Some(5), 5),
+        (Some(0), None, 30_000),
+        (None, None, 30_000),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = request_value.map_or(String::new(), |ms: u64| {
+            format!("settings: {{timeout: {ms}}}\n")
+        });
+        write(directory.path(), "a.yml", &request("a", 1, &settings));
+        let options = RunOptions {
+            timeout: run_value.map(Duration::from_millis),
+            ..RunOptions::default()
+        };
+        let (_, sent) = run_all(&directory, vec![], &options).await;
+        let expected = Some(Duration::from_millis(expected));
+        assert_eq!(sent[0].options.timeout, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_damaged_shared_file_has_its_effect() {
+    for file in ["opencollection.yml", "environments/test.yml"] {
+        let directory = sample_collection();
+        write(directory.path(), file, "a: [\n");
+        let (report, sent) = run_all(&directory, vec![], &options()).await;
+        assert_eq!(report.unwrap_err().key(), "error.yaml.syntax", "{file}");
+        assert!(sent.is_empty());
+    }
+    let directory = sample_collection();
+    write(
+        directory.path(),
+        "nested/folder.yml",
+        "info: {name: Nested, seq: 3}\nrequest: [\n",
+    );
+    let (report, _) = run_all(&directory, vec![reply(200, LOGIN)], &options()).await;
+    let report = report.unwrap();
+    assert_eq!(report.steps[1].status, StepStatus::Passed);
+    assert_eq!(report.steps[2].status, StepStatus::Error);
+}
+
+#[tokio::test]
+async fn runs_one_model_with_the_variables_of_the_caller() {
+    let (runner, sent) = runner([reply(200, "{}")]);
+    let mut model = RequestModel::new("single", ProtocolKind::HTTP);
+    model
+        .payload
+        .insert_ordered("url", apiman_core::yaml::Node::string("{{host}}"), &[]);
+    let mut scopes = VariableScopes::default();
+    scopes.overrides.insert("host".into(), "h".into());
+    let result = runner
+        .run_request(
+            &model,
+            scopes,
+            &RunOptions::default(),
+            &RunControl::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.report.status, RunStatus::Passed);
+    assert_eq!(result.response.unwrap().status, 200);
+    assert_eq!(text(&sent.lock().unwrap()[0], &["url"]), Some("h"));
+}
+
+#[test]
+fn the_run_futures_can_move_between_threads() {
+    fn check<T: Send>(_: T) {}
+    let directory = sample_collection();
+    let collection = scan(directory.path());
+    let (runner, _) = runner([]);
+    let options = RunOptions::default();
+    let control = RunControl::default();
+    check(runner.run(&collection, RunTarget::Collection, &options, &control));
+    let model = RequestModel::new("single", ProtocolKind::HTTP);
+    let scopes = VariableScopes::default();
+    check(runner.run_request(&model, scopes, &options, &control));
+}

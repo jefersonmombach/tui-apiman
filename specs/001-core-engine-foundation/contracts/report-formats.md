@@ -41,5 +41,6 @@ The redactor masks captured values of 6 or more characters.
   - `skipped` is the sum of `steps.cancelled` and `steps.skipped`.
 - The first test case of each suite is the request itself. Its name is `request`.
 - A step with the status `error` adds one `error` element to the first test case.
-- A cancelled step and a skipped step add one `skipped` element. The `type` gives the reason.
+- A cancelled step and a skipped step add one `skipped` element. The `type` gives the reason. The keys are
+  `report.step.cancelled` and `report.step.skipped`.
 - The format has no cancelled status. The `testsuites` name does not change. Use JSON to read the run status.
