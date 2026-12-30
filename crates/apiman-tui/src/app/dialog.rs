@@ -40,6 +40,7 @@ pub enum DialogKind {
     SaveDeletesComments,
     Delete,
     QuitDuringGit,
+    DiscardEdits,
 }
 
 impl DialogKind {
@@ -51,6 +52,7 @@ impl DialogKind {
             Self::SaveDeletesComments => &[Choice::Continue, Choice::Cancel],
             Self::Delete => &[Choice::Delete, Choice::Cancel],
             Self::QuitDuringGit => &[Choice::Wait, Choice::StopAction, Choice::Cancel],
+            Self::DiscardEdits => &[Choice::Discard, Choice::Cancel],
         }
     }
 
@@ -59,7 +61,7 @@ impl DialogKind {
         match self {
             Self::UnsavedEdits | Self::QuitDuringGit => 0,
             Self::FileChanged => 2,
-            Self::SaveDeletesComments | Self::Delete => 1,
+            Self::SaveDeletesComments | Self::Delete | Self::DiscardEdits => 1,
         }
     }
 
@@ -71,6 +73,7 @@ impl DialogKind {
             Self::SaveDeletesComments => "tui.dialog.save_deletes_comments.title",
             Self::Delete => "tui.dialog.delete.title",
             Self::QuitDuringGit => "tui.dialog.quit_during_git.title",
+            Self::DiscardEdits => "tui.dialog.discard_edits.title",
         }
     }
 
@@ -82,6 +85,7 @@ impl DialogKind {
             Self::SaveDeletesComments => "tui.dialog.save_deletes_comments.text",
             Self::Delete => "tui.dialog.delete.text",
             Self::QuitDuringGit => "tui.dialog.quit_during_git.text",
+            Self::DiscardEdits => "tui.dialog.discard_edits.text",
         }
     }
 }

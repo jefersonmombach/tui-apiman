@@ -2,12 +2,15 @@
 //! file and changes no state.
 
 pub mod dialog;
+pub mod editor;
 pub mod help;
 pub mod layout;
 pub mod log_viewer;
 pub mod preferences_form;
+pub mod prompt;
 pub mod status_bar;
 pub mod theme;
+pub mod tree;
 
 use apiman_core::i18n::I18nCatalog;
 use ratatui::Frame;
@@ -16,6 +19,7 @@ use ratatui::text::Line;
 use ratatui::widgets::{Clear, Paragraph, Wrap};
 
 use crate::app::{AppState, Focus, Overlay};
+use crate::text;
 use layout::{DEFAULT_TREE_WIDTH, HitTarget, LayoutCache, MIN_HEIGHT, MIN_WIDTH};
 use theme::Theme;
 
@@ -29,7 +33,18 @@ pub fn draw(
 ) {
     cache.clear();
     let area = frame.area();
-    let Some(areas) = layout::split(area, DEFAULT_TREE_WIDTH) else {
+    // The tree width comes from the workspace, and a hidden tree has the width 0.
+    let tree_width = state
+        .workspace
+        .as_ref()
+        .map_or(DEFAULT_TREE_WIDTH, |workspace| {
+            if workspace.tree.visible {
+                workspace.tree.width
+            } else {
+                0
+            }
+        });
+    let Some(areas) = layout::split(area, tree_width) else {
         let width = MIN_WIDTH.to_string();
         let height = MIN_HEIGHT.to_string();
         let message = catalog.format(
@@ -53,11 +68,42 @@ pub fn draw(
     ];
     for (area, panel, title_key) in panels {
         let focused = state.focus == panel;
-        frame.render_widget(theme.panel(catalog.get(title_key), focused), area);
+        let title = panel_title(state, catalog, panel, title_key);
+        let block = theme.panel(&title, focused);
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
         cache.push(area, HitTarget::Panel(panel));
+        if panel == Focus::Tree
+            && let Some(workspace) = &state.workspace
+        {
+            tree::draw(
+                frame,
+                inner,
+                &workspace.tree,
+                &state.redactor,
+                catalog,
+                theme,
+            );
+        }
+        if panel == Focus::Editor {
+            editor::draw(frame, inner, state, catalog, theme);
+        }
     }
     status_bar::draw(frame, areas.status, state, catalog, theme);
     draw_overlay(frame, area, state, catalog, theme, cache);
+}
+
+/// The title of a panel. The request panel shows the name of the open request, and a star when
+/// the request has unsaved edits (FR-013).
+fn panel_title(state: &AppState, catalog: &I18nCatalog, panel: Focus, key: &str) -> String {
+    if panel == Focus::Editor
+        && let Some(open) = state.workspace.as_ref().and_then(|w| w.open.as_ref())
+    {
+        let name = text::line(&state.redactor, &open.document.model().name, 40);
+        let star = if open.modified() { " *" } else { "" };
+        return format!("{name}{star}");
+    }
+    catalog.get(key).to_owned()
 }
 
 /// Draws the open window over the screen, if there is one.
@@ -85,7 +131,12 @@ fn draw_overlay(
             cache.push(area, HitTarget::ScrollArea);
         }
         Some(Overlay::Help) => help::draw(frame, area, catalog, theme, cache),
-        Some(Overlay::EnvironmentSelector | Overlay::NameInput | Overlay::PathInput) | None => {}
+        Some(Overlay::PathInput) => {
+            if let Some(input) = &state.path_input {
+                prompt::draw(frame, area, input, &state.redactor, catalog, theme, cache);
+            }
+        }
+        Some(Overlay::EnvironmentSelector | Overlay::NameInput) | None => {}
     }
 }
 
@@ -226,5 +277,43 @@ mod tests {
             }
         }
         panic!("{word} not found");
+    }
+
+    fn workspace_state(files: &[(&str, &str)]) -> (tempfile::TempDir, AppState) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("opencollection.yml"), "info:\n  name: S\n").unwrap();
+        for (path, text) in files {
+            std::fs::write(dir.path().join(path), text).unwrap();
+        }
+        let collection = apiman_core::collection::Collection::scan(
+            dir.path(),
+            &apiman_core::collection::PathAccess::default(),
+        )
+        .unwrap();
+        let mut state = AppState::new(Preferences::default());
+        state.workspace = Some(crate::app::Workspace::new(
+            std::sync::Arc::new(collection),
+            None,
+        ));
+        (dir, state)
+    }
+
+    #[test]
+    fn an_empty_collection_shows_its_notice() {
+        let (_dir, state) = workspace_state(&[]);
+        let buffer = draw_at(80, 24, &state, false);
+        // The panel is narrow, so the notice wraps. Its first words stay on one row.
+        assert!(text_of(&buffer).contains("This collection"));
+    }
+
+    #[test]
+    fn a_hidden_tree_gives_its_columns_to_the_editor() {
+        let (_dir, mut state) = workspace_state(&[]);
+        let shown = text_of(&draw_at(80, 24, &state, false));
+        assert!(shown.contains(" Collection "));
+        state.workspace.as_mut().unwrap().tree.visible = false;
+        let hidden = text_of(&draw_at(80, 24, &state, false));
+        assert!(!hidden.contains(" Collection "));
+        assert!(hidden.contains(" Request "));
     }
 }

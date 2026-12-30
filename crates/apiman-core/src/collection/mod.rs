@@ -1,6 +1,7 @@
 //! Collections on disk.
 
 pub mod document;
+mod manage;
 mod merge;
 pub mod scan;
 pub mod write;
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub use document::{Defaults, RequestDocument, WriteOutcome};
+pub use manage::{DeletePreview, file_stem};
 pub use write::WriteOptions;
 
 use crate::error::{CoreError, FileWarning};

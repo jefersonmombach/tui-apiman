@@ -1,5 +1,9 @@
 //! Actions (inputs of `update`) and effects (outputs that the runtime runs).
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use apiman_core::collection::{Collection, RequestDocument};
 use apiman_engine::report::Message;
 
 use super::dialog::DialogKind;
@@ -35,6 +39,50 @@ pub enum Action {
     FormSave,
     /// The result of a save. `None` means success, and `Some` is the message of a failure.
     PreferencesSaved(Option<Message>),
+    /// A change of the files, or a new scan of them.
+    Files(crate::tasks::Operation),
+    /// Opens the request at this relative path in the editor.
+    OpenRequest(PathBuf),
+    /// Moves the tree selection by some rows.
+    TreeMove(isize),
+    TreeHome,
+    TreeEnd,
+    /// Opens the selected request, or opens or closes the selected folder.
+    TreeActivate,
+    /// Opens (`true`) or closes (`false`) the selected folder.
+    TreeSetOpen(bool),
+    /// Changes the width of the tree by some columns.
+    TreeResize(i16),
+    /// Shows or hides the tree.
+    ToggleTree,
+    /// Opens the find box of the tree.
+    FindOpen,
+    /// An edit of the text that has the focus.
+    Text(TextEdit),
+    /// Ends the text that has the focus, as the Enter key does in a single-line field.
+    TextConfirm,
+    /// Moves to the previous or the next tab of the editor.
+    TabMove(isize),
+    /// Moves the cursor of the editor: an entry of a list, or else a field.
+    EditorMove(isize),
+    /// Edits the field under the cursor: a text, a choice, a toggle, or an entry value.
+    EditorActivate,
+    /// Changes the field under the cursor without a text: a choice, a toggle, or an entry.
+    EditorChange,
+    /// Adds an entry to the list under the cursor.
+    EditorAdd,
+    /// Removes the selected entry of the list under the cursor.
+    EditorRemove,
+    /// Clears the choice under the cursor when it has a clear path.
+    EditorClear,
+    /// Discards the unsaved edits, after a confirmation.
+    EditorDiscard,
+    /// Saves the open request. A running edit is written first.
+    Save,
+    /// Reads the collection again and keeps the selection, the folders, and the edits.
+    Reload,
+    /// Opens the prompt for the folder of another collection.
+    OpenCollection,
     /// A message of a background task. Its generation number decides whether it applies.
     Task {
         kind: TaskKind,
@@ -43,11 +91,57 @@ pub enum Action {
     },
 }
 
+/// An edit of a text field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextEdit {
+    Insert(char),
+    Paste(String),
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Home,
+    End,
+}
+
+/// Why a save did not write the file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveFailure {
+    /// The file changed on disk after it was read. The user reloads or overwrites it (FR-064).
+    Conflict,
+    /// The save would delete comments. The user continues or cancels (FR-065).
+    CommentLoss,
+    /// Any other failure, with its message.
+    Other(Message),
+}
+
 /// A message of a background task.
 #[derive(Clone, Debug)]
 pub enum TaskEvent {
     /// The task ended. A message, if there is one, becomes the status.
     Completed(Option<Message>),
+    /// The collection was read again. The tree shows this index.
+    Scanned {
+        collection: Arc<Collection>,
+        duration_ms: u128,
+    },
+    /// The request was read, and the editor shows it.
+    Opened {
+        path: PathBuf,
+        document: Box<RequestDocument>,
+    },
+    /// The request was written. The editor keeps the saved document.
+    Saved {
+        path: PathBuf,
+        document: Box<RequestDocument>,
+    },
+    /// The write did not happen. The failure says what the user can do next.
+    SaveFailed(SaveFailure),
+    /// The job failed. The message becomes the status, and the log records the operation.
+    Failed {
+        operation: &'static str,
+        message: Message,
+    },
 }
 
 /// Work that `update` asks the runtime to do. `update` itself does none of it.
@@ -57,4 +151,11 @@ pub enum Effect {
     Quit,
     /// Write the preferences to their file. The runtime answers with `PreferencesSaved`.
     SavePreferences(Preferences),
+    /// Run a file job on the blocking pool. Its answer is an `Action::Task`.
+    Files(crate::tasks::FileJob),
+    /// Write the open request on the blocking pool. The runtime copies the document from the
+    /// editor when it runs the effect.
+    Save(crate::tasks::SaveRequest),
+    /// Read a request on the blocking pool. Its answer is an `Action::Task`.
+    Open(crate::tasks::OpenJob),
 }

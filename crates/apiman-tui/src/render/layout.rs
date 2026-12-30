@@ -27,7 +27,12 @@ pub fn split(area: Rect, tree_width: u16) -> Option<Areas> {
         return None;
     }
     let [main, status] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
-    let tree_width = tree_width.clamp(12, main.width - 20);
+    // A width of 0 hides the tree, and the editor takes all the columns.
+    let tree_width = if tree_width == 0 {
+        0
+    } else {
+        tree_width.clamp(12, main.width - 20)
+    };
     let [tree, right] =
         Layout::horizontal([Constraint::Length(tree_width), Constraint::Min(0)]).areas(main);
     let [request, response] =
@@ -112,7 +117,10 @@ mod tests {
     fn the_tree_width_is_bounded_by_the_screen() {
         let areas = split(Rect::new(0, 0, 60, 16), 500).unwrap();
         assert_eq!(areas.tree.width, 40);
+        // A width of 0 hides the tree, so the tree gets no columns at all.
         let areas = split(Rect::new(0, 0, 60, 16), 0).unwrap();
+        assert_eq!(areas.tree.width, 0);
+        let areas = split(Rect::new(0, 0, 60, 16), 1).unwrap();
         assert_eq!(areas.tree.width, 12);
     }
 

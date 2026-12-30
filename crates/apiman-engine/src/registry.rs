@@ -19,6 +19,21 @@ pub struct ExecutorRegistry {
     registrations: HashMap<ProtocolKind, Registration>,
 }
 
+impl std::fmt::Debug for ExecutorRegistry {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut kinds: Vec<&str> = self
+            .registrations
+            .keys()
+            .map(ProtocolKind::as_str)
+            .collect();
+        kinds.sort_unstable();
+        formatter
+            .debug_struct("ExecutorRegistry")
+            .field("protocols", &kinds)
+            .finish()
+    }
+}
+
 impl ExecutorRegistry {
     pub fn new() -> Self {
         Self::default()

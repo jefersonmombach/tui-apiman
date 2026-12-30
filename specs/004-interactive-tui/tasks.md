@@ -221,17 +221,17 @@ terminal.
 
 ### Implementation for User Story 1
 
-- [ ] T038 [P] [US1] Create `crates/apiman-core/src/collection/manage.rs` with `create_request` and `create_folder` from `crate-changes.md` (R6, FR-095, FR-096, FR-099, FR-100).
+- [X] T038 [P] [US1] Create `crates/apiman-core/src/collection/manage.rs` with `create_request` and `create_folder` from `crate-changes.md` (R6, FR-095, FR-096, FR-099, FR-100).
   - Implement the file name rules of R6 as a pure function. The `name` field keeps the text of the user.
   - Give the new request the highest `seq` plus 1. If a different item has no `seq`, the new request also gets none.
   - Create a request with `RequestDocument::new` and the no-clobber step. Create a folder with `create_dir` and a `folder.yml` file.
   - Add `NameInUse` and `InvalidName` to `crates/apiman-core/src/error.rs`, to `CoreError::KEYS`, and to `crates/apiman-core/i18n/en.yml`.
-- [ ] T039 [US1] Add `rename` to `crates/apiman-core/src/collection/manage.rs` and `rebase` to `crates/apiman-core/src/collection/document.rs` (R6, FR-097). Depends on T038.
+- [X] T039 [US1] Add `rename` to `crates/apiman-core/src/collection/manage.rs` and `rebase` to `crates/apiman-core/src/collection/document.rs` (R6, FR-097). Depends on T038.
   - Follow the steps of "Rename of a request" and "Rename of a folder" in R6. After a failure, the old item stays complete.
   - A rename that deletes YAML comments gives `CommentLoss` without `allow_comment_loss` (FR-065).
   - `rebase` gives an open document the new path, name, and fingerprint. It keeps the unsaved edits.
-- [ ] T040 [US1] Add `delete_preview` and `delete` to `crates/apiman-core/src/collection/manage.rs`. Follow `DeletePreview.requests` and `DeletePreview.other_files` in `data-model.md`. The sum of both values is the number of files that the delete removes. For a link, delete the link and not its target (FR-098, FR-100). Depends on T038.
-- [ ] T041 [US1] Write `crates/apiman-core/tests/manage.rs`. Depends on T039 and T040. Test these items:
+- [X] T040 [US1] Add `delete_preview` and `delete` to `crates/apiman-core/src/collection/manage.rs`. Follow `DeletePreview.requests` and `DeletePreview.other_files` in `data-model.md`. The sum of both values is the number of files that the delete removes. For a link, delete the link and not its target (FR-098, FR-100). Depends on T038.
+- [X] T041 [US1] Write `crates/apiman-core/tests/manage.rs`. Depends on T039 and T040. Test these items:
   - Create in the root and in a folder, with `seq`, without `seq`, and with a mixed folder. No other file changes.
   - Names with `/`, reserved Windows names, `folder`, `environments`, an empty name, and Unicode characters
   - A name in use for create and rename, also when only upper case and lower case differ
@@ -239,31 +239,31 @@ terminal.
   - A folder rename without a `folder.yml` file, and a delete of a folder with other files
   - A link to a directory outside the collection for each operation (FR-100)
   - A new request file, which the official schema accepts
-- [ ] T042 [P] [US1] Implement `TextInput` in `crates/apiman-tui/src/input/text_input.rs` with the rules of `data-model.md`. Follow `TextInput.lines`, `TextInput.cursor`, and `TextInput.masked` in `data-model.md` (FR-012, FR-063, FR-068, FR-078). Unit tests cover graphemes, wide characters, movement, a paste with line ends, and a masked range.
-- [ ] T043 [P] [US1] Implement the tree in `crates/apiman-tui/src/app/tree.rs` and `crates/apiman-tui/src/render/tree.rs` (FR-006, FR-008, FR-022). Depends on T042.
+- [X] T042 [P] [US1] Implement `TextInput` in `crates/apiman-tui/src/input/text_input.rs` with the rules of `data-model.md`. Follow `TextInput.lines`, `TextInput.cursor`, and `TextInput.masked` in `data-model.md` (FR-012, FR-063, FR-068, FR-078). Unit tests cover graphemes, wide characters, movement, a paste with line ends, and a masked range.
+- [X] T043 [P] [US1] Implement the tree in `crates/apiman-tui/src/app/tree.rs` and `crates/apiman-tui/src/render/tree.rs` (FR-006, FR-008, FR-022). Depends on T042.
   - Follow `Workspace.tree`, `TreeState.rows`, `TreeState.expanded`, `TreeState.selected`, `TreeState.offset`, `TreeState.width`, and `TreeState.visible` in `data-model.md`.
   - Show the marks for folders and errors. An empty collection shows a `tui.notice.*` text.
   - Add the movement keys, `<`, `>`, `Ctrl+T`, and `/`. The find step uses a `TextInput` and the names of the index only.
   - `render` reads only the visible rows.
-- [ ] T044 [P] [US1] Implement the file tasks in `crates/apiman-tui/src/tasks/mod.rs` and `crates/apiman-tui/src/tasks/files.rs`. The tasks open, save, scan, create, rename, and delete with `spawn_blocking`. Each result is one message with its task type and generation number. Log `collection_scanned` and `file_failed` (R3, FR-009, FR-046). Depends on T039 and T040.
-- [ ] T045 [US1] Implement the open request in `crates/apiman-tui/src/app/editor.rs` (R5, FR-010, FR-110). Depends on T042, T043, and T044.
+- [X] T044 [P] [US1] Implement the file tasks in `crates/apiman-tui/src/tasks/mod.rs` and `crates/apiman-tui/src/tasks/files.rs`. The tasks open, save, scan, create, rename, and delete with `spawn_blocking`. Each result is one message with its task type and generation number. Log `collection_scanned` and `file_failed` (R3, FR-009, FR-046). Depends on T039 and T040.
+- [X] T045 [US1] Implement the open request in `crates/apiman-tui/src/app/editor.rs` (R5, FR-010, FR-110). Depends on T042, T043, and T044.
   - Follow `Workspace.open`, `OpenRequest.path`, `OpenRequest.document`, `OpenRequest.modified`, `OpenRequest.tab`, `OpenRequest.field`, `OpenRequest.list_entry`, `OpenRequest.offset`, `OpenRequest.drafts`, and `OpenRequest.input` in `data-model.md`.
   - Build the tabs and the fields from `ExecutorRegistry::descriptor`. Without a descriptor, show the notice of FR-011.
   - Show a field only when its `FieldCondition` is true. Keep the text of hidden fields in the drafts (FR-060).
   - Write a field with `set_field` when its edit ends. Also write before a save, a Send, and a prompt.
   - Show a value that is not in the options of a choice, and keep it until the user selects a different value.
-- [ ] T046 [US1] Add the edit actions for each `FieldKind` to `crates/apiman-tui/src/app/editor.rs`. Users add, change, remove, enable, and disable list entries (FR-012, FR-061). A new entry gets the first option of its `EntryChoice`. `Backspace` clears a choice with a `clear_path`, and `u` discards the edits after a confirmation (FR-013). Depends on T025 and T045.
-- [ ] T047 [US1] Implement `crates/apiman-tui/src/render/editor.rs`. Draw only the visible rows of a list or a text (FR-022). Depends on T046.
+- [X] T046 [US1] Add the edit actions for each `FieldKind` to `crates/apiman-tui/src/app/editor.rs`. Users add, change, remove, enable, and disable list entries (FR-012, FR-061). A new entry gets the first option of its `EntryChoice`. `Backspace` clears a choice with a `clear_path`, and `u` discards the edits after a confirmation (FR-013). Depends on T025 and T045.
+- [X] T047 [US1] Implement `crates/apiman-tui/src/render/editor.rs`. Draw only the visible rows of a list or a text (FR-022). Depends on T046.
   - Mask each field with the `secret` flag. Mask each list value with `Redactor::header` and the name of the entry (FR-042, FR-059).
   - Build the redactor with `CollectionRunner::redactor` in a task. Do not mask a value that contains only variable names.
   - The panel title shows the request name and the mark `*` for unsaved edits (FR-013).
-- [ ] T048 [US1] Implement the save steps in `crates/apiman-tui/src/app/save.rs` with "State transitions" of `data-model.md`. Depends on T025 and T046.
+- [X] T048 [US1] Implement the save steps in `crates/apiman-tui/src/app/save.rs` with "State transitions" of `data-model.md`. Depends on T025 and T046.
   - `WriteConflict` opens the dialog with reload, overwrite, and cancel (FR-064). `CommentLoss` opens the dialog of FR-065.
   - Before the write, compare each field with the `secret` flag and each header of `Redactor::is_sensitive_header` with `saved_field`. A new or changed value without a variable name stops the save with `tui.error.secret_literal` (FR-111).
   - Each other error keeps the edits and shows the translated text. A deleted file permits a new write.
   - The prompt for unsaved edits holds one waiting action: a different request, a new request, a different collection, or quit (FR-014).
   - After "save", the waiting action continues only when the save succeeds.
-- [ ] T049 [US1] Implement the reload (`Ctrl+R`) and the change of the collection (`Ctrl+O`) in `crates/apiman-tui/src/app/collection.rs`. Depends on T048.
+- [X] T049 [US1] Implement the reload (`Ctrl+R`) and the change of the collection (`Ctrl+O`) in `crates/apiman-tui/src/app/collection.rs`. Depends on T048.
   - A reload keeps the selection, the open folders, and the unsaved edits by relative path (FR-066).
   - An open request without unsaved edits loads its file again. With unsaved edits, it keeps the old fingerprint, so that a save finds the conflict (FR-064, FR-066).
   - A deleted request file gives a warning, and the edits stay in the editor.

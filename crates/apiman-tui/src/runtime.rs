@@ -13,15 +13,17 @@ use apiman_engine::report::Message;
 use futures_core::Stream;
 use ratatui::Terminal;
 use ratatui::backend::Backend;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::time::{Interval, interval, timeout};
 
-use crate::app::{Action, AppState, Effect, Overlay, update};
+use crate::app::{Action, AppState, Effect, Overlay, SaveFailure, TaskEvent, TextEdit, update};
 use crate::input::keys::Context;
 use crate::input::{Input, Routed, convert, route};
+use crate::log::Level;
 use crate::paths::UserDirs;
 use crate::render::layout::LayoutCache;
 use crate::render::theme::Theme;
+use crate::tasks::files;
 use crate::terminal;
 
 /// The interval of the animation timer. It runs only while `AppState.busy` is set.
@@ -55,6 +57,8 @@ pub struct LoopContext<'a> {
     pub cache: &'a mut LayoutCache,
     /// The directories where the preferences are saved.
     pub dirs: &'a UserDirs,
+    /// Where the file jobs send their results.
+    pub jobs: &'a UnboundedSender<Action>,
 }
 
 /// Maps an input to an action. The contexts are the open panel or dialog, then the global keys.
@@ -62,14 +66,28 @@ pub fn action_for(input: &Input, state: &AppState) -> Option<Action> {
     if let Input::Resize = input {
         return Some(Action::Resize);
     }
+    // A text is open in the find box or in an edit of a value, so its keys come first.
+    let typing = state.workspace.as_ref().is_some_and(|workspace| {
+        workspace.tree.find.is_some()
+            || workspace
+                .open
+                .as_ref()
+                .is_some_and(|open| open.input.is_some())
+    });
+    let focus = Context::Panel(state.focus);
     let contexts: &[Context] = match state.overlay {
         Some(Overlay::Preferences) => &[Context::Form, Context::Global],
+        // The prompt for a folder is a text field, so its keys edit the text.
+        Some(Overlay::PathInput) => &[Context::TextField, Context::Global],
         Some(_) => &[Context::Dialog, Context::Global],
-        None => &[Context::Outside, Context::Global],
+        None if typing => &[Context::TextField, Context::Global],
+        None => &[focus, Context::Outside, Context::Global],
     };
     match route(input, contexts) {
         Routed::Command(command) => Some(command.action()),
-        Routed::Text(_) | Routed::Mouse(_) | Routed::Ignored => None,
+        Routed::Text(text) => Some(Action::Text(TextEdit::Paste(text.to_owned()))),
+        Routed::Character(character) => Some(Action::Text(TextEdit::Insert(character))),
+        Routed::Mouse(_) | Routed::Ignored => None,
     }
 }
 
@@ -94,6 +112,7 @@ where
         theme,
         cache,
         dirs,
+        jobs,
     } = context;
     let mut frames = 0;
     let mut animation: Option<Interval> = None;
@@ -148,6 +167,7 @@ where
 
         let mut queue: VecDeque<Action> = pending.into();
         while let Some(action) = queue.pop_front() {
+            log_task(state, catalog, &action);
             let result = update(state, action);
             changed |= result.changed;
             for effect in result.effects {
@@ -157,6 +177,16 @@ where
                             exit: Exit::Quit,
                             frames,
                         });
+                    }
+                    Effect::Files(job) => files::spawn(jobs, job),
+                    Effect::Open(job) => files::spawn_open(jobs, job),
+                    Effect::Save(request) => {
+                        // The copy of the document is in memory, so it is cheap to take here.
+                        if let Some(open) = state.workspace.as_ref().and_then(|w| w.open.as_ref()) {
+                            let path = open.path.clone();
+                            let document = open.document.clone();
+                            files::spawn_save(jobs, path, document, request);
+                        }
                     }
                     Effect::SavePreferences(preferences) => {
                         // The file is small, so the save runs here. Its answer is an action.
@@ -180,6 +210,57 @@ where
                 frames,
             });
         }
+    }
+}
+
+/// Records an accepted message of a background task in the log (R3, FR-046). `update` does no
+/// I/O, so the log is written here. A failed write gives a status message.
+fn log_task(state: &mut AppState, catalog: &I18nCatalog, action: &Action) {
+    let Action::Task {
+        kind,
+        generation,
+        event,
+    } = action
+    else {
+        return;
+    };
+    if !state.accepts(*kind, *generation) {
+        return;
+    }
+    let entry = match event {
+        TaskEvent::Scanned {
+            collection,
+            duration_ms,
+        } => Some((
+            "collection_scanned",
+            vec![
+                ("items", files::item_count(collection.items()).to_string()),
+                ("duration_ms", duration_ms.to_string()),
+            ],
+        )),
+        TaskEvent::Failed { operation, message } => Some((
+            "file_failed",
+            vec![
+                ("operation", (*operation).to_owned()),
+                ("error", message.translate(catalog)),
+            ],
+        )),
+        TaskEvent::SaveFailed(SaveFailure::Other(message)) => Some((
+            "file_failed",
+            vec![
+                ("operation", "save".to_owned()),
+                ("error", message.translate(catalog)),
+            ],
+        )),
+        TaskEvent::Completed(_)
+        | TaskEvent::Opened { .. }
+        | TaskEvent::Saved { .. }
+        | TaskEvent::SaveFailed(_) => None,
+    };
+    if let Some((event, values)) = entry
+        && let Some(message) = state.logger.record(event, &values, &state.redactor)
+    {
+        state.set_status(Level::Error, message);
     }
 }
 
@@ -278,6 +359,7 @@ mod tests {
                     theme: &theme,
                     cache: &mut cache,
                     dirs: &dirs,
+                    jobs: &sender,
                 },
                 Scripted(inputs.into()),
                 &mut receiver,

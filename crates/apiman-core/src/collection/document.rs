@@ -209,6 +209,18 @@ impl RequestDocument {
         Ok(WriteOutcome::Written)
     }
 
+    /// Gives the open document the path, name, and fingerprint of a renamed file (FR-097). The
+    /// unsaved edits stay. The saved content gets the new name too, so a rename is not an edit.
+    pub fn rebase(&mut self, path: PathBuf, name: &str, fingerprint: Fingerprint) {
+        self.path = path;
+        self.model.name = name.to_owned();
+        self.fingerprint = fingerprint;
+        set_info_name(&mut self.tree, name);
+        if let Some(saved) = self.saved_tree.as_mut() {
+            set_info_name(saved, name);
+        }
+    }
+
     /// A save must not add or change the value of a secret variable.
     fn check_secrets(&self) -> Result<(), CoreError> {
         let stored = |variable: &&Variable| {
@@ -529,6 +541,21 @@ impl Defaults {
         }
         defaults.warnings = warnings;
         Ok(defaults)
+    }
+}
+
+/// Sets `info.name` of a request tree, when the tree has it.
+fn set_info_name(tree: &mut Node, name: &str) {
+    let Node::Mapping(entries) = tree else {
+        return;
+    };
+    let Some((_, info)) = entries.iter_mut().find(|(key, _)| key == "info") else {
+        return;
+    };
+    if let Node::Mapping(fields) = info
+        && let Some((_, value)) = fields.iter_mut().find(|(key, _)| key == "name")
+    {
+        *value = Node::string(name);
     }
 }
 

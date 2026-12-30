@@ -1,9 +1,11 @@
 //! Input: conversion of terminal events, and routing to a command or to text (R10, FR-068).
 
 pub mod keys;
+pub mod text_input;
 
-use crossterm::event::{Event, KeyEventKind};
+use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 
+use crate::app::TextEdit;
 use crate::app::{Action, Overlay};
 use keys::{Command, Context};
 
@@ -24,7 +26,10 @@ pub enum Input {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Routed<'a> {
     Command(Command),
+    /// A paste into a text field.
     Text(&'a str),
+    /// A typed character in a text field.
+    Character(char),
     Mouse(crossterm::event::MouseEvent),
     Ignored,
 }
@@ -48,7 +53,16 @@ pub fn route<'a>(input: &'a Input, contexts: &[Context]) -> Routed<'a> {
     match input {
         Input::Key(code, modifiers) => match keys::find(*code, *modifiers, contexts) {
             Some(command) => Routed::Command(command),
-            None => Routed::Ignored,
+            None => match code {
+                KeyCode::Char(character)
+                    if contexts.contains(&Context::TextField)
+                        && (*modifiers == KeyModifiers::NONE
+                            || *modifiers == KeyModifiers::SHIFT) =>
+                {
+                    Routed::Character(*character)
+                }
+                _ => Routed::Ignored,
+            },
         },
         Input::Paste(text) => {
             if contexts.contains(&Context::TextField) {
@@ -80,6 +94,37 @@ impl Command {
             Self::FormNext => Action::FormMove(1),
             Self::FormChange => Action::FormChange,
             Self::FormSave => Action::FormSave,
+            Self::ToggleTree => Action::ToggleTree,
+            Self::TreeUp => Action::TreeMove(-1),
+            Self::TreeDown => Action::TreeMove(1),
+            Self::TreeHome => Action::TreeHome,
+            Self::TreeEnd => Action::TreeEnd,
+            Self::TreeActivate => Action::TreeActivate,
+            Self::TreeCollapse => Action::TreeSetOpen(false),
+            Self::TreeExpand => Action::TreeSetOpen(true),
+            Self::TreeNarrow => Action::TreeResize(-2),
+            Self::TreeWiden => Action::TreeResize(2),
+            Self::TreeFind => Action::FindOpen,
+            Self::TextBackspace => Action::Text(TextEdit::Backspace),
+            Self::TextDelete => Action::Text(TextEdit::Delete),
+            Self::TextLeft => Action::Text(TextEdit::Left),
+            Self::TextRight => Action::Text(TextEdit::Right),
+            Self::TextHome => Action::Text(TextEdit::Home),
+            Self::TextEnd => Action::Text(TextEdit::End),
+            Self::TextConfirm => Action::TextConfirm,
+            Self::TabPrevious => Action::TabMove(-1),
+            Self::TabNext => Action::TabMove(1),
+            Self::EditorUp => Action::EditorMove(-1),
+            Self::EditorDown => Action::EditorMove(1),
+            Self::EditorActivate => Action::EditorActivate,
+            Self::EditorChange => Action::EditorChange,
+            Self::EditorAdd => Action::EditorAdd,
+            Self::EditorRemove => Action::EditorRemove,
+            Self::EditorClear => Action::EditorClear,
+            Self::EditorDiscard => Action::EditorDiscard,
+            Self::Save => Action::Save,
+            Self::Reload => Action::Reload,
+            Self::OpenCollection => Action::OpenCollection,
         }
     }
 }

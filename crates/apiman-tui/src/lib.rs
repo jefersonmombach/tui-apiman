@@ -142,9 +142,10 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
         allow_color,
         warnings,
     } = launch;
-    let _ = (registry, collection_path);
+    let _ = collection_path;
 
     let mut state = AppState::new(preferences.clone());
+    state.registry = registry;
     // The permanent warning of `--insecure` stays in the status bar (FR-054).
     state.tls_check_off = options.tls.allow_insecure_tls;
     state.logger = Logger::new(&dirs);
@@ -166,10 +167,10 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
     }
     match collection {
         Ok(collection) => {
-            state.workspace = Some(Workspace {
-                collection: Arc::new(collection),
-                environment: options.environment.clone(),
-            });
+            state.workspace = Some(Workspace::new(
+                Arc::new(collection),
+                options.environment.clone(),
+            ));
         }
         Err(error) => {
             let message = Message::new(error.key(), error.args());
@@ -193,7 +194,7 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
         .map_err(|error| TuiError::Terminal {
             detail: error.to_string(),
         })?;
-    let (_task_sender, mut tasks) = mpsc::unbounded_channel();
+    let (jobs, mut tasks) = mpsc::unbounded_channel();
     let mut cache = LayoutCache::default();
     let summary = runtime
         .block_on(runtime::run_loop(
@@ -204,6 +205,7 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
                 theme: &theme,
                 cache: &mut cache,
                 dirs: &dirs,
+                jobs: &jobs,
             },
             Inputs::new(EventStream::new()),
             &mut tasks,

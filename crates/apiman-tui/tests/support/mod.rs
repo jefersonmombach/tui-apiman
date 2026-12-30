@@ -4,6 +4,8 @@
 //! Each test binary uses only part of this module, so unused items are allowed here.
 #![allow(dead_code)]
 
+pub mod fake;
+
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::future::Future;
@@ -110,6 +112,8 @@ pub struct Screen {
     pub theme: Theme,
     pub cache: LayoutCache,
     pub dirs: apiman_tui::paths::UserDirs,
+    /// The sender of the file jobs. Its receiver is dropped, so a job result is discarded.
+    pub jobs: tokio::sync::mpsc::UnboundedSender<apiman_tui::app::Action>,
 }
 
 impl Screen {
@@ -126,6 +130,7 @@ impl Screen {
             catalog: I18nCatalog::english(),
             theme: Theme { color: true },
             cache: LayoutCache::default(),
+            jobs: tokio::sync::mpsc::unbounded_channel().0,
             dirs: apiman_tui::paths::UserDirs::default(),
         }
     }
@@ -170,6 +175,7 @@ impl Screen {
                 theme: &self.theme,
                 cache: &mut self.cache,
                 dirs: &self.dirs,
+                jobs: &self.jobs,
             },
             inputs,
             tasks,

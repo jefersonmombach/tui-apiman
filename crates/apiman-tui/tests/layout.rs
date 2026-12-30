@@ -99,7 +99,6 @@ fn the_tls_warning_and_the_focus_work_without_color() {
 fn long_names_and_wide_characters_stay_inside_the_status_bar() {
     use apiman_core::collection::{Collection, PathAccess};
     use apiman_tui::app::Workspace;
-    use std::sync::Arc;
 
     // The directory name is long and has wide characters. The status bar must fit it.
     let base = tempfile::tempdir().unwrap();
@@ -111,10 +110,10 @@ fn long_names_and_wide_characters_stay_inside_the_status_bar() {
     let collection = Collection::scan(&root, &PathAccess::default()).unwrap();
 
     let mut state = blank_state();
-    state.workspace = Some(Workspace {
-        collection: Arc::new(collection),
-        environment: Some("環境-with-a-long-environment-name".into()),
-    });
+    state.workspace = Some(Workspace::new(
+        std::sync::Arc::new(collection),
+        Some("環境-with-a-long-environment-name".into()),
+    ));
     let mut screen = Screen::new(60, 16, state);
     screen.drive(Vec::new());
     let status_row = screen.text().lines().last().unwrap().to_owned();

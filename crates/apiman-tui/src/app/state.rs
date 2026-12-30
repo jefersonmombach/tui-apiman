@@ -4,9 +4,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use apiman_core::collection::Collection;
+use apiman_engine::registry::ExecutorRegistry;
 use apiman_engine::report::Message;
 
 use super::dialog::{Choice, Dialog};
+use super::editor::OpenRequest;
+use super::tree::TreeState;
+use crate::input::text_input::TextInput;
 use apiman_core::redact::Redactor;
 
 use crate::log::{Level, Logger};
@@ -104,6 +108,39 @@ pub struct Workspace {
     pub collection: Arc<Collection>,
     /// The selected environment. `None` means that no environment is selected.
     pub environment: Option<String>,
+
+    /// The tree of the collection. It is built again after each scan.
+    pub tree: TreeState,
+    /// The request in the editor, if one is open.
+    pub open: Option<OpenRequest>,
+}
+
+impl Workspace {
+    /// A workspace for a scanned collection, with the tree built from its index.
+    pub fn new(collection: Arc<Collection>, environment: Option<String>) -> Self {
+        let tree = TreeState::new(collection.items());
+        Self {
+            collection,
+            environment,
+            tree,
+            open: None,
+        }
+    }
+
+    /// Opens or closes a folder of the tree, and rebuilds the rows.
+    pub fn set_folder_open(&mut self, path: &std::path::Path, open: bool) {
+        let path = path.to_path_buf();
+        if self.tree.set_open(&path, open) {
+            let collection = Arc::clone(&self.collection);
+            self.tree.rebuild(collection.items());
+        }
+    }
+
+    /// Shows a new scan. The expanded folders and the selection stay where they can.
+    pub fn replace(&mut self, collection: Arc<Collection>) {
+        self.tree.rebuild(collection.items());
+        self.collection = collection;
+    }
 }
 
 /// The state of the whole application.
@@ -132,8 +169,13 @@ pub struct AppState {
     pub form_row: usize,
     /// The log entries in RAM, for the log viewer.
     pub logger: Logger,
+    /// The text of the path prompt, while it is open.
+    pub path_input: Option<TextInput>,
     /// Masks the secrets of the open session in every text that the screen shows.
     pub redactor: Redactor,
+    /// The protocols of the engine. The editor reads the descriptors from it, and nothing else
+    /// reads it.
+    pub registry: Arc<ExecutorRegistry>,
     generations: [u64; TaskKind::ALL.len()],
 }
 
@@ -141,6 +183,7 @@ impl AppState {
     /// The state before a collection opens.
     pub fn new(preferences: Preferences) -> Self {
         Self {
+            registry: Arc::new(ExecutorRegistry::new()),
             workspace: None,
             focus: Focus::Tree,
             overlay: None,
@@ -154,6 +197,7 @@ impl AppState {
             preferences_draft: None,
             form_row: 0,
             logger: Logger::new(&UserDirs::default()),
+            path_input: None,
             redactor: Redactor::new(
                 std::iter::empty::<&str>(),
                 std::iter::empty::<&str>(),

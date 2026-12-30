@@ -118,6 +118,11 @@ impl Expansion {
     }
 }
 
+/// True when the text has a variable name, for example `{{token}}`. A literal secret has none.
+pub fn contains_token(text: &str) -> bool {
+    next_token(text).is_some()
+}
+
 /// The text before the next token, the token, its name, and the rest.
 fn next_token(text: &str) -> Option<(&str, &str, &str, &str)> {
     let mut from = 0;
