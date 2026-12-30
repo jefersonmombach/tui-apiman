@@ -8,10 +8,12 @@
     expect(dead_code, reason = "the TLS connection step uses these items")
 )]
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use apiman_core::error::CoreError;
 use apiman_core::request::{CertificateFiles, ClientCertificate};
@@ -113,6 +115,92 @@ pub fn client_config(
     };
     config.alpn_protocols = vec![ALPN_HTTP1.to_vec()];
     Ok(Arc::new(config))
+}
+
+/// The most TLS configurations that one executor keeps.
+pub const MAX_CONFIGS: usize = 8;
+
+/// The identity of one file for the cache. A changed size or time gives a new key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FileStamp {
+    path: PathBuf,
+    length: u64,
+    modified: Option<SystemTime>,
+}
+
+impl FileStamp {
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = fs::metadata(path).ok()?;
+        Some(Self {
+            path: path.to_path_buf(),
+            length: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
+
+/// The values that decide whether two requests share a TLS configuration (FR-052).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsKey {
+    ca: Option<FileStamp>,
+    default_store: bool,
+    insecure: bool,
+    certificate: Option<FileStamp>,
+    key: Option<FileStamp>,
+}
+
+impl SettingsKey {
+    /// The key of a request. `identity_files` holds the resolved certificate and key paths.
+    pub fn new(
+        settings: &TrustSettings,
+        base: &Path,
+        identity_files: Option<(&Path, &Path)>,
+    ) -> Self {
+        Self {
+            ca: settings
+                .ca_path
+                .as_deref()
+                .and_then(|path| FileStamp::of(&base.join(path))),
+            default_store: settings.use_default_store,
+            insecure: settings.allow_insecure,
+            certificate: identity_files.and_then(|(certificate, _)| FileStamp::of(certificate)),
+            key: identity_files.and_then(|(_, key)| FileStamp::of(key)),
+        }
+    }
+}
+
+/// The TLS configurations of one executor. It keeps at most `MAX_CONFIGS` entries.
+#[derive(Default)]
+pub struct ConfigCache {
+    entries: VecDeque<(SettingsKey, Arc<ClientConfig>)>,
+}
+
+impl ConfigCache {
+    /// The configuration of a key, if it is cached.
+    pub fn get(&self, key: &SettingsKey) -> Option<Arc<ClientConfig>> {
+        self.entries
+            .iter()
+            .find(|(cached, _)| cached == key)
+            .map(|(_, config)| Arc::clone(config))
+    }
+
+    /// Stores a configuration. The oldest entry goes when the cache is full.
+    pub fn insert(&mut self, key: SettingsKey, config: Arc<ClientConfig>) {
+        if self.entries.len() >= MAX_CONFIGS {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((key, config));
+    }
+
+    /// The number of cached configurations.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// True when the cache is empty.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 /// A client certificate and its private key, read from files.
@@ -468,6 +556,55 @@ mod tests {
             load_identity(&outside, &scope).unwrap_err().key(),
             "error.file.outside_collection"
         );
+    }
+
+    #[test]
+    fn equal_settings_share_a_key_and_a_changed_file_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = ca_file(dir.path());
+        let trust = settings(Some(&ca), false, false);
+        let first = SettingsKey::new(&trust, dir.path(), None);
+        assert_eq!(first, SettingsKey::new(&trust, dir.path(), None));
+        assert_ne!(
+            first,
+            SettingsKey::new(&settings(Some(&ca), true, false), dir.path(), None)
+        );
+        assert_ne!(
+            first,
+            SettingsKey::new(&settings(Some(&ca), false, true), dir.path(), None)
+        );
+        fs::write(dir.path().join(&ca), b"changed content with another length").unwrap();
+        assert_ne!(first, SettingsKey::new(&trust, dir.path(), None));
+    }
+
+    #[test]
+    fn the_cache_keeps_at_most_eight_configurations() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = ca_file(dir.path());
+        let config = client_config(
+            &settings(Some(&ca), false, false),
+            dir.path(),
+            &[],
+            "h",
+            None,
+        )
+        .unwrap();
+        let mut cache = ConfigCache::default();
+        assert!(cache.is_empty());
+        let keys: Vec<SettingsKey> = (0..=MAX_CONFIGS)
+            .map(|index| {
+                // Each key names its own file, so that no two keys are equal.
+                let name = format!("ca{index}.pem");
+                fs::write(dir.path().join(&name), vec![b'x'; index + 1]).unwrap();
+                SettingsKey::new(&settings(Some(&name), false, false), dir.path(), None)
+            })
+            .collect();
+        for key in &keys {
+            cache.insert(key.clone(), Arc::clone(&config));
+        }
+        assert_eq!(cache.len(), MAX_CONFIGS);
+        assert!(cache.get(&keys[0]).is_none(), "the oldest entry is gone");
+        assert!(cache.get(&keys[MAX_CONFIGS]).is_some());
     }
 
     #[test]
