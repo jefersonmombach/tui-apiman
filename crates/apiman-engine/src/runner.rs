@@ -11,7 +11,7 @@ use apiman_core::protocol::ExecutionContext;
 use apiman_core::redact::{REDACTED, Redactor};
 use apiman_core::request::{ClientCertificate, RequestModel};
 use apiman_core::response::ResponseModel;
-use apiman_core::variables::dotenv::{DotenvValues, load_dotenv};
+use apiman_core::variables::dotenv::{DotenvValues, load_dotenv, load_dotenv_file};
 use apiman_core::variables::environment::Variable;
 use apiman_core::variables::{ResolveMode, VariableScopes};
 use tokio::time::Instant;
@@ -184,16 +184,27 @@ impl Shared {
     fn load(collection: &Collection, options: &RunOptions) -> Result<Self, EngineError> {
         let defaults = collection.defaults()?;
         let mut warnings = defaults.warnings.clone();
-        let environment = options
-            .environment
-            .as_deref()
-            .map(|name| collection.environment_with_warnings(name))
-            .transpose()?
-            .map(|(environment, new)| {
+        // A caller file replaces the environment name. An invalid file stops the run.
+        let environment = match &options.environment_file {
+            Some(path) => {
+                let (environment, new) = collection.environment_from_file(path)?;
                 warnings.extend(new);
-                environment
-            });
-        let dotenv = load_dotenv(collection.root(), collection.access(), environment.as_ref())?;
+                Some(environment)
+            }
+            None => options
+                .environment
+                .as_deref()
+                .map(|name| collection.environment_with_warnings(name))
+                .transpose()?
+                .map(|(environment, new)| {
+                    warnings.extend(new);
+                    environment
+                }),
+        };
+        let mut dotenv = load_dotenv(collection.root(), collection.access(), environment.as_ref())?;
+        if let Some(path) = &options.dotenv_file {
+            dotenv.merge(load_dotenv_file(path)?);
+        }
         let environment = environment.unwrap_or_default();
         Ok(Self {
             defaults,
@@ -396,6 +407,7 @@ impl CollectionRunner {
             let inherited = Inherited {
                 collection: &shared.defaults,
                 folders: &folders,
+                caller_max_redirects: options.max_redirects,
             };
             let request = inherited.apply(&document, &shared.certificates)?;
             let mut scopes = shared.scopes(options, captured);
@@ -459,6 +471,17 @@ impl CollectionRunner {
         request.options.use_default_trust_store = options.tls.use_default_trust_store;
         request.options.allow_insecure_tls = options.tls.allow_insecure_tls;
         request.options.use_cookie_jar = options.use_cookie_jar;
+        // A caller setting can only turn these settings off or lower them.
+        request.options.use_system_proxy &= options.use_system_proxy;
+        if let Some(limit) = options.max_redirects {
+            request.options.max_redirects = request.options.max_redirects.min(limit);
+        }
+        // The caller certificate replaces the other certificates. It is set before resolution,
+        // so an undefined variable in an unused certificate causes no error (FR-083).
+        if let Some(certificate) = &options.tls.client_certificate {
+            request.options.caller_certificate = Some(certificate.clone());
+            request.options.client_certificates.clear();
+        }
         let mode = if options.strict_variables {
             ResolveMode::Strict
         } else {
@@ -531,7 +554,15 @@ impl CollectionRunner {
             }),
             body_on_disk: response.body.is_on_disk(),
         });
-        check(&request, &response, scopes, captured, secrets, step);
+        check(
+            &request,
+            &response,
+            scopes,
+            captured,
+            secrets,
+            options.skip_all_headers,
+            step,
+        );
         Some(response)
     }
 }
@@ -546,15 +577,19 @@ fn check(
     scopes: &mut VariableScopes,
     captured: &mut BTreeMap<String, String>,
     secrets: &mut Secrets,
+    skip_all_headers: bool,
     step: &mut StepResult,
 ) {
     let values = ResponseValues::new(response);
     let redactor = secrets.redactor();
     for item in request.assertions.iter().filter(|a| !a.disabled) {
         let outcome = assertion::evaluate(item, &values);
+        // A header assertion hides its values when the report omits all headers (FR-048).
+        // Its expression stays visible.
         let sensitive = outcome
             .header
-            .is_some_and(|header| redactor.is_sensitive_header(&header));
+            .as_ref()
+            .is_some_and(|header| skip_all_headers || redactor.is_sensitive_header(header));
         let mask = |text: String| {
             if sensitive { REDACTED.to_owned() } else { text }
         };

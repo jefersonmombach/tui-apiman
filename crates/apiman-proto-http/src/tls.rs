@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use apiman_core::error::CoreError;
-use apiman_core::request::{CertificateFiles, ClientCertificate};
+use apiman_core::request::{CallerCertificate, CertificateFiles, ClientCertificate};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::pem::PemObject;
@@ -297,18 +297,49 @@ pub fn load_identity(
         } => (certificate.clone(), private_key.clone()),
     };
     let certificate_text = certificate_path.display().to_string();
-    let not_valid = || error::client_certificate(&certificate_text);
+    let key_text = key_path.display().to_string();
     let cert_file = scope.open_upload(&certificate_path)?;
-    let chain_bytes = fs::read(&cert_file.path).map_err(|_| not_valid())?;
-    let chain = CertificateDer::pem_slice_iter(&chain_bytes)
+    let chain_bytes =
+        fs::read(&cert_file.path).map_err(|_| error::client_certificate(&certificate_text))?;
+    let key_file = scope.open_upload(&key_path)?;
+    let key_bytes = fs::read(&key_file.path).map_err(|_| error::client_certificate(&key_text))?;
+    parse_identity(&chain_bytes, &key_bytes, &certificate_text, &key_text)
+}
+
+/// Reads the caller certificate. Its files are outside the collection. The collection path
+/// rule does not apply to them, and they grant no permission for uploads (FR-082, FR-084).
+pub fn load_caller_identity(caller: &CallerCertificate) -> Result<ClientIdentity, CoreError> {
+    let certificate_text = caller.certificate.display().to_string();
+    let key_text = caller.private_key.display().to_string();
+    let chain_bytes = read_regular_file(&caller.certificate)?;
+    let key_bytes = read_regular_file(&caller.private_key)?;
+    parse_identity(&chain_bytes, &key_bytes, &certificate_text, &key_text)
+}
+
+/// Reads a file that must be a regular file. A pipe or a device could block the read.
+fn read_regular_file(path: &Path) -> Result<Vec<u8>, CoreError> {
+    let text = path.display().to_string();
+    let metadata = fs::metadata(path).map_err(|error| CoreError::io(path, &error))?;
+    if !metadata.is_file() {
+        return Err(error::not_a_file(&text));
+    }
+    fs::read(path).map_err(|_| error::client_certificate(&text))
+}
+
+/// Parses a PEM chain and a PEM key. The shared steps of both loaders.
+fn parse_identity(
+    chain_bytes: &[u8],
+    key_bytes: &[u8],
+    certificate_text: &str,
+    key_text: &str,
+) -> Result<ClientIdentity, CoreError> {
+    let not_valid = || error::client_certificate(certificate_text);
+    let chain = CertificateDer::pem_slice_iter(chain_bytes)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| not_valid())?;
     if chain.is_empty() {
         return Err(not_valid());
     }
-    let key_text = key_path.display().to_string();
-    let key_file = scope.open_upload(&key_path)?;
-    let key_bytes = fs::read(&key_file.path).map_err(|_| error::client_certificate(&key_text))?;
     if key_bytes
         .windows(b"ENCRYPTED PRIVATE KEY".len())
         .any(|window| window == b"ENCRYPTED PRIVATE KEY")
@@ -316,14 +347,14 @@ pub fn load_identity(
             .windows(b"Proc-Type".len())
             .any(|window| window == b"Proc-Type")
     {
-        return Err(error::encrypted_key(&key_text));
+        return Err(error::encrypted_key(key_text));
     }
-    let key = PrivateKeyDer::from_pem_slice(&key_bytes)
-        .map_err(|_| error::client_certificate(&key_text))?;
+    let key = PrivateKeyDer::from_pem_slice(key_bytes)
+        .map_err(|_| error::client_certificate(key_text))?;
     Ok(ClientIdentity {
         chain,
         key,
-        path: certificate_text,
+        path: certificate_text.to_owned(),
     })
 }
 

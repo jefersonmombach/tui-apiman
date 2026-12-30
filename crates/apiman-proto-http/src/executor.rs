@@ -29,8 +29,8 @@ use crate::pool::{self, DriveFailure, IdleConnection, Pool, Route, drive};
 use crate::redirect;
 use crate::target;
 use crate::tls::{
-    self, ConfigCache, SettingsKey, TrustSettings, client_config, identity_paths, load_identity,
-    load_system_roots, select_certificate,
+    self, ConfigCache, SettingsKey, TrustSettings, client_config, identity_paths,
+    load_caller_identity, load_identity, load_system_roots, select_certificate,
 };
 
 /// The bytes of a followed redirect that the executor reads before it skips the rest.
@@ -360,10 +360,17 @@ impl HttpExecutor {
             use_default_store: options.use_default_trust_store,
             allow_insecure: options.allow_insecure_tls,
         };
-        let certificate = select_certificate(&options.client_certificates, host);
-        let files = certificate
-            .map(|certificate| identity_paths(certificate, scope))
-            .transpose()?;
+        // The caller certificate replaces the collection certificates (R11).
+        let caller = options.caller_certificate.as_ref();
+        let certificate = match caller {
+            Some(_) => None,
+            None => select_certificate(&options.client_certificates, host),
+        };
+        let files = match (caller, certificate) {
+            (Some(caller), _) => Some((caller.certificate.clone(), caller.private_key.clone())),
+            (None, Some(certificate)) => Some(identity_paths(certificate, scope)?),
+            (None, None) => None,
+        };
         let key = SettingsKey::new(
             &trust,
             base,
@@ -374,9 +381,10 @@ impl HttpExecutor {
         if let Some(config) = self.configs().get(&key) {
             return Ok((key, config));
         }
-        let identity = match certificate {
-            Some(certificate) => Some(load_identity(certificate, scope)?),
-            None => None,
+        let identity = match (caller, certificate) {
+            (Some(caller), _) => Some(load_caller_identity(caller)?),
+            (None, Some(certificate)) => Some(load_identity(certificate, scope)?),
+            (None, None) => None,
         };
         let system: &[CertificateDer<'static>] = if trust.use_default_store {
             self.system_roots.get_or_init(load_system_roots).as_slice()

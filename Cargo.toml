@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/apiman-core", "crates/apiman-engine", "crates/apiman-proto-http"]
+members = ["crates/apiman-core", "crates/apiman-engine", "crates/apiman-proto-http", "crates/apiman-cli"]
+default-members = ["crates/apiman-cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +11,7 @@ rust-version = "1.88"
 [workspace.dependencies]
 apiman-core = { path = "crates/apiman-core" }
 apiman-engine = { path = "crates/apiman-engine" }
+apiman-proto-http = { path = "crates/apiman-proto-http" }
 granit-parser = "3.1"
 tempfile = "3"
 aho-corasick = "1"
@@ -30,6 +32,9 @@ rustls-native-certs = "0.8"
 rcgen = "0.14"
 percent-encoding = "2"
 cookie_store = { version = "0.22", default-features = false }
+lexopt = "0.3"
+anstyle-query = "1"
+rustix = { version = "1", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

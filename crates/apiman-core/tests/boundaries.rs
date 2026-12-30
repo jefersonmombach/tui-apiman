@@ -51,8 +51,16 @@ fn tree(extra: &[&str]) -> BTreeSet<String> {
 
 #[test]
 fn direct_dependencies_match_the_plan() {
-    let expected = ["aho-corasick", "granit-parser", "tempfile"];
-    assert_eq!(tree(&["--depth", "1"]), expected.map(String::from).into());
+    // `rustix` is the Unix signal interface of the Git timeout (R2).
+    let mut expected = vec!["aho-corasick", "granit-parser", "tempfile"];
+    if cfg!(unix) {
+        expected.push("rustix");
+    }
+    expected.sort_unstable();
+    assert_eq!(
+        tree(&["--depth", "1"]),
+        expected.into_iter().map(String::from).collect()
+    );
 }
 
 #[test]

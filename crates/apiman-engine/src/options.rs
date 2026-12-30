@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use apiman_core::collection::ItemId;
+use apiman_core::request::CallerCertificate;
 use apiman_core::response::DEFAULT_RAM_LIMIT;
 
 /// The part of a collection that a run executes.
@@ -23,6 +24,8 @@ pub struct TlsOptions {
     pub use_default_trust_store: bool,
     /// Disables TLS verification. It is off by default.
     pub allow_insecure_tls: bool,
+    /// The client certificate of the caller. It replaces the certificates of the collection.
+    pub client_certificate: Option<CallerCertificate>,
 }
 
 impl Default for TlsOptions {
@@ -31,6 +34,7 @@ impl Default for TlsOptions {
             ca_path: None,
             use_default_trust_store: true,
             allow_insecure_tls: false,
+            client_certificate: None,
         }
     }
 }
@@ -55,6 +59,14 @@ pub struct RunOptions {
     pub temp_dir: Option<PathBuf>,
     pub tls: TlsOptions,
     pub use_cookie_jar: bool,
+    /// An environment file that the caller selects. It replaces `environment`.
+    pub environment_file: Option<PathBuf>,
+    /// A `.env` file that the caller selects. It loads after the other `.env` file.
+    pub dotenv_file: Option<PathBuf>,
+    /// The redirect limit of the caller. The lower of this value and the file value applies.
+    pub max_redirects: Option<u32>,
+    /// The value `false` turns off the system proxy for every request.
+    pub use_system_proxy: bool,
 }
 
 impl Default for RunOptions {
@@ -72,6 +84,10 @@ impl Default for RunOptions {
             temp_dir: None,
             tls: TlsOptions::default(),
             use_cookie_jar: true,
+            environment_file: None,
+            dotenv_file: None,
+            max_redirects: None,
+            use_system_proxy: true,
         }
     }
 }
@@ -91,6 +107,10 @@ impl fmt::Debug for RunOptions {
             .field("temp_dir", &self.temp_dir)
             .field("tls", &self.tls)
             .field("use_cookie_jar", &self.use_cookie_jar)
+            .field("environment_file", &self.environment_file)
+            .field("dotenv_file", &self.dotenv_file)
+            .field("max_redirects", &self.max_redirects)
+            .field("use_system_proxy", &self.use_system_proxy)
             .finish()
     }
 }

@@ -44,6 +44,24 @@ impl fmt::Debug for ClientCertificate {
     }
 }
 
+/// A client certificate that the caller of the engine selects. Both files are PEM files.
+///
+/// The paths can be outside the collection. The collection path rules do not apply to them.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CallerCertificate {
+    pub certificate: PathBuf,
+    pub private_key: PathBuf,
+}
+
+impl fmt::Debug for CallerCertificate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CallerCertificate")
+            .field("certificate", &self.certificate)
+            .field("private_key", &self.private_key)
+            .finish()
+    }
+}
+
 /// One request header.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Header {
@@ -106,6 +124,8 @@ pub struct RequestOptions {
     pub client_certificates: Vec<ClientCertificate>,
     /// Disables TLS verification. It is off by default.
     pub allow_insecure_tls: bool,
+    /// Set only by the caller of the engine. It replaces `client_certificates`.
+    pub caller_certificate: Option<CallerCertificate>,
 }
 
 impl Default for RequestOptions {
@@ -119,6 +139,7 @@ impl Default for RequestOptions {
             use_default_trust_store: true,
             client_certificates: Vec::new(),
             allow_insecure_tls: false,
+            caller_certificate: None,
         }
     }
 }

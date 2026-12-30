@@ -16,6 +16,8 @@ pub(crate) struct Inherited<'a> {
     pub(crate) collection: &'a Defaults,
     /// The nearest folder is first.
     pub(crate) folders: &'a [Arc<Defaults>],
+    /// The redirect limit of the caller. It applies when no file sets a limit.
+    pub(crate) caller_max_redirects: Option<u32>,
 }
 
 impl<'a> Inherited<'a> {
@@ -126,14 +128,22 @@ impl<'a> Inherited<'a> {
             let milliseconds = number(node, "timeout")?;
             request.options.timeout = Some(Duration::from_millis(milliseconds as u64));
         }
+        let mut file_redirects = None;
         if let Some(node) = self.setting(document, "maxRedirects", |_| true) {
-            request.options.max_redirects = number(node, "maxRedirects")? as u32;
+            file_redirects = Some(number(node, "maxRedirects")? as u32);
         }
         if let Some(node) = self.setting(document, "followRedirects", |_| true)
             && !node.as_bool().ok_or_else(|| invalid("followRedirects"))?
         {
-            request.options.max_redirects = 0;
+            file_redirects = Some(0);
         }
+        // The lower value applies when a file and the caller both set a limit (FR-079).
+        request.options.max_redirects = match (file_redirects, self.caller_max_redirects) {
+            (Some(file), Some(caller)) => file.min(caller),
+            (Some(file), None) => file,
+            (None, Some(caller)) => caller,
+            (None, None) => request.options.max_redirects,
+        };
         request.options.use_system_proxy = self.collection.use_system_proxy;
         request.options.client_certificates = environment_certificates
             .iter()

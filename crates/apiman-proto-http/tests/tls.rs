@@ -392,3 +392,141 @@ fn an_https_request_to_an_ipv6_literal_verifies_the_certificate() {
         assert_eq!(status, Ok(200));
     });
 }
+
+/// Sends one request with a caller certificate that is set by the caller of the engine.
+async fn outcome_with_caller(
+    executor: &HttpExecutor,
+    mock: &Mock,
+    options: &str,
+    root: &Path,
+    caller: apiman_core::request::CallerCertificate,
+) -> Result<u32, String> {
+    let text = format!(
+        "url: \"https://localhost:{}/secure\"\noptions:\n{options}",
+        mock.address.port()
+    );
+    let mut model = request(&text);
+    model.options.caller_certificate = Some(caller);
+    send_in_collection(executor, &model, root)
+        .await
+        .map(|response| response.status)
+        .map_err(|error| error.key().to_owned())
+}
+
+fn caller(certificate: &Path, key: &Path) -> apiman_core::request::CallerCertificate {
+    apiman_core::request::CallerCertificate {
+        certificate: certificate.to_path_buf(),
+        private_key: key.to_path_buf(),
+    }
+}
+
+#[test]
+fn a_caller_certificate_outside_the_collection_authenticates_without_a_domain_rule() {
+    block_on(async {
+        let (dir, pki) = fixture();
+        let collection = dir.path().join("collection");
+        fs::create_dir(&collection).unwrap();
+        let mock = start_tls(&pki, Some(vec![pki.client_root()]), secure).await;
+        let executor = HttpExecutor::new();
+        let options = format!(
+            "{TRUST_OFF}  ca_path: {}\n",
+            dir.path().join("server.pem").display()
+        );
+        let result = outcome_with_caller(
+            &executor,
+            &mock,
+            &options,
+            &collection,
+            caller(
+                &dir.path().join("client.pem"),
+                &dir.path().join("client.key"),
+            ),
+        )
+        .await;
+        assert_eq!(result, Ok(200));
+    });
+}
+
+#[test]
+fn a_missing_caller_file_is_an_error_without_a_connection() {
+    block_on(async {
+        let (dir, pki) = fixture();
+        let mock = start_tls(&pki, Some(vec![pki.client_root()]), secure).await;
+        let executor = HttpExecutor::new();
+        let options = format!(
+            "{TRUST_OFF}  ca_path: {}\n",
+            dir.path().join("server.pem").display()
+        );
+        let result = outcome_with_caller(
+            &executor,
+            &mock,
+            &options,
+            dir.path(),
+            caller(&dir.path().join("none.pem"), &dir.path().join("client.key")),
+        )
+        .await;
+        assert_eq!(result, Err("error.file.not_found".to_owned()));
+        assert_eq!(mock.connections(), 0);
+    });
+}
+
+#[test]
+fn an_invalid_or_encrypted_caller_file_has_the_existing_error_keys() {
+    block_on(async {
+        let (dir, pki) = fixture();
+        let mock = start_tls(&pki, Some(vec![pki.client_root()]), secure).await;
+        let executor = HttpExecutor::new();
+        let options = format!(
+            "{TRUST_OFF}  ca_path: {}\n",
+            dir.path().join("server.pem").display()
+        );
+        let invalid = dir.path().join("invalid.pem");
+        fs::write(&invalid, "not a certificate\n").unwrap();
+        let result = outcome_with_caller(
+            &executor,
+            &mock,
+            &options,
+            dir.path(),
+            caller(&invalid, &dir.path().join("client.key")),
+        )
+        .await;
+        assert_eq!(result, Err("error.http.client_certificate".to_owned()));
+
+        let encrypted = dir.path().join("encrypted.key");
+        fs::write(&encrypted, "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n").unwrap();
+        let result = outcome_with_caller(
+            &executor,
+            &mock,
+            &options,
+            dir.path(),
+            caller(&dir.path().join("client.pem"), &encrypted),
+        )
+        .await;
+        assert_eq!(result, Err("error.http.encrypted_key".to_owned()));
+        assert_eq!(mock.connections(), 0);
+    });
+}
+
+#[test]
+fn a_caller_directory_is_not_a_certificate_file() {
+    block_on(async {
+        let (dir, pki) = fixture();
+        let mock = start_tls(&pki, Some(vec![pki.client_root()]), secure).await;
+        let executor = HttpExecutor::new();
+        let options = format!(
+            "{TRUST_OFF}  ca_path: {}\n",
+            dir.path().join("server.pem").display()
+        );
+        let folder = dir.path().join("folder");
+        fs::create_dir(&folder).unwrap();
+        let result = outcome_with_caller(
+            &executor,
+            &mock,
+            &options,
+            dir.path(),
+            caller(&folder, &dir.path().join("client.key")),
+        )
+        .await;
+        assert_eq!(result, Err("error.http.not_a_file".to_owned()));
+    });
+}
