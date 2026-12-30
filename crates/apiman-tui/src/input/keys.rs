@@ -12,6 +12,16 @@ pub enum Command {
     NextPanel,
     PreviousPanel,
     CloseOverlay,
+    OpenHelp,
+    OpenLog,
+    OpenPreferences,
+    DialogPrevious,
+    DialogNext,
+    DialogConfirm,
+    FormPrevious,
+    FormNext,
+    FormChange,
+    FormSave,
 }
 
 /// Where a key works.
@@ -25,6 +35,8 @@ pub enum Context {
     Panel(Focus),
     /// An open dialog.
     Dialog,
+    /// The preferences form.
+    Form,
     /// A single-line or multiline text field.
     TextField,
 }
@@ -70,7 +82,107 @@ pub const BINDINGS: &[Binding] = &[
         command: Command::CloseOverlay,
         help_key: "tui.action.close_overlay",
     },
+    Binding {
+        code: KeyCode::F(1),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Global,
+        command: Command::OpenHelp,
+        help_key: "tui.action.help",
+    },
+    Binding {
+        code: KeyCode::F(8),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Global,
+        command: Command::OpenLog,
+        help_key: "tui.action.log",
+    },
+    Binding {
+        code: KeyCode::F(9),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Global,
+        command: Command::OpenPreferences,
+        help_key: "tui.action.preferences",
+    },
+    Binding {
+        code: KeyCode::Left,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Dialog,
+        command: Command::DialogPrevious,
+        help_key: "tui.action.dialog_previous",
+    },
+    Binding {
+        code: KeyCode::Right,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Dialog,
+        command: Command::DialogNext,
+        help_key: "tui.action.dialog_next",
+    },
+    Binding {
+        code: KeyCode::Enter,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Dialog,
+        command: Command::DialogConfirm,
+        help_key: "tui.action.dialog_confirm",
+    },
+    Binding {
+        code: KeyCode::Up,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Form,
+        command: Command::FormPrevious,
+        help_key: "tui.action.form_previous",
+    },
+    Binding {
+        code: KeyCode::Down,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Form,
+        command: Command::FormNext,
+        help_key: "tui.action.form_next",
+    },
+    Binding {
+        code: KeyCode::Enter,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Form,
+        command: Command::FormChange,
+        help_key: "tui.action.form_change",
+    },
+    Binding {
+        code: KeyCode::Char(' '),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Form,
+        command: Command::FormChange,
+        help_key: "tui.action.form_change",
+    },
+    Binding {
+        code: KeyCode::Char('s'),
+        modifiers: KeyModifiers::CONTROL,
+        context: Context::Form,
+        command: Command::FormSave,
+        help_key: "tui.action.form_save",
+    },
 ];
+
+/// The text of a key for the help list, for example `Ctrl+S` or `F5`.
+pub fn label(code: KeyCode, modifiers: KeyModifiers) -> String {
+    let base = match code {
+        KeyCode::Char(' ') => "Space".to_owned(),
+        KeyCode::Char(character) => character.to_ascii_uppercase().to_string(),
+        KeyCode::F(number) => format!("F{number}"),
+        KeyCode::Esc => "Esc".to_owned(),
+        KeyCode::Enter => "Enter".to_owned(),
+        KeyCode::Tab => "Tab".to_owned(),
+        KeyCode::BackTab => "Shift+Tab".to_owned(),
+        KeyCode::Left => "Left".to_owned(),
+        KeyCode::Right => "Right".to_owned(),
+        KeyCode::Up => "Up".to_owned(),
+        KeyCode::Down => "Down".to_owned(),
+        other => format!("{other:?}"),
+    };
+    if modifiers.contains(KeyModifiers::CONTROL) {
+        format!("Ctrl+{base}")
+    } else {
+        base
+    }
+}
 
 /// The command of a key in one of the contexts. The contexts are tried in order.
 pub fn find(code: KeyCode, modifiers: KeyModifiers, contexts: &[Context]) -> Option<Command> {

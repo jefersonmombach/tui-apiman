@@ -4,7 +4,7 @@ pub mod keys;
 
 use crossterm::event::{Event, KeyEventKind};
 
-use crate::app::Action;
+use crate::app::{Action, Overlay};
 use keys::{Command, Context};
 
 /// An input of the user, after the conversion of the terminal event.
@@ -70,6 +70,16 @@ impl Command {
             Self::NextPanel => Action::NextPanel,
             Self::PreviousPanel => Action::PreviousPanel,
             Self::CloseOverlay => Action::CloseOverlay,
+            Self::OpenHelp => Action::OpenOverlay(Overlay::Help),
+            Self::OpenLog => Action::OpenOverlay(Overlay::LogViewer),
+            Self::OpenPreferences => Action::OpenOverlay(Overlay::Preferences),
+            Self::DialogPrevious => Action::DialogMove(-1),
+            Self::DialogNext => Action::DialogMove(1),
+            Self::DialogConfirm => Action::DialogConfirm,
+            Self::FormPrevious => Action::FormMove(-1),
+            Self::FormNext => Action::FormMove(1),
+            Self::FormChange => Action::FormChange,
+            Self::FormSave => Action::FormSave,
         }
     }
 }

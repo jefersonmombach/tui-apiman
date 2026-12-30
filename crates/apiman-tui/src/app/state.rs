@@ -6,7 +6,11 @@ use std::sync::Arc;
 use apiman_core::collection::Collection;
 use apiman_engine::report::Message;
 
-use crate::log::Level;
+use super::dialog::{Choice, Dialog};
+use apiman_core::redact::Redactor;
+
+use crate::log::{Level, Logger};
+use crate::paths::UserDirs;
 use crate::preferences::Preferences;
 
 /// The panel that has the focus.
@@ -114,6 +118,22 @@ pub struct AppState {
     pub preferences: Preferences,
     /// The one item whose secrets are visible, by its relative path.
     pub revealed: Option<PathBuf>,
+    /// True when the open request turns off the TLS check. The status bar shows the warning.
+    pub tls_check_off: bool,
+    /// True while an operation runs. The event loop then ticks the animation timer.
+    pub busy: bool,
+    /// The open dialog. It is set only while `overlay` is `Confirmation`.
+    pub dialog: Option<Dialog>,
+    /// The choice of the last dialog that the user confirmed.
+    pub dialog_result: Option<Choice>,
+    /// The preferences being edited in the form. It is kept only while the form is open.
+    pub preferences_draft: Option<crate::preferences::Preferences>,
+    /// The row with the focus in the preferences form.
+    pub form_row: usize,
+    /// The log entries in RAM, for the log viewer.
+    pub logger: Logger,
+    /// Masks the secrets of the open session in every text that the screen shows.
+    pub redactor: Redactor,
     generations: [u64; TaskKind::ALL.len()],
 }
 
@@ -127,6 +147,18 @@ impl AppState {
             status: None,
             preferences,
             revealed: None,
+            tls_check_off: false,
+            busy: false,
+            dialog: None,
+            dialog_result: None,
+            preferences_draft: None,
+            form_row: 0,
+            logger: Logger::new(&UserDirs::default()),
+            redactor: Redactor::new(
+                std::iter::empty::<&str>(),
+                std::iter::empty::<&str>(),
+                std::iter::empty::<&str>(),
+            ),
             generations: [0; TaskKind::ALL.len()],
         }
     }

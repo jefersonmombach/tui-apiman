@@ -5,15 +5,42 @@ mod support;
 use support::{apiman, run, text};
 
 #[test]
-fn no_command_and_help_print_the_main_help() {
-    for args in [&[][..], &["--help"], &["-h"]] {
+fn help_prints_the_main_help() {
+    for args in [&["--help"][..], &["-h"]] {
         let output = run(args);
         assert_eq!(output.status.code(), Some(0), "{args:?}");
         let out = text(&output.stdout);
         assert!(out.contains("Usage: apiman"), "{out}");
-        assert!(out.contains("no terminal interface"), "{out}");
+        assert_eq!(
+            out.contains("no terminal interface"),
+            !cfg!(feature = "tui"),
+            "{out}"
+        );
         assert!(output.stderr.is_empty());
     }
+}
+
+/// A headless build prints the main help without a command. An interactive build opens the
+/// workspace, which needs a terminal, so the test has none and it fails with exit code 1.
+#[cfg(not(feature = "tui"))]
+#[test]
+fn no_command_prints_the_main_help_in_a_headless_build() {
+    let output = run(&[]);
+    assert_eq!(output.status.code(), Some(0));
+    let out = text(&output.stdout);
+    assert!(out.contains("Usage: apiman"), "{out}");
+    assert!(out.contains("no terminal interface"), "{out}");
+    assert!(output.stderr.is_empty());
+}
+
+#[cfg(feature = "tui")]
+#[test]
+fn no_command_without_a_terminal_refuses_to_open_the_workspace() {
+    let output = run(&[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let err = text(&output.stderr);
+    assert!(err.contains("interactive terminal"), "{err}");
 }
 
 #[test]

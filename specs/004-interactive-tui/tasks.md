@@ -156,39 +156,39 @@ terminal.
   - Contexts are global, outside a text field, one panel, dialog, and text field. Obey the "Keys" section of `workspace-ui.md`.
   - A paste event becomes text in a text field. In each other context, it has no effect (FR-068).
   - A unit test proves that no context has the same key two times.
-- [ ] T023 [US6] Implement the layout in `crates/apiman-tui/src/render/mod.rs`, `render/layout.rs`, `render/theme.rs`, and `render/status_bar.rs` with the "Layout" section of `workspace-ui.md`. Depends on T021.
+- [X] T023 [US6] Implement the layout in `crates/apiman-tui/src/render/mod.rs`, `render/layout.rs`, `render/theme.rs`, and `render/status_bar.rs` with the "Layout" section of `workspace-ui.md`. Depends on T021.
   - Show the four areas with empty panels. Below 60 columns or 16 rows, show only the resize message (FR-003).
   - Follow `LayoutCache.regions` in `data-model.md`. Each panel adds its region.
   - The status bar shows the collection name, the environment, the status message, and the warning about TLS (FR-004, FR-054).
   - The focus uses a double border and a bold title. Without color, the theme uses only text attributes (FR-007, FR-051).
-- [ ] T024 [US6] Implement the event loop in `crates/apiman-tui/src/runtime.rs` (R3, R4). Depends on T020, T022, and T023. Add `tokio` and `futures-core` with the features of R2.
+- [X] T024 [US6] Implement the event loop in `crates/apiman-tui/src/runtime.rs` (R3, R4). Depends on T020, T022, and T023. Add `tokio` and `futures-core` with the features of R2.
   - Make the loop generic for the `ratatui` backend and for the stream of input events. The tests use both.
   - Wait for input, a task message, a signal, or the animation timer. The timer exists only during an operation (FR-092).
   - Handle all waiting events, and then draw at most one frame. Draw no frame without a visible change.
   - Handle `SIGINT`, `SIGTERM`, and `SIGHUP` with the exit path of R4. A panic flag stops the loop before the next frame.
   - Write no text to stdout or stderr while the workspace is open (FR-045).
-- [ ] T025 [P] [US6] Implement the confirmation dialog in `crates/apiman-tui/src/app/dialog.rs` and `crates/apiman-tui/src/render/dialog.rs` with the "Dialogs" section of `workspace-ui.md`. A dialog has a title, a text, choices, a first selection, and one waiting action. `Esc` always means cancel. Each dialog adds a region for the full screen. Depends on T022 and T023.
-- [ ] T026 [P] [US6] Implement the log viewer (`F8`) in `crates/apiman-tui/src/app/log_viewer.rs` and `crates/apiman-tui/src/render/log_viewer.rs`. It draws only the visible entries and always masks secrets (FR-046, FR-088). Depends on T022 and T023.
-- [ ] T027 [P] [US6] Implement the preferences overlay (`F9`) in `crates/apiman-tui/src/app/preferences_form.rs` and `crates/apiman-tui/src/render/preferences_form.rs`. Users can change and save each field of FR-056. Apply a change at the time that the `Preferences` section of `data-model.md` gives. A failed save keeps the overlay open. Depends on T022 and T023.
-- [ ] T028 [US6] Implement `Launch`, `run`, and `TuiError` in `crates/apiman-tui/src/lib.rs` with the rules of `tui-api.md` (R4). Depends on T024.
+- [X] T025 [P] [US6] Implement the confirmation dialog in `crates/apiman-tui/src/app/dialog.rs` and `crates/apiman-tui/src/render/dialog.rs` with the "Dialogs" section of `workspace-ui.md`. A dialog has a title, a text, choices, a first selection, and one waiting action. `Esc` always means cancel. Each dialog adds a region for the full screen. Depends on T022 and T023.
+- [X] T026 [P] [US6] Implement the log viewer (`F8`) in `crates/apiman-tui/src/app/log_viewer.rs` and `crates/apiman-tui/src/render/log_viewer.rs`. It draws only the visible entries and always masks secrets (FR-046, FR-088). Depends on T022 and T023.
+- [X] T027 [P] [US6] Implement the preferences overlay (`F9`) in `crates/apiman-tui/src/app/preferences_form.rs` and `crates/apiman-tui/src/render/preferences_form.rs`. Users can change and save each field of FR-056. Apply a change at the time that the `Preferences` section of `data-model.md` gives. A failed save keeps the overlay open. Depends on T022 and T023.
+- [X] T028 [US6] Implement `Launch`, `run`, and `TuiError` in `crates/apiman-tui/src/lib.rs` with the rules of `tui-api.md` (R4). Depends on T024.
   - Check that stdin and stdout are terminals before each other step. Return `NotATerminal` if one is not (FR-058).
   - Put `catch_unwind` around the workspace. At the return, set the original panic hook again.
   - A collection error shows `tui.error.no_collection` or the translated scan error in the workspace.
   - Set `RunOptions.temp_dir` to the `tmp` directory of `user-files.md`. Create it before the first run.
   - Log `workspace_started`, `workspace_stopped`, and one `start_warning` for each item of `Launch.warnings` (FR-046).
-- [ ] T029 [US6] Extend the parser in `crates/apiman-cli/src/args.rs` with the "Commands" and "Flags without a command" sections of `cli-changes.md` (FR-053).
+- [X] T029 [US6] Extend the parser in `crates/apiman-cli/src/args.rs` with the "Commands" and "Flags without a command" sections of `cli-changes.md` (FR-053).
   - Replace `FlagSpec::run_only` with a scope: all commands, run and workspace, only run, or only workspace.
   - Add `--collection` and `Command::Workspace`. Move the shared fields of `RunCommand` to one structure that both commands use.
   - Without the `tui` feature, keep each result and each exit code of feature 003.
   - Until T030, `crates/apiman-cli/src/app.rs` prints the main help for `Command::Workspace`. All existing tests thus pass.
-- [ ] T030 [US6] Create `crates/apiman-cli/src/workspace.rs`, and connect it in `crates/apiman-cli/src/app.rs` and `src/main.rs` with `#[cfg(feature = "tui")]`. Depends on T028 and T029.
+- [X] T030 [US6] Create `crates/apiman-cli/src/workspace.rs`, and connect it in `crates/apiman-cli/src/app.rs` and `src/main.rs` with `#[cfg(feature = "tui")]`. Depends on T028 and T029.
   - Load the preferences first, and then select the locale. Obey the priority order of FR-055 for the locale, the color, and the RAM limit.
   - Share the file checks and the option conversion of `crates/apiman-cli/src/run.rs`. A failed check gives exit code 1.
   - Find the root with `Collection::find_root`. If `--collection` names a file, supply its parent directory. Without `--collection`, start in the current directory (R16, FR-001, FR-052).
   - `TERM=dumb` sets `Launch.allow_color` to false and does not prevent the start.
   - Return the exit codes of "Exit codes of the workspace" in `cli-changes.md`.
   - In `crates/apiman-cli/tests/usage.rs`, limit the test of the help without a command to headless builds (S3). The tests of `--help` and `-h` stay in all builds. This change must be in the same commit, because the old test fails after this task.
-- [ ] T031 [US6] Change `crates/apiman-cli/src/help.rs` with the last rules of "Commands" in `cli-changes.md`. Only a headless build shows `cli.help.notice`. Add the new `cli.help.*` texts to `crates/apiman-core/i18n/en.yml` and to `KEYS` in `crates/apiman-cli/src/locale.rs`. In `crates/apiman-cli/tests/usage.rs`, expect the notice only in headless builds. Add tests for `--collection`, `run --collection`, and a shared flag without a command (FR-094). Depends on T030.
+- [X] T031 [US6] Change `crates/apiman-cli/src/help.rs` with the last rules of "Commands" in `cli-changes.md`. Only a headless build shows `cli.help.notice`. Add the new `cli.help.*` texts to `crates/apiman-core/i18n/en.yml` and to `KEYS` in `crates/apiman-cli/src/locale.rs`. In `crates/apiman-cli/tests/usage.rs`, expect the notice only in headless builds. Add tests for `--collection`, `run --collection`, and a shared flag without a command (FR-094). Depends on T030.
 
 ### Tests for User Story 6
 
@@ -197,10 +197,10 @@ terminal.
   - Add a fake protocol with unusual fields, conditions, a secret field, and an entry choice. Its executor gives fast, slow, large, and binary responses.
   - Use one of the built-in protocol identifiers for the fake protocol. `RequestDocument::save` rejects all other identifiers.
   - Add a counting allocator that counts for each thread. It gives the total bytes and the peak.
-- [ ] T033 [P] [US6] Write `crates/apiman-tui/tests/layout.rs`. Test the four areas at 80 columns and 24 rows, the resize message, and the return to the layout. Test the focus mark and the TLS warning without color. Test long names and wide characters (FR-003, FR-007, FR-051, FR-054, FR-105). Depends on T032.
-- [ ] T034 [P] [US6] Write `crates/apiman-tui/tests/safety.rs`. Use a collection name, an environment name, and an error text with control characters and secrets. Confirm that the screen contains no control character and no secret. Confirm that the log file contains entries. Then search the log file and the log viewer for the same secrets (SC-007, SC-008, FR-042, FR-044, FR-091). Depends on T032.
+- [X] T033 [P] [US6] Write `crates/apiman-tui/tests/layout.rs`. Test the four areas at 80 columns and 24 rows, the resize message, and the return to the layout. Test the focus mark and the TLS warning without color. Test long names and wide characters (FR-003, FR-007, FR-051, FR-054, FR-105). Depends on T032.
+- [X] T034 [P] [US6] Write `crates/apiman-tui/tests/safety.rs`. Use a collection name, an environment name, and an error text with control characters and secrets. Confirm that the screen contains no control character and no secret. Confirm that the log file contains entries. Then search the log file and the log viewer for the same secrets (SC-007, SC-008, FR-042, FR-044, FR-091). Depends on T032.
 - [ ] T035 [P] [US6] Write `crates/apiman-tui/tests/panic.rs` for Unix only (SC-006). The test starts its own program again in a pseudo-terminal. The child enters the workspace mode and causes a panic on the UI thread or on a second thread. Confirm the terminal mode, the end of the alternate screen, the error text, and the stack trace. Add `rustix` as a Unix development dependency. Put the pseudo-terminal functions into `crates/apiman-tui/tests/support/mod.rs`, because T082 also uses them. Depends on T032.
-- [ ] T036 [P] [US6] Write `crates/apiman-tui/tests/frames.rs`. Confirm zero frames during 10 seconds without an event, with the paused clock of Tokio. Confirm one frame after several waiting events (SC-013, FR-092). Depends on T032.
+- [X] T036 [P] [US6] Write `crates/apiman-tui/tests/frames.rs`. Confirm zero frames during 10 seconds without an event, with the paused clock of Tokio. Confirm one frame after several waiting events (SC-013, FR-092). Depends on T032.
 - [ ] T037 [US6] Move the pseudo-terminal code of `crates/apiman-cli/tests/output.rs` to `crates/apiman-cli/tests/support/mod.rs`. Write `crates/apiman-cli/tests/workspace.rs` for Unix only, with `required-features = ["tui", "http"]` in `crates/apiman-cli/Cargo.toml`. Depends on T031. Test these items:
   - `Ctrl+Q` with exit code 0, and each signal of R4 with exit code 1. The terminal mode is the same as before the start (SC-006).
   - Stdin or stdout as a pipe, with a translated error, exit code 1, and no escape codes (FR-058)

@@ -181,6 +181,85 @@ impl Preferences {
     }
 }
 
+/// The number of rows of the preferences form.
+pub const FORM_ROWS: usize = 6;
+
+/// The byte presets that a limit row cycles through.
+const RAM_PRESETS: [u64; 4] = [MEBIBYTE, 10 * MEBIBYTE, 50 * MEBIBYTE, 100 * MEBIBYTE];
+const RUN_PRESETS: [u64; 4] = [
+    50 * MEBIBYTE,
+    200 * MEBIBYTE,
+    1024 * MEBIBYTE,
+    4096 * MEBIBYTE,
+];
+
+impl Preferences {
+    /// Changes the value of one row of the form. The next value comes from the row's cycle.
+    /// A row out of range does nothing.
+    pub fn change(&mut self, row: usize) {
+        match row {
+            0 => {
+                self.language = match self.language {
+                    None => Some("en".to_owned()),
+                    Some(_) => None,
+                };
+            }
+            1 => {
+                self.clipboard = match self.clipboard {
+                    ClipboardMode::Auto => ClipboardMode::Native,
+                    ClipboardMode::Native => ClipboardMode::Osc52,
+                    ClipboardMode::Osc52 => ClipboardMode::Auto,
+                };
+            }
+            2 => self.color = !self.color,
+            3 => self.mouse = !self.mouse,
+            4 => self.ram_limit = next_preset(&RAM_PRESETS, self.ram_limit),
+            5 => self.run_size_limit = next_preset(&RUN_PRESETS, self.run_size_limit),
+            _ => {}
+        }
+    }
+
+    /// The text of the value of one row. The row names are in `tui.pref.*` keys.
+    pub fn value_text(&self, row: usize) -> String {
+        match row {
+            0 => self
+                .language
+                .clone()
+                .unwrap_or_else(|| "English".to_owned()),
+            1 => self.clipboard.as_str().to_owned(),
+            2 => on_off(self.color),
+            3 => on_off(self.mouse),
+            4 => bytes_text(self.ram_limit),
+            5 => bytes_text(self.run_size_limit),
+            _ => String::new(),
+        }
+    }
+}
+
+fn on_off(flag: bool) -> String {
+    if flag { "on" } else { "off" }.to_owned()
+}
+
+/// The next preset after the value. A value that is not a preset gives the first one.
+fn next_preset(presets: &[u64], value: u64) -> u64 {
+    match presets.iter().position(|preset| *preset == value) {
+        Some(index) => presets[(index + 1) % presets.len()],
+        None => presets[0],
+    }
+}
+
+/// A byte count in the largest exact unit.
+fn bytes_text(value: u64) -> String {
+    const GIBIBYTE: u64 = 1024 * MEBIBYTE;
+    if value.is_multiple_of(GIBIBYTE) {
+        format!("{} GiB", value / GIBIBYTE)
+    } else if value.is_multiple_of(MEBIBYTE) {
+        format!("{} MiB", value / MEBIBYTE)
+    } else {
+        format!("{value} bytes")
+    }
+}
+
 /// A byte count of 0 or more.
 fn bytes(node: &Node) -> Option<u64> {
     u64::try_from(node.as_i64()?).ok()
@@ -268,6 +347,38 @@ mod tests {
         let (loaded, warnings) = Preferences::load(&dirs);
         assert_eq!(loaded, preferences);
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn each_form_row_cycles_through_its_values() {
+        let mut preferences = Preferences::default();
+        preferences.change(0);
+        assert_eq!(preferences.language.as_deref(), Some("en"));
+        preferences.change(0);
+        assert_eq!(preferences.language, None);
+        preferences.change(1);
+        assert_eq!(preferences.clipboard, ClipboardMode::Native);
+        preferences.change(2);
+        assert!(!preferences.color);
+        preferences.change(3);
+        assert!(!preferences.mouse);
+        preferences.change(4);
+        assert_eq!(preferences.ram_limit, 50 * MEBIBYTE);
+        preferences.change(5);
+        assert_eq!(preferences.run_size_limit, 1024 * MEBIBYTE);
+        preferences.change(99);
+        assert_eq!(preferences.value_text(5), "1 GiB");
+    }
+
+    #[test]
+    fn a_limit_that_is_not_a_preset_moves_to_the_first_preset() {
+        let mut preferences = Preferences {
+            ram_limit: 3,
+            ..Preferences::default()
+        };
+        preferences.change(4);
+        assert_eq!(preferences.ram_limit, MEBIBYTE);
+        assert_eq!(bytes_text(3), "3 bytes");
     }
 
     #[test]

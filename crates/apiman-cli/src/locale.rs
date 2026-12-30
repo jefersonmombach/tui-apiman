@@ -84,6 +84,8 @@ mod tests {
         "cli.help.commands_title",
         "cli.help.options_title",
         "cli.help.run_line",
+        "cli.help.workspace_line",
+        "cli.help.flag.collection",
         "cli.help.target",
         "cli.version",
         "cli.report.collection",

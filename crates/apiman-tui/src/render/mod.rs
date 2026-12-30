@@ -1,1 +1,230 @@
-//! Rendering of the panels, dialogs, and layout. It only draws the prepared state.
+//! Rendering of the panels, dialogs, and layout. It only draws the prepared state. It reads no
+//! file and changes no state.
+
+pub mod dialog;
+pub mod help;
+pub mod layout;
+pub mod log_viewer;
+pub mod preferences_form;
+pub mod status_bar;
+pub mod theme;
+
+use apiman_core::i18n::I18nCatalog;
+use ratatui::Frame;
+use ratatui::layout::Alignment;
+use ratatui::text::Line;
+use ratatui::widgets::{Clear, Paragraph, Wrap};
+
+use crate::app::{AppState, Focus, Overlay};
+use layout::{DEFAULT_TREE_WIDTH, HitTarget, LayoutCache, MIN_HEIGHT, MIN_WIDTH};
+use theme::Theme;
+
+/// Draws one frame. The cache receives the regions of the frame.
+pub fn draw(
+    frame: &mut Frame,
+    state: &AppState,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+    cache: &mut LayoutCache,
+) {
+    cache.clear();
+    let area = frame.area();
+    let Some(areas) = layout::split(area, DEFAULT_TREE_WIDTH) else {
+        let width = MIN_WIDTH.to_string();
+        let height = MIN_HEIGHT.to_string();
+        let message = catalog.format(
+            "tui.resize",
+            &[("width", width.as_str()), ("height", height.as_str())],
+        );
+        frame.render_widget(Clear, area);
+        frame.render_widget(
+            Paragraph::new(Line::raw(message))
+                .alignment(Alignment::Center)
+                .wrap(Wrap { trim: true }),
+            area,
+        );
+        return;
+    };
+
+    let panels = [
+        (areas.tree, Focus::Tree, "tui.panel.collection"),
+        (areas.request, Focus::Editor, "tui.panel.request"),
+        (areas.response, Focus::Response, "tui.panel.response"),
+    ];
+    for (area, panel, title_key) in panels {
+        let focused = state.focus == panel;
+        frame.render_widget(theme.panel(catalog.get(title_key), focused), area);
+        cache.push(area, HitTarget::Panel(panel));
+    }
+    status_bar::draw(frame, areas.status, state, catalog, theme);
+    draw_overlay(frame, area, state, catalog, theme, cache);
+}
+
+/// Draws the open window over the screen, if there is one.
+fn draw_overlay(
+    frame: &mut Frame,
+    area: ratatui::layout::Rect,
+    state: &AppState,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+    cache: &mut LayoutCache,
+) {
+    match state.overlay {
+        Some(Overlay::Confirmation) => {
+            if let Some(dialog) = &state.dialog {
+                dialog::draw(frame, area, dialog, catalog, theme, cache);
+            }
+        }
+        Some(Overlay::Preferences) => {
+            if let Some(draft) = &state.preferences_draft {
+                preferences_form::draw(frame, area, draft, state.form_row, catalog, theme, cache);
+            }
+        }
+        Some(Overlay::LogViewer) => {
+            log_viewer::draw(frame, area, &state.logger, catalog, theme);
+            cache.push(area, HitTarget::ScrollArea);
+        }
+        Some(Overlay::Help) => help::draw(frame, area, catalog, theme, cache),
+        Some(Overlay::EnvironmentSelector | Overlay::NameInput | Overlay::PathInput) | None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use apiman_core::i18n::I18nCatalog;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+    use ratatui::style::Modifier;
+
+    use super::*;
+    use crate::preferences::Preferences;
+
+    fn draw_at(width: u16, height: u16, state: &AppState, color: bool) -> Buffer {
+        let catalog = I18nCatalog::english();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut cache = LayoutCache::default();
+        terminal
+            .draw(|frame| draw(frame, state, &catalog, &Theme { color }, &mut cache))
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    fn text_of(buffer: &Buffer) -> String {
+        let area = buffer.area;
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buffer[(x, y)].symbol().to_owned())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn the_four_areas_show_their_titles_at_80_by_24() {
+        let state = AppState::new(Preferences::default());
+        let buffer = draw_at(80, 24, &state, true);
+        let text = text_of(&buffer);
+        assert!(text.contains(" Collection "));
+        assert!(text.contains(" Request "));
+        assert!(text.contains(" Response "));
+        assert!(text.contains("No collection"));
+    }
+
+    #[test]
+    fn a_small_screen_shows_only_the_resize_message() {
+        let state = AppState::new(Preferences::default());
+        let buffer = draw_at(59, 24, &state, true);
+        let text = text_of(&buffer);
+        assert!(text.contains("too small"));
+        assert!(!text.contains(" Collection "));
+    }
+
+    #[test]
+    fn the_focused_panel_has_a_double_border_and_a_bold_title() {
+        let mut state = AppState::new(Preferences::default());
+        state.focus = Focus::Response;
+        let buffer = draw_at(80, 24, &state, false);
+        let text = text_of(&buffer);
+        // The double border uses the characters of the double box drawing set.
+        assert!(text.contains('║') || text.contains('═'));
+        let title_cell = find_cell(&buffer, "Response");
+        assert!(buffer[title_cell].modifier.contains(Modifier::BOLD));
+        let other = find_cell(&buffer, "Request");
+        assert!(!buffer[other].modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn the_tls_warning_is_visible_without_color() {
+        let mut state = AppState::new(Preferences::default());
+        state.tls_check_off = true;
+        let buffer = draw_at(80, 24, &state, false);
+        assert!(text_of(&buffer).contains("TLS CHECK OFF"));
+        let cell = find_cell(&buffer, "TLS");
+        assert!(buffer[cell].modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn a_dialog_shows_its_choices_with_the_first_selected() {
+        let mut state = AppState::new(Preferences::default());
+        state.dialog = Some(crate::app::Dialog::new(
+            crate::app::DialogKind::UnsavedEdits,
+        ));
+        state.overlay = Some(Overlay::Confirmation);
+        let buffer = draw_at(80, 24, &state, true);
+        let text = text_of(&buffer);
+        assert!(text.contains("Unsaved edits"));
+        assert!(text.contains("Discard"));
+        let save = find_cell(&buffer, "Save");
+        assert!(buffer[save].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn the_log_viewer_shows_the_newest_entries_sanitized() {
+        let mut state = AppState::new(Preferences::default());
+        let redactor = apiman_core::redact::Redactor::new(
+            std::iter::empty::<&str>(),
+            std::iter::empty::<&str>(),
+            std::iter::empty::<&str>(),
+        );
+        state.logger.record(
+            "workspace_started",
+            &[("version", "1\u{1b}[31m".to_owned())],
+            &redactor,
+        );
+        state.overlay = Some(Overlay::LogViewer);
+        let buffer = draw_at(80, 24, &state, true);
+        let text = text_of(&buffer);
+        assert!(text.contains("workspace_started"));
+        assert!(!text.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn the_preferences_form_shows_each_row_and_marks_the_focused_one() {
+        let mut state = AppState::new(Preferences::default());
+        state.preferences_draft = Some(Preferences::default());
+        state.overlay = Some(Overlay::Preferences);
+        state.form_row = 1;
+        let buffer = draw_at(80, 24, &state, true);
+        let text = text_of(&buffer);
+        assert!(text.contains("Clipboard"));
+        assert!(text.contains("10 MiB"));
+        let clipboard = find_cell(&buffer, "Clipboard");
+        assert!(buffer[clipboard].modifier.contains(Modifier::REVERSED));
+    }
+
+    fn find_cell(buffer: &Buffer, word: &str) -> (u16, u16) {
+        let area = buffer.area;
+        for y in 0..area.height {
+            let row: String = (0..area.width)
+                .map(|x| buffer[(x, y)].symbol().to_owned())
+                .collect();
+            if let Some(index) = row.find(word) {
+                return (index as u16, y);
+            }
+        }
+        panic!("{word} not found");
+    }
+}

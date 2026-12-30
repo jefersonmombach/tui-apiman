@@ -2,7 +2,7 @@
 
 use apiman_core::i18n::I18nCatalog;
 
-use crate::args::{FLAGS, FlagSpec};
+use crate::args::{FLAGS, FlagSpec, Scope};
 
 /// The label of a flag, with its value name.
 fn label(flag: &FlagSpec, catalog: &I18nCatalog) -> String {
@@ -28,17 +28,27 @@ fn lines(flags: impl Iterator<Item = &'static FlagSpec>, catalog: &I18nCatalog) 
         .collect()
 }
 
-/// The main help: the commands and the flags that every command accepts.
+/// The main help. An interactive build describes the workspace and the flags that it accepts
+/// without a command. A headless build shows the notice that it has no terminal interface.
 pub fn main_help(catalog: &I18nCatalog) -> String {
-    format!(
-        "{}\n\n{}\n\n{}\n  {}\n\n{}\n{}",
-        catalog.get("cli.help.main_usage"),
-        catalog.get("cli.help.notice"),
-        catalog.get("cli.help.commands_title"),
-        catalog.get("cli.help.run_line"),
-        catalog.get("cli.help.options_title"),
-        lines(FLAGS.iter().filter(|flag| !flag.run_only), catalog),
-    )
+    let interactive = cfg!(feature = "tui");
+    let mut text = format!("{}\n\n", catalog.get("cli.help.main_usage"));
+    if !interactive {
+        text.push_str(&format!("{}\n\n", catalog.get("cli.help.notice")));
+    }
+    text.push_str(&format!("{}\n", catalog.get("cli.help.commands_title")));
+    if interactive {
+        text.push_str(&format!("  {}\n", catalog.get("cli.help.workspace_line")));
+    }
+    text.push_str(&format!("  {}\n\n", catalog.get("cli.help.run_line")));
+    text.push_str(&format!("{}\n", catalog.get("cli.help.options_title")));
+    text.push_str(&lines(
+        FLAGS.iter().filter(|flag| {
+            flag.scope == Scope::Everywhere || (interactive && flag.scope != Scope::Run)
+        }),
+        catalog,
+    ));
+    text
 }
 
 /// The help of the run command.
@@ -48,6 +58,11 @@ pub fn run_help(catalog: &I18nCatalog) -> String {
         catalog.get("cli.help.run_usage"),
         catalog.get("cli.help.target"),
         catalog.get("cli.help.options_title"),
-        lines(FLAGS.iter().filter(|flag| flag.run_only), catalog),
+        lines(
+            FLAGS
+                .iter()
+                .filter(|flag| matches!(flag.scope, Scope::Run | Scope::RunAndWorkspace)),
+            catalog
+        ),
     )
 }

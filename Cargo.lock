@@ -121,8 +121,10 @@ dependencies = [
  "apiman-core",
  "apiman-engine",
  "crossterm",
+ "futures-core",
  "ratatui",
  "tempfile",
+ "tokio",
  "unicode-segmentation",
  "unicode-width",
 ]

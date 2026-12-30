@@ -19,6 +19,8 @@ use ratatui::backend::CrosstermBackend;
 
 /// True between an entry and the next restore. Only one restore may run in this state.
 static ENTERED: AtomicBool = AtomicBool::new(false);
+/// True after a panic. The event loop stops before it draws another frame.
+static PANICKED: AtomicBool = AtomicBool::new(false);
 /// True when the keyboard enhancement flags were pushed and must be popped.
 static KEYBOARD_PUSHED: AtomicBool = AtomicBool::new(false);
 
@@ -129,6 +131,7 @@ pub fn install_panic_hook() -> PanicHook {
     let original = Arc::new(panic::take_hook());
     let for_workspace = Arc::clone(&original);
     panic::set_hook(Box::new(move |information| {
+        PANICKED.store(true, Ordering::SeqCst);
         restore();
         for_workspace(information);
         if !backtrace_requested() {
@@ -145,6 +148,11 @@ impl PanicHook {
         let original = self.original;
         panic::set_hook(Box::new(move |information| original(information)));
     }
+}
+
+/// True when a panic happened in this process.
+pub fn panicked() -> bool {
+    PANICKED.load(Ordering::SeqCst)
 }
 
 /// True when the environment asks for a backtrace, so the standard hook writes one.

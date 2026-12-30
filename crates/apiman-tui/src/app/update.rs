@@ -1,9 +1,12 @@
 //! The update function. It is the only place where the state changes (R3).
 
-use crate::log::Level;
+use apiman_engine::report::Message;
 
 use super::action::{Action, Effect, TaskEvent};
-use super::state::AppState;
+use super::dialog::Dialog;
+use super::state::{AppState, Overlay};
+use crate::log::Level;
+use crate::preferences::FORM_ROWS;
 
 /// The result of one update: the effects for the runtime, and whether a new frame is needed.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -28,7 +31,72 @@ pub fn update(state: &mut AppState, action: Action) -> Update {
         }
         Action::Resize => result.changed = true,
         Action::CloseOverlay => {
-            result.changed = state.overlay.take().is_some();
+            result.changed = state.overlay.is_some();
+            state.dialog = None;
+            state.overlay = None;
+            state.preferences_draft = None;
+        }
+        Action::OpenOverlay(overlay) => {
+            if overlay == Overlay::Preferences {
+                state.preferences_draft = Some(state.preferences.clone());
+                state.form_row = 0;
+            }
+            state.overlay = Some(overlay);
+            result.changed = true;
+        }
+        Action::OpenDialog(kind) => {
+            state.dialog = Some(Dialog::new(kind));
+            state.overlay = Some(Overlay::Confirmation);
+            result.changed = true;
+        }
+        Action::DialogMove(delta) => {
+            if let Some(dialog) = state.dialog.as_mut() {
+                let before = dialog.selected;
+                dialog.move_by(delta);
+                result.changed = dialog.selected != before;
+            }
+        }
+        Action::DialogConfirm => {
+            if let Some(dialog) = state.dialog.take() {
+                state.dialog_result = Some(dialog.choice());
+                state.overlay = None;
+                result.changed = true;
+            }
+        }
+        Action::FormMove(delta) => {
+            if state.overlay == Some(Overlay::Preferences) {
+                let last = FORM_ROWS - 1;
+                let next = state.form_row.saturating_add_signed(delta).min(last);
+                result.changed = next != state.form_row;
+                state.form_row = next;
+            }
+        }
+        Action::FormChange => {
+            if let Some(draft) = state.preferences_draft.as_mut() {
+                draft.change(state.form_row);
+                result.changed = true;
+            }
+        }
+        Action::FormSave => {
+            if let Some(draft) = state.preferences_draft.clone() {
+                result.effects.push(Effect::SavePreferences(draft));
+            }
+        }
+        Action::PreferencesSaved(None) => {
+            if let Some(draft) = state.preferences_draft.take() {
+                state.preferences = draft;
+            }
+            state.overlay = None;
+            state.set_status(
+                Level::Info,
+                Message::new("tui.notice.preferences_saved", Vec::new()),
+            );
+            result.changed = true;
+        }
+        Action::PreferencesSaved(Some(message)) => {
+            // The form stays open, so the user can try again.
+            state.set_status(Level::Error, message);
+            result.changed = true;
         }
         Action::Task {
             kind,
@@ -55,7 +123,7 @@ mod tests {
     use apiman_engine::report::Message;
 
     use super::*;
-    use crate::app::{AppState, Focus, Overlay, TaskKind};
+    use crate::app::{AppState, DialogKind, Focus, Overlay, TaskKind};
     use crate::preferences::Preferences;
 
     fn state() -> AppState {
@@ -96,6 +164,69 @@ mod tests {
         state.overlay = Some(Overlay::Help);
         assert!(update(&mut state, Action::CloseOverlay).changed);
         assert_eq!(state.overlay, None);
+    }
+
+    #[test]
+    fn a_dialog_cancel_changes_nothing_else() {
+        let mut state = state();
+        update(&mut state, Action::OpenDialog(DialogKind::UnsavedEdits));
+        assert_eq!(state.overlay, Some(Overlay::Confirmation));
+        update(&mut state, Action::CloseOverlay);
+        assert!(state.dialog.is_none());
+        assert_eq!(state.dialog_result, None);
+    }
+
+    #[test]
+    fn a_confirmed_dialog_records_its_choice() {
+        let mut state = state();
+        update(&mut state, Action::OpenDialog(DialogKind::UnsavedEdits));
+        update(&mut state, Action::DialogMove(1));
+        update(&mut state, Action::DialogConfirm);
+        assert_eq!(state.dialog_result, Some(crate::app::Choice::Discard));
+        assert_eq!(state.overlay, None);
+    }
+
+    #[test]
+    fn the_form_saves_its_draft_as_an_effect() {
+        let mut state = state();
+        update(&mut state, Action::OpenOverlay(Overlay::Preferences));
+        update(&mut state, Action::FormMove(3));
+        update(&mut state, Action::FormChange);
+        let result = update(&mut state, Action::FormSave);
+        let [Effect::SavePreferences(saved)] = result.effects.as_slice() else {
+            panic!("one save effect");
+        };
+        assert!(!saved.mouse);
+        // The saved values are not applied until the save succeeds.
+        assert!(state.preferences.mouse);
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_form_open_with_the_message() {
+        let mut state = state();
+        update(&mut state, Action::OpenOverlay(Overlay::Preferences));
+        update(
+            &mut state,
+            Action::PreferencesSaved(Some(Message::new("tui.error.preferences_save", Vec::new()))),
+        );
+        assert_eq!(state.overlay, Some(Overlay::Preferences));
+        assert!(state.preferences_draft.is_some());
+        assert_eq!(state.status.as_ref().unwrap().level, Level::Error);
+    }
+
+    #[test]
+    fn a_successful_save_applies_the_draft_and_closes_the_form() {
+        let mut state = state();
+        update(&mut state, Action::OpenOverlay(Overlay::Preferences));
+        update(&mut state, Action::FormMove(1));
+        update(&mut state, Action::FormChange);
+        update(&mut state, Action::PreferencesSaved(None));
+        assert_eq!(state.overlay, None);
+        assert_eq!(
+            state.preferences.clipboard,
+            crate::preferences::ClipboardMode::Native
+        );
+        assert!(state.preferences_draft.is_none());
     }
 
     #[test]

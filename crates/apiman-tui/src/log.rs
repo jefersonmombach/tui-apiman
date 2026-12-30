@@ -91,6 +91,7 @@ impl LogEntry {
 }
 
 /// Keeps the entries of the workspace in RAM, and writes them to the log file.
+#[derive(Debug)]
 pub struct Logger {
     /// The directory of the files. `None` keeps the entries in RAM only.
     directory: Option<PathBuf>,

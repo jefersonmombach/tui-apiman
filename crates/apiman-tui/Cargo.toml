@@ -8,6 +8,8 @@ rust-version.workspace = true
 apiman-core.workspace = true
 apiman-engine.workspace = true
 crossterm.workspace = true
+futures-core.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "signal"] }
 ratatui.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
@@ -17,3 +19,4 @@ workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

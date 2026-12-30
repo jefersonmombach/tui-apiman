@@ -64,7 +64,9 @@ fn direct_dependencies_match_the_plan() {
         "apiman-core",
         "apiman-engine",
         "crossterm",
+        "futures-core",
         "ratatui",
+        "tokio",
         "unicode-segmentation",
         "unicode-width",
     ]);

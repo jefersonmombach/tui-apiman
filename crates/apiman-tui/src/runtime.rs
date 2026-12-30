@@ -1,1 +1,362 @@
-//! The event loop. The only place that starts effects.
+//! The event loop of the workspace (R3, R4). It waits for an input, a task message, a signal,
+//! or the animation timer. It handles every waiting event, and then it draws at most one frame.
+//! It writes nothing to the standard streams.
+
+use std::collections::VecDeque;
+use std::future::Future;
+use std::io;
+use std::pin::Pin;
+use std::time::Duration;
+
+use apiman_core::i18n::I18nCatalog;
+use apiman_engine::report::Message;
+use futures_core::Stream;
+use ratatui::Terminal;
+use ratatui::backend::Backend;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::time::{Interval, interval, timeout};
+
+use crate::app::{Action, AppState, Effect, Overlay, update};
+use crate::input::keys::Context;
+use crate::input::{Input, Routed, convert, route};
+use crate::paths::UserDirs;
+use crate::render::layout::LayoutCache;
+use crate::render::theme::Theme;
+use crate::terminal;
+
+/// The interval of the animation timer. It runs only while `AppState.busy` is set.
+pub const ANIMATION_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Why the loop ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// The user asked to quit.
+    Quit,
+    /// A signal asked the workspace to close.
+    Signal,
+    /// The input stream ended, so the terminal is gone.
+    InputClosed,
+    /// A panic happened. The panic hook has written its message.
+    Panicked,
+}
+
+/// The result of a loop: why it ended, and how many frames it drew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Summary {
+    pub exit: Exit,
+    pub frames: usize,
+}
+
+/// Everything the loop needs besides the terminal and the input.
+pub struct LoopContext<'a> {
+    pub state: &'a mut AppState,
+    pub catalog: &'a I18nCatalog,
+    pub theme: &'a Theme,
+    pub cache: &'a mut LayoutCache,
+    /// The directories where the preferences are saved.
+    pub dirs: &'a UserDirs,
+}
+
+/// Maps an input to an action. The contexts are the open panel or dialog, then the global keys.
+pub fn action_for(input: &Input, state: &AppState) -> Option<Action> {
+    if let Input::Resize = input {
+        return Some(Action::Resize);
+    }
+    let contexts: &[Context] = match state.overlay {
+        Some(Overlay::Preferences) => &[Context::Form, Context::Global],
+        Some(_) => &[Context::Dialog, Context::Global],
+        None => &[Context::Outside, Context::Global],
+    };
+    match route(input, contexts) {
+        Routed::Command(command) => Some(command.action()),
+        Routed::Text(_) | Routed::Mouse(_) | Routed::Ignored => None,
+    }
+}
+
+/// Runs the loop until one of the exits of `Exit`. `inputs` yields the terminal events, and
+/// `tasks` yields the messages of the background tasks. `shutdown` completes when a signal
+/// arrives.
+pub async fn run_loop<B, S>(
+    terminal: &mut Terminal<B>,
+    context: LoopContext<'_>,
+    mut inputs: S,
+    tasks: &mut UnboundedReceiver<Action>,
+    shutdown: impl Future<Output = ()>,
+) -> io::Result<Summary>
+where
+    B: Backend,
+    B::Error: std::fmt::Display,
+    S: Stream<Item = Input> + Unpin,
+{
+    let LoopContext {
+        state,
+        catalog,
+        theme,
+        cache,
+        dirs,
+    } = context;
+    let mut frames = 0;
+    let mut animation: Option<Interval> = None;
+    tokio::pin!(shutdown);
+
+    draw(terminal, state, catalog, theme, cache, &mut frames)?;
+    loop {
+        if terminal::panicked() {
+            return Ok(Summary {
+                exit: Exit::Panicked,
+                frames,
+            });
+        }
+        if state.busy {
+            if animation.is_none() {
+                animation = Some(interval(ANIMATION_INTERVAL));
+            }
+        } else {
+            animation = None;
+        }
+
+        let mut changed = false;
+        let mut input_closed = false;
+        let mut pending: Vec<Action> = Vec::new();
+        tokio::select! {
+            biased;
+            () = &mut shutdown => {
+                return Ok(Summary { exit: Exit::Signal, frames });
+            }
+            next = next_item(&mut inputs) => match next {
+                Some(input) => pending.extend(action_for(&input, state)),
+                None => input_closed = true,
+            },
+            Some(action) = tasks.recv() => pending.push(action),
+            () = tick(&mut animation) => changed = true,
+        }
+
+        // Handle every event that is already waiting, without waiting for more.
+        loop {
+            match timeout(Duration::ZERO, next_item(&mut inputs)).await {
+                Ok(Some(input)) => pending.extend(action_for(&input, state)),
+                Ok(None) => {
+                    input_closed = true;
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+        while let Ok(action) = tasks.try_recv() {
+            pending.push(action);
+        }
+
+        let mut queue: VecDeque<Action> = pending.into();
+        while let Some(action) = queue.pop_front() {
+            let result = update(state, action);
+            changed |= result.changed;
+            for effect in result.effects {
+                match effect {
+                    Effect::Quit => {
+                        return Ok(Summary {
+                            exit: Exit::Quit,
+                            frames,
+                        });
+                    }
+                    Effect::SavePreferences(preferences) => {
+                        // The file is small, so the save runs here. Its answer is an action.
+                        let failure = preferences.save(dirs).err().map(|error| {
+                            Message::new(
+                                "tui.error.preferences_save",
+                                vec![("error", error.to_string())],
+                            )
+                        });
+                        queue.push_back(Action::PreferencesSaved(failure));
+                    }
+                }
+            }
+        }
+        if changed {
+            draw(terminal, state, catalog, theme, cache, &mut frames)?;
+        }
+        if input_closed {
+            return Ok(Summary {
+                exit: Exit::InputClosed,
+                frames,
+            });
+        }
+    }
+}
+
+/// Draws one frame, unless a panic happened.
+fn draw<B>(
+    terminal: &mut Terminal<B>,
+    state: &AppState,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+    cache: &mut LayoutCache,
+    frames: &mut usize,
+) -> io::Result<()>
+where
+    B: Backend,
+    B::Error: std::fmt::Display,
+{
+    if terminal::panicked() {
+        return Ok(());
+    }
+    terminal
+        .draw(|frame| crate::render::draw(frame, state, catalog, theme, cache))
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    *frames += 1;
+    Ok(())
+}
+
+/// The next item of a stream. It is a future of the `futures-core` trait only.
+async fn next_item<S>(stream: &mut S) -> Option<S::Item>
+where
+    S: Stream + Unpin,
+{
+    std::future::poll_fn(|cx| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+/// Waits for the next animation tick. Without a timer it never completes.
+async fn tick(animation: &mut Option<Interval>) {
+    match animation {
+        Some(timer) => {
+            timer.tick().await;
+        }
+        None => std::future::pending::<()>().await,
+    }
+}
+
+/// Converts the terminal events of crossterm into inputs. A stream of terminal events uses it.
+pub fn to_input(event: crossterm::event::Event) -> Option<Input> {
+    convert(event)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::task::Poll;
+
+    use crossterm::event::{KeyCode, KeyModifiers};
+    use ratatui::backend::TestBackend;
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::preferences::Preferences;
+
+    /// A stream of inputs that is ready at once and then ends.
+    struct Scripted(VecDeque<Input>);
+
+    impl Stream for Scripted {
+        type Item = Input;
+        fn poll_next(
+            mut self: Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> Poll<Option<Input>> {
+            Poll::Ready(self.0.pop_front())
+        }
+    }
+
+    fn run(inputs: Vec<Input>, tasks: Vec<Action>) -> (Summary, AppState, Terminal<TestBackend>) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let catalog = I18nCatalog::english();
+        let theme = Theme { color: true };
+        let mut state = AppState::new(Preferences::default());
+        let mut cache = LayoutCache::default();
+        let dirs = UserDirs::default();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        for task in tasks {
+            sender.send(task).unwrap();
+        }
+        let summary = runtime
+            .block_on(run_loop(
+                &mut terminal,
+                LoopContext {
+                    state: &mut state,
+                    catalog: &catalog,
+                    theme: &theme,
+                    cache: &mut cache,
+                    dirs: &dirs,
+                },
+                Scripted(inputs.into()),
+                &mut receiver,
+                std::future::pending(),
+            ))
+            .unwrap();
+        (summary, state, terminal)
+    }
+
+    fn key(code: KeyCode, modifiers: KeyModifiers) -> Input {
+        Input::Key(code, modifiers)
+    }
+
+    #[test]
+    fn quit_ends_the_loop_with_quit() {
+        let (summary, _, _) = run(
+            vec![key(KeyCode::Char('q'), KeyModifiers::CONTROL)],
+            Vec::new(),
+        );
+        assert_eq!(summary.exit, Exit::Quit);
+    }
+
+    #[test]
+    fn an_input_that_changes_nothing_draws_no_frame() {
+        let (summary, _, _) = run(
+            vec![key(KeyCode::Char('x'), KeyModifiers::NONE)],
+            Vec::new(),
+        );
+        // The first frame is always drawn. The unbound key adds none.
+        assert_eq!(summary.frames, 1);
+        assert_eq!(summary.exit, Exit::InputClosed);
+    }
+
+    #[test]
+    fn waiting_events_are_handled_before_one_frame() {
+        let (summary, state, _) = run(
+            vec![
+                key(KeyCode::Tab, KeyModifiers::NONE),
+                key(KeyCode::Tab, KeyModifiers::NONE),
+                key(KeyCode::Tab, KeyModifiers::NONE),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(state.focus, crate::app::Focus::Response.next());
+        // One frame at the start and one frame for all three changes.
+        assert_eq!(summary.frames, 2);
+    }
+
+    #[test]
+    fn a_task_message_is_applied() {
+        let (summary, state, _) = run(Vec::new(), vec![Action::Resize]);
+        assert!(summary.frames >= 1);
+        assert_eq!(state.focus, crate::app::Focus::Tree);
+    }
+
+    #[test]
+    fn a_paste_outside_a_text_field_changes_nothing() {
+        let (summary, _, _) = run(vec![Input::Paste("text".into())], Vec::new());
+        assert_eq!(summary.frames, 1);
+    }
+
+    #[test]
+    fn resize_draws_one_frame() {
+        let (summary, _, _) = run(vec![Input::Resize], Vec::new());
+        assert_eq!(summary.frames, 2);
+    }
+
+    #[test]
+    fn the_action_of_a_key_depends_on_the_open_dialog() {
+        let mut state = AppState::new(Preferences::default());
+        let esc = Input::Key(KeyCode::Esc, KeyModifiers::NONE);
+        assert!(matches!(
+            action_for(&esc, &state),
+            Some(Action::CloseOverlay)
+        ));
+        state.overlay = Some(crate::app::Overlay::Help);
+        assert!(matches!(
+            action_for(&esc, &state),
+            Some(Action::CloseOverlay)
+        ));
+    }
+}
