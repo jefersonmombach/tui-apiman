@@ -186,7 +186,7 @@ code.
 ### Implementation for User Story 4
 
 - [ ] T027 [P] [US4] Add `replace` to `crates/apiman-core/src/collection/write.rs` with the signature and rules of `engine-changes.md`. Use `prepare`, and share the permission step with `PreparedWrite::commit`. Unit tests confirm the permissions of an existing file and an unchanged old file after a failure (R12, FR-052, FR-090).
-- [ ] T028 [US4] Add the progress lines to `crates/apiman-cli/src/console.rs` with the "Progress" section of `cli.md`. Connect them to `RunControl.events` in `src/run.rs`. After the run, write the warnings of the report and of each step to stderr. `--quiet` hides progress and warnings, but not errors. Each message is one complete line. Add the `cli.progress.*` texts to `crates/apiman-core/i18n/en.yml` and to `KEYS` (FR-054, FR-055, FR-087).
+- [ ] T028 [US4] Add the progress lines to `crates/apiman-cli/src/console.rs` with the "Progress" section of `cli.md`. Connect them to `RunControl.events` in `src/run.rs`. After the run, write the warnings of the report and of each step to stderr. `--quiet` hides progress and warnings, but not errors. It does not hide `cli.warning.insecure` (FR-093). Each message is one complete line. Add the `cli.progress.*` texts to `crates/apiman-core/i18n/en.yml` and to `KEYS` (FR-054, FR-055, FR-087).
 - [ ] T029 [US4] Add the color decision to `crates/apiman-cli/src/console.rs` as a pure function with the conditions of "Color decision" in `data-model.md` (R13). Use it for stdout and stderr separately. Add colors to the status labels in `src/report.rs`, to the progress lines, and to the error and warning prefixes. On Windows, turn on ANSI support with `anstyle-query`. JSON and JUnit XML reports never get colors. Unit tests check each rule, also an empty `NO_COLOR` value (FR-056 to FR-059, FR-088). Depends on T028.
 - [ ] T030 [US4] Add the output file to `crates/apiman-cli/src/report.rs`, and connect it in `src/app.rs`. Depends on T027 and T029.
   - After the file checks and before the target step, check the path of `--output`. Resolve links first. A missing parent directory or a target that is not a regular file gives an error.
@@ -198,7 +198,10 @@ code.
 - [ ] T031 [US4] Write `crates/apiman-cli/tests/output.rs` (SC-007, SC-008, SC-011). Depends on T030. Test these items:
   - Stdout and stderr for each reporter. Parse the JSON report with the schema of feature 001, and parse the JUnit XML report.
   - Progress only on stderr, `--quiet` with a passed run, and `--quiet` with an error
-  - Zero ANSI codes with `--no-color`, `TERM=dumb`, `NO_COLOR=1`, and piped streams
+  - Zero ANSI codes in piped streams
+  - On Unix, colors with a pseudo-terminal for stdout and stderr. A control case with `TERM=xterm` contains ANSI codes. The cases `--no-color`, `TERM=dumb`, and `NO_COLOR=1` contain none. An empty `NO_COLOR` value keeps the colors.
+  - On Unix, a pseudo-terminal for only one of the two streams. Only this stream contains ANSI codes (FR-088).
+  - For these cases, add `rustix` with the feature `pty` to the Unix `[dev-dependencies]` of `crates/apiman-cli/Cargo.toml`.
   - ANSI codes in a request name and in a response value, which the text report shows in escaped form
   - `--output` with a new file, an existing file, a link, and the text reporter
   - `--output` with a missing directory, a directory, and `/dev/null`, with zero server requests
@@ -231,19 +234,19 @@ code.
 - [ ] T035 [US5] Add the remaining flags to `crates/apiman-cli/src/run.rs`. Depends on T021, T032, and T033.
   - Map `--cacert`, `--ignore-default-trust-store`, `--client-cert`, `--client-key`, `--no-proxy`, `--insecure`, `--disable-cookies`, and `--reporter-skip-all-headers` (FR-039, FR-040, FR-042, FR-044 to FR-048).
   - Extend the file check of T021 with the CA file, the certificate, and the key (FR-081).
-  - Write `cli.warning.insecure` before the run (FR-093).
+  - Write `cli.warning.insecure` before the run, also with `--quiet` (FR-055, FR-093).
   - Never add a file from a flag to `PathAccess` or `HttpExecutor::with_permitted_paths` (FR-082).
 
 ### Tests for User Story 5
 
 - [ ] T036 [P] [US5] Write `crates/apiman-cli/tests/network.rs` (SC-009, SC-013). Depends on T035. Test these items:
-  - An untrusted HTTPS server without flags, with `--cacert`, and with `--insecure` and its warning
+  - An untrusted HTTPS server without flags, with `--cacert`, and with `--insecure` and its warning. The warning also appears with `--quiet`.
   - `--ignore-default-trust-store` with a test CA in the default store. Set `SSL_CERT_FILE` for the binary.
   - `--client-cert` and `--client-key` with an mTLS server, and a missing file for each flag with zero server requests
   - Proxy variables with and without `--no-proxy`. The recording proxy shows each use.
   - `--disable-cookies` with a server that sets a cookie
   - A collection that uploads the file of `--client-key`, which gives exit code 1 and zero server requests
-- [ ] T037 [P] [US5] Write `crates/apiman-cli/tests/redaction.rs` (SC-010). Depends on T035. Use known secret values in `--allow-env`, `--env-file`, sensitive headers, and a client key. Search stdout, stderr, and the output file for these values with each reporter, for a passed run and a failed run (FR-049). With `--reporter-skip-all-headers`, confirm that the JSON and JUnit XML reports contain no header value.
+- [ ] T037 [P] [US5] Write `crates/apiman-cli/tests/redaction.rs` (SC-010). Depends on T030 and T035. Use known secret values in `--allow-env`, `--env-file`, sensitive headers, and a client key. Search stdout, stderr, and the output file for these values with each reporter, for a passed run and a failed run (FR-049). With `--reporter-skip-all-headers`, confirm that the text, JSON, and JUnit XML reports contain no header value. Include a failed header assertion, whose expression stays visible (FR-098).
 
 **Checkpoint**: User Story 5 is complete. Each flag of `cli.md` has its effect.
 
@@ -262,6 +265,7 @@ code.
   - Implement the masks for URLs and the escape step with R6. Mask the full text before you shorten it, so that no part of a secret stays. Unit tests use a password with `/` and `@`, a query text, and `user@host:path` (FR-023, FR-113).
 - [ ] T039 [P] [US1] Implement the subprocess in `crates/apiman-core/src/git/process.rs` with `std::process::Command` (R1, R2, R3). Depends on T038. Follow `GitClient.timeout` and `GitClient.output_limit` in `data-model.md`, and the transitions of "One Git subprocess" (FR-009, FR-017 to FR-020, FR-024, FR-107 to FR-111).
   - Pass each argument through `Command::arg`. Set and remove the environment variables of R3.
+  - After the timeout on Unix, send `SIGTERM` and then `SIGCONT` to the group. Send `SIGKILL` after 2 more seconds. Without `SIGCONT`, a suspended process does no cleanup.
   - Read stdout and stderr in two threads. Above the limit, discard the bytes and let `git` finish.
   - On Unix, start a process group. Use `rustix` only as a Unix dependency of `crates/apiman-core/Cargo.toml` for the group signals. On Windows, run `taskkill` from the system directory.
   - Add `rustix` to the expected list in `crates/apiman-core/tests/boundaries.rs`, on Unix only.
@@ -269,7 +273,7 @@ code.
 - [ ] T041 [US1] Implement `GitClient` in `crates/apiman-core/src/git/mod.rs` with the constructors and `status` of `git-api.md`. Follow `GitClient.target` in `data-model.md`. Do the repository check before each operation, with the failure types of R4. A missing target gives `error.file.not_found`, not `ProgramNotFound`. Add the "Rules for the caller" of `git-api.md` to the documentation (FR-011, FR-012, FR-100, FR-112). Depends on T039 and T040.
 - [ ] T042 [US1] Add `diff` and `add` to `crates/apiman-core/src/git/mod.rs` with the "Commands" table of `git-api.md` and R5. Depends on T041.
   - Before the first commit, compare with the empty tree. Get its identifier with `hash-object -t tree --stdin`, because standard input is empty.
-  - Before an add, remove each path whose deletion is already staged. An empty list, also after this step, starts no `git add` command.
+  - Before an add, remove each path whose deletion is already staged, also the old path of a staged rename. Keep the path when the status lists an untracked file at or below it. An empty list, also after this step, starts no `git add` command.
   - Pass each path after `--` (FR-015, FR-016, FR-099, FR-102, FR-103).
 - [ ] T043 [US1] Add `commit` to `crates/apiman-core/src/git/mod.rs` with the checks of "Failure order" in `git-api.md`. Find `MERGE_HEAD` with a `git rev-parse` command, so that linked worktrees also work. An active merge can have an empty stage. If a hook fails, return `CommandFailed` (FR-104). Depends on T041.
 - [ ] T044 [US1] Add `push` and `pull` to `crates/apiman-core/src/git/mod.rs` with the "Commands" and "Failure order" tables of `git-api.md` and R5. Depends on T041.
@@ -284,6 +288,8 @@ code.
   - Status with staged, unstaged, untracked, renamed, and conflicted files, a detached `HEAD`, and a repository without a commit
   - Diff with staged and unstaged changes, selected paths, no commit, user colors, and an external diff tool
   - Add and commit, a staged deletion in the path list, an empty message, an empty stage, and a commit with conflicted files
+  - Add with both paths of a staged rename, and with a path that does not exist, which gives an error
+  - Add after `git rm --cached`: the file is staged again. When `.gitignore` excludes the file, the add succeeds and changes nothing.
   - Push and pull, a branch without an upstream, an upstream with a different name, and a pull over local changes
   - A pull conflict, the conflicted paths in the next status, and the commit after the user resolves it
   - Names with spaces, Unicode characters, a leading dash, `[a].yml`, and `*.yml`. On Unix, also test a name that is not UTF-8.
@@ -292,6 +298,7 @@ code.
   - A user locale that is not English, with the same failure types
 - [ ] T046 [P] [US1] Write `crates/apiman-core/tests/git_process.rs` for Unix only, with scripts that have the name `git` (SC-015). Depends on T044. Test these items:
   - A command that hangs with a child process. Confirm the timeout error and that both processes ended.
+  - A command that suspends its own process group with `kill -STOP 0`. Its `SIGTERM` trap must run before `SIGKILL`.
   - A command that ignores `SIGTERM`, and a real commit with a slow hook that leaves no `index.lock` file
   - Large output on stdout and stderr at the same time, and output above the limit
   - An empty standard input, `GIT_TERMINAL_PROMPT=0`, and no output of the client on the test streams
@@ -327,7 +334,7 @@ Phase 7 US1 (no other phase is necessary) --------------------------------------
 - **US2 (P1)**: It needs Phases 1 and 2. Its scenario 3 needs the `run` command of US3. T026 proves this scenario.
 - **US3 (P1)**: It needs US2.
 - **US4 (P2)**: It needs US3.
-- **US5 (P2)**: It needs US3, but not US4. T032 to T034 need only Phase 2. T028 and T035 change `src/run.rs`. Do not do
+- **US5 (P2)**: It needs US3. Only T037 also needs T030 of US4, because it reads the output file. T032 to T034 need only Phase 2. T028 and T035 change `src/run.rs`. Do not do
   them at the same time.
 - **US1 (P2)**: It needs no other phase. A second developer can start it immediately.
 
@@ -408,3 +415,5 @@ before T030 and T035.
 
 - Create one commit for each task or for each small group of related tasks.
 - Stop at a checkpoint to validate a story.
+- Follow-up before the first Windows release: test the timeout of `GitClient` on Windows. Confirm that `taskkill` stops
+  `git` and its child processes (FR-108). The tests of T046 run only on Unix. This item does not block this feature.

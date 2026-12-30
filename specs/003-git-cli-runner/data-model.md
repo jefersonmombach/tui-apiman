@@ -100,7 +100,7 @@ field `caller_certificate` with this type. Only the caller of the engine can set
 | `dotenv_file`, `ca_path` | optional paths | Absolute after the parser |
 | `client_certificate` | optional `CallerCertificate` | Both flags or no flag (FR-043) |
 | `permitted_variables` | list of names | ASCII letters, digits, `_`, `.`, and `-` only |
-| `timeout_ms` | optional number | 1 or more |
+| `timeout_ms` | optional number | 1 or more. A value above the maximum of the type uses the maximum. |
 | `max_redirects`, `max_ram_bytes` | optional numbers | 0 or more. A value above the maximum of the type uses the maximum. |
 | `reporter` | `Text`, `Json`, or `Junit` | The default is `Text`. |
 | `output` | optional path | Absolute after the parser |
@@ -134,7 +134,7 @@ A report for `--output` always has the value off. The JSON and JUnit XML reports
 
 ```text
 Running -> Ended          (all output received)
-Running -> Timeout -> SIGTERM -> Ended
+Running -> Timeout -> SIGTERM and SIGCONT -> Ended
                          |
                          v (after 2 seconds)
                       SIGKILL -> Ended

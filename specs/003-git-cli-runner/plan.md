@@ -24,7 +24,7 @@ logic. [research.md](./research.md) gives the reason for each decision.
 | `apiman-cli` with `http` | `apiman-proto-http` |
 | `apiman-cli` on Windows only | `anstyle-query` |
 
-The CLI tests also use the test libraries of `apiman-proto-http`.
+The CLI tests also use the test libraries of `apiman-proto-http`. On Unix, they use `rustix` (`pty`) to test colors.
 
 **Storage**: OpenCollection files, an optional report file, and temporary files for large responses
 
@@ -62,7 +62,7 @@ No item needs clarification.
 | VII. OpenCollection and Git | Pass | `GitClient` uses only the system program. |
 | VIII. Security and privacy | Pass | See R6, R7, R10, and R11. |
 | IX. Network and TLS | Pass | The CLI has a flag for each required option. |
-| X. Headless engine and CLI | Pass | The CLI uses the engine for runs and structured reports. |
+| X. Headless engine and CLI | Open items D5 and D6 | The CLI uses the engine for runs and structured reports. |
 | XI. Quality checks | Open item D3 | Developers run all checks locally. |
 | XII. Releases | Not applicable | The binary name is `apiman`. A later feature creates the packages. |
 
@@ -149,8 +149,9 @@ crates/
 
 ## Implementation Order
 
-1. Create the `apiman-cli` crate, the feature flags, the boundary tests, the parser, and the help (User Story 2).
-2. Extend `apiman-core` and `apiman-engine` with the new run options. Keep all existing tests green.
+1. Create the empty `apiman-cli` crate. Extend `apiman-core` and `apiman-engine` with the new run options. Keep all
+   existing tests green.
+2. Add the feature flags, the boundary tests, the parser, and the help (User Story 2).
 3. Add the target rules, the run call, the text report, the exit codes, and the signals (User Story 3).
 4. Add the stream rules, the colors, the progress lines, and the output file (User Story 4).
 5. Add the network flags and the caller certificate in `apiman-proto-http` (User Story 5).
@@ -174,7 +175,7 @@ are shared files.
 
 | Risk | Effect | Control |
 |------|--------|---------|
-| The Windows stop step has no prototype. | A child process can stay active after a timeout. | Test `taskkill` on Windows before a Windows release. |
+| The Windows stop step has no prototype. | A child process can stay active after a timeout. | The follow-up in [tasks.md](./tasks.md#notes) blocks the first Windows release. |
 | Other Git versions can differ from version 2.98. | An operation can return a general error. | The design uses exit codes and the stable status format. |
 | A process can leave its process group. | The timeout does not stop it. | The client still returns after the timeout. |
 | A second signal skips the cleanup. | Temporary response files can stay on disk. | The first signal always does a full cleanup. |
@@ -183,7 +184,7 @@ are shared files.
 
 ## Complexity Tracking
 
-A project maintainer approved items D3 and D4 on 2026-12-30. The approval of item C1 is in the
+A project maintainer approved items D3, D4, D5, and D6 on 2026-12-30. The approval of item C1 is in the
 [plan of feature 002](../002-proto-http/plan.md#complexity-tracking).
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
@@ -191,5 +192,7 @@ A project maintainer approved items D3 and D4 on 2026-12-30. The approval of ite
 | **C1**: `ring` contains C and assembly code. | `rustls` needs a cryptography provider. | FR-006 permits this exception. Feature 002 examined the alternatives. |
 | **D3**: No CI workflow runs the checks. | The specification excludes CI files. Feature 002 planned a CI feature before this feature, but it does not exist. | [quickstart.md](./quickstart.md) gives the local commands. A CI feature must come before the first release. |
 | **D4**: `apiman-cli` does not supply the interactive TUI. | The `apiman-tui` crate does not exist yet. | An empty `tui` feature would promise a function that does not exist. Feature 4 adds it. FR-097 informs the user. |
+| **D5**: `--output` writes a structured report to a file. Principle X permits reports only on stdout. | FR-052 requires the flag. CI systems collect report files, and an atomic write keeps the old file after a failure. | A shell redirection empties the old file before the run starts. Without `--output`, the report goes only to stdout. |
+| **D6**: A second signal gives exit code 130. Principle X defines only the codes 0, 1, and 2. | FR-095 requires an immediate stop, possibly without a report. Shells use 130 for an interrupted process. | Exit code 1 hides the difference between a complete cleanup and an immediate stop. Each normal end uses 0, 1, or 2. |
 
 This feature closes item D1 of feature 002.

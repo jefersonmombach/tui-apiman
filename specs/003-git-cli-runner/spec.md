@@ -178,10 +178,13 @@ Git:
 - **File name with spaces or UTF-8 characters**: The `-z` status format gives the exact path.
 - **File name with Git pattern characters such as `[a].yml` or `*.yml`**: `GitClient` selects only the file with that
   exact name.
+- **Add of a file whose deletion is staged, but that still exists as an untracked file**: `GitClient` adds the file.
+- **Add with the old path of a staged rename**: `GitClient` skips the old path and adds the other paths.
 - **Commit with an empty message**: `GitClient` returns a structured `CoreError` and records no commit.
 - **Commit with nothing staged**: `GitClient` returns a structured `CoreError` with a different i18n key.
 - **Push or pull that needs a password**: `GIT_TERMINAL_PROMPT=0` makes Git fail immediately.
-- **SSH program that waits for a passphrase**: The subprocess timeout stops the command.
+- **SSH program that waits for a passphrase**: The subprocess timeout stops the command. This rule also
+  applies when the terminal suspended the process.
 - **Repository without a commit**: Status returns the branch name. Diff returns the staged content.
 - **Detached `HEAD`**: Status returns no branch name and no error.
 - **Branch without an upstream**: Push and pull return a structured `CoreError`.
@@ -215,6 +218,8 @@ CLI output:
 - **`NO_COLOR` with an empty value**: `apiman` ignores the variable. The other color rules still apply.
 - **`NO_COLOR` with the value `1` or `true`**: `apiman` writes zero ANSI color codes.
 - **Stdout in a file with `--reporter json`**: The file contains only valid JSON and zero progress lines.
+- **`--quiet` together with `--insecure`**: `apiman` hides progress and all other warnings. It still writes the warning
+  about the TLS check.
 - **`--output` in a directory that does not exist**: `apiman` writes a translated error to stderr. The exit code is 1,
   and no request runs.
 - **`--output` with a device such as `/dev/null`**: `apiman` returns a translated error and does not replace the device.
@@ -241,8 +246,9 @@ FR-001 to FR-066 keep the numbers of the user description.
 - **FR-006**: The dependencies of `apiman-cli` and `apiman-core` MUST NOT contain TUI crates or C libraries. The
   cryptography provider of `rustls` is the only exception (FR-002 of feature 002).
 - **FR-007**: All repository files, comments, and developer logs MUST be in English.
-- **FR-008**: All workspace crates MUST pass `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` for
-  every feature set.
+- **FR-008**: All workspace crates MUST pass `cargo fmt --all --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings`. `apiman-cli` MUST also pass `cargo clippy` for each feature
+  set of FR-005.
 
 #### System Git Wrapper
 
@@ -319,7 +325,8 @@ FR-001 to FR-066 keep the numbers of the user description.
 - **FR-053**: When `--output` is absent, `apiman` MUST write the report to stdout. During `apiman run`, stdout MUST
   contain only the report.
 - **FR-054**: `apiman` MUST write progress, warnings, and errors only to stderr.
-- **FR-055**: `--quiet` MUST hide progress and warnings on stderr. It MUST NOT hide errors.
+- **FR-055**: `--quiet` MUST hide progress and warnings on stderr. It MUST NOT hide errors. It MUST NOT hide the
+  warning of FR-093.
 - **FR-056**: `--no-color` MUST turn off ANSI colors on stdout and stderr.
 - **FR-057**: `apiman` MUST NOT write ANSI colors to a stream without a TTY. The same rule applies when `TERM` is
   `dumb`.
@@ -413,10 +420,12 @@ Safety:
 
 - **FR-092**: An error about a CLI argument MUST show the flag name. It MUST NOT show the value of `--var`, because the
   value can be a secret.
-- **FR-093**: `apiman` MUST write a warning to stderr when the user passes `--insecure`.
+- **FR-093**: `apiman` MUST write a warning to stderr when the user passes `--insecure`. This rule also applies with
+  `--quiet`, because the run has no protection against a false server.
 - **FR-094**: After the first interrupt signal, `apiman` MUST cancel the run and write the partial report. The exit code
   MUST be 1. On Unix, the same rule applies to the termination signal.
-- **FR-095**: After a second interrupt signal, `apiman` MUST stop immediately.
+- **FR-095**: After a second interrupt signal, `apiman` MUST stop immediately. The exit code MUST be 130. On Unix, the
+  same rule applies to the termination signal.
 
 Localization and headers:
 
@@ -445,7 +454,8 @@ Git paths and data:
 Git processes:
 
 - **FR-107**: `GitClient` MUST close the standard input of each subprocess. It MUST NOT let Git start an editor.
-- **FR-108**: After a timeout, `GitClient` MUST stop the `git` process and its child processes. An example is `ssh`.
+- **FR-108**: After a timeout, `GitClient` MUST stop the `git` process and its child processes. An example is `ssh`. It
+  MUST also stop suspended processes. On Unix, the rule does not apply to a process that leaves the process group.
 - **FR-109**: `GitClient` MUST read stdout and stderr at the same time. A large output MUST NOT block the subprocess.
 - **FR-110**: `GitClient` MUST limit the output bytes that it keeps in RAM. It MUST return a structured `CoreError`
   above the limit.
@@ -466,7 +476,7 @@ Git processes:
 - **Run target**: The collection, folder, or request file that the user selects. It always has a collection root.
 - **Reporter**: The output format of the report. The values are `text`, `json`, and `junit`.
 - **Color decision**: The result of the color rules for one stream. It is on or off.
-- **Exit code**: The process result for scripts. The values are 0, 1, and 2.
+- **Exit code**: The process result for scripts. The values are 0, 1, and 2. Only a second signal gives the value 130.
 
 ## Success Criteria *(mandatory)*
 
@@ -474,9 +484,9 @@ Git processes:
 
 SC-001 to SC-012 keep the numbers of the user description.
 
-- **SC-001**: `cargo fmt --check` passes with zero changes needed.
-- **SC-002**: `cargo clippy --all-targets -- -D warnings` passes with zero warnings for the default features and for
-  each isolated feature set.
+- **SC-001**: `cargo fmt --all --check` passes with zero changes needed.
+- **SC-002**: `cargo clippy --workspace --all-targets -- -D warnings` passes with zero warnings. The same check of
+  `apiman-cli` also passes for each isolated feature set.
 - **SC-003**: `cargo build --no-default-features` and `cargo build --no-default-features --features http` both succeed
   from the repository root.
 - **SC-004**: `cargo tree -p apiman-cli --no-default-features --features http` shows zero TUI, OpenSSL, and `libgit2`
@@ -485,11 +495,13 @@ SC-001 to SC-012 keep the numbers of the user description.
 - **SC-006**: CLI integration tests run multi-step collections against a local mock server. They verify the exit codes
   0, 1, and 2.
 - **SC-007**: CLI tests verify separate stdout and stderr content for the text, JSON, and JUnit XML reporters.
-- **SC-008**: CLI tests find zero ANSI codes with `--no-color`, `TERM=dumb`, `NO_COLOR=1`, and piped streams.
+- **SC-008**: CLI tests find zero ANSI codes with `--no-color`, `TERM=dumb`, `NO_COLOR=1`, and piped streams. On Unix,
+  the tests of the first three items use a pseudo-terminal. A control test without these items finds ANSI codes.
 - **SC-009**: CLI tests with local servers verify these flags:
   - `--cacert`, `--client-cert`, and `--client-key`
   - `--no-proxy`, `--insecure`, and `--disable-cookies`
-- **SC-010**: CLI tests verify secret redaction and `--reporter-skip-all-headers` in the JSON and JUnit XML reports.
+- **SC-010**: CLI tests verify secret redaction and `--reporter-skip-all-headers` in the text, JSON, and JUnit XML
+  reports.
 - **SC-011**: CLI tests verify that `--output` creates a complete file. After a failed write, the old file is unchanged.
 - **SC-012**: Automated tests verify that all Git keys and CLI keys exist in the English (`en`) catalog.
 - **SC-013**: Automated tests prove that a collection cannot read the file of `--client-key` as an upload.
@@ -529,7 +541,10 @@ CLI:
 - This feature supplies only the English catalog. Tests use a small secondary catalog to prove the fallback.
 - The constitution requires a clear message when a build has no TUI support. FR-097 puts this message in the usage help,
   because FR-027 requires exit code 0.
-- Exit codes 0, 1, and 2 apply to each normal end. An immediate stop after a second signal can give a system exit code.
+- Exit codes 0, 1, and 2 apply to each normal end. An immediate stop after a second signal gives exit code 130. Shells
+  use this value for a process that an interrupt signal stopped. The plan records this exception to the constitution.
+- The constitution permits structured reports only on stdout. `--output` writes the report to a file, because the user
+  asks for that file. The plan records this exception to the constitution.
 
 Git:
 
@@ -540,6 +555,7 @@ Git:
 - `GitClient` runs the Git hooks and the merge strategy of the user. It does not change the Git configuration.
 - `GitClient` has no operation that undoes a pull. A later feature can add one.
 - Diff text is untrusted data. The future TUI must escape it before terminal rendering.
+- The tests of the timeout run only on Unix. A manual test on Windows must pass before the first Windows release.
 - `GIT_TERMINAL_PROMPT=0` stops only the prompts of Git. The timeout stops other programs that wait for input.
 
 Tests:

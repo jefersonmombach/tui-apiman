@@ -16,6 +16,9 @@ Throwaway prototypes tested Git 2.98 and Rust 1.101 on Linux. The repository doe
 | `git pull --no-rebase` creates the conflict. | Yes, with exit code 1 and the status code `UU` |
 | `git add` accepts a path whose deletion is already staged. | **No**. It fails with exit code 128. |
 | `git add` accepts a path whose deletion is not staged. | Yes |
+| `git add` accepts the old path of a staged rename. | **No**. It fails with exit code 128, also when the list contains the new path. |
+| After `git rm --cached`, the status lists the file as deleted and as untracked. | Yes. `git add` accepts this path. |
+| `git add` accepts a removed file that `.gitignore` now excludes. | **No**. It fails with exit code 1. The status does not list the file as untracked. |
 | `--literal-pathspecs` works when `GIT_ICASE_PATHSPECS` is set. | **No**. Git fails with exit code 128. |
 | `--literal-pathspecs` also changes the environment of a Git hook. | Yes |
 | A merge commit can have an empty stage. | Yes, when the user keeps the local version |
@@ -23,6 +26,7 @@ Throwaway prototypes tested Git 2.98 and Rust 1.101 on Linux. The repository doe
 | Git error text can contain URL passwords and URL query text. | Yes |
 | `SIGKILL` during a commit leaves `.git/index.lock`. | **Yes**. The next Git command then fails. |
 | `SIGTERM` to the process group removes the lock and stops the child process. | Yes |
+| `SIGTERM` stops a suspended process group. | **No**. The signal waits until `SIGCONT` continues the group. |
 | The errors of `lexopt` contain the value of a flag. | **Yes** |
 | Feature flags work at the root of a virtual workspace, also with `--workspace`. | Yes |
 
@@ -43,10 +47,12 @@ The prototypes did not test macOS, Windows, or other Git versions.
 
 ## R2. Stop after a timeout
 
-- **Decision**: On Unix, start `git` in its own process group. After the timeout, send `SIGTERM` to the group. Send
-  `SIGKILL` to the group after 2 more seconds. Use `rustix` for the signals.
+- **Decision**: On Unix, start `git` in its own process group. After the timeout, send `SIGTERM` and then `SIGCONT` to
+  the group. Send `SIGKILL` to the group after 2 more seconds. Use `rustix` for the signals.
 - **Rationale**: The prototype proved that `SIGKILL` alone leaves a lock file. The group also contains `ssh` (FR-108).
   `rustix` is a safe pure-Rust interface, and `tempfile` already uses it. The workspace denies `unsafe` code.
+- **Suspended processes**: The terminal suspends a background group when a process in it, such as `ssh`, asks for a
+  passphrase. A suspended process does not react to `SIGTERM`. `SIGCONT` lets it do its cleanup.
 - **Windows**: Run `taskkill /T /F` from the system directory. No prototype tested this step.
 - **Limit**: A process that starts its own session leaves the group. The client cannot stop it.
 - **Alternatives considered**:
@@ -95,8 +101,10 @@ The prototypes did not test macOS, Windows, or other Git versions.
 - **Diff**: Compare with `HEAD`. Before the first commit, compare with the empty tree. `git hash-object` supplies its
   identifier, so SHA-256 repositories also work. The result contains the staged content and later changes.
 - **Add**: Use `--literal-pathspecs add -A --`. An empty path list does nothing, because `git add -A --` would add all
-  files. Before the add, remove each path whose deletion is already staged. The prototype proved that Git rejects this
-  path (FR-100).
+  files. Before the add, remove each path that meets both of these conditions. The prototype proved that Git rejects
+  such a path (FR-100).
+  - Its deletion is already staged. This includes the old path of a staged rename.
+  - The status lists no untracked file at this path or below it. Otherwise, the add would silently ignore a new file.
 - **Push**: Read the upstream from the branch configuration. Push `HEAD` to exactly that remote branch. A push without
   arguments obeys `push.default`, which can select a different branch (FR-105).
 - **Pull**: Use `pull --no-edit`. Add `--no-rebase` only when the user has no `pull.rebase`, `pull.ff`, or
@@ -206,5 +214,7 @@ The prototypes did not test macOS, Windows, or other Git versions.
 - **Rules**:
   - The Git tests set `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, and `HOME`. They do not read the user configuration.
   - A script with the name `git` simulates a command that hangs.
+  - On Unix, the color tests give the binary a pseudo-terminal from `rustix`. With a pipe, the colors are always off, so
+    a pipe cannot prove the effect of `--no-color`.
   - Tests that need HTTP have `required-features = ["http"]`.
 - **Alternatives considered**: A shared test crate adds a crate that the constitution does not list.

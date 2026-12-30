@@ -51,7 +51,8 @@ Each command runs at the repository root. [R3](../research.md#r3-git-environment
 
 - `<base>` is `HEAD`. Before the first commit, it is the identifier of the empty tree.
 - Only diff and add use `--literal-pathspecs`, because this option also changes the environment of hooks.
-- Add skips each path whose deletion is already staged.
+- Add skips a path when its deletion is already staged and the status lists no untracked file at or below this path. The
+  old path of a staged rename also has a staged deletion.
 
 ## Failure order
 

@@ -39,7 +39,7 @@ apiman run --help           Print the run help to stdout. Exit code 0.
 | `--reporter` | `text`, `json`, or `junit` | Selects the report format |
 | `--reporter-skip-all-headers` | none | Omits all headers from the report |
 | `--output` | path | Writes the report to a file |
-| `--quiet` | none | Hides progress and warnings |
+| `--quiet` | none | Hides progress and warnings, except the warning of `--insecure` |
 
 The help of `--var` recommends `--allow-env` or `--env-file` for secrets.
 
@@ -69,7 +69,7 @@ Until step 5, stdout stays empty and no request starts.
 | stderr | Progress, warnings, and errors, with one complete line for each message |
 
 - With `--output`, stdout stays empty.
-- `--quiet` hides progress and warnings. It does not hide errors.
+- `--quiet` hides progress and warnings. It does not hide errors or the warning of `--insecure`.
 - The warnings of the report also go to stderr after the run.
 - Data from files and servers is redacted and sanitized before output.
 - Setup errors contain only paths, names, and line numbers. They never contain a variable value.
@@ -110,7 +110,8 @@ Time: 58 ms
 
 - The report shows only failed assertions and failed captures.
 - It never shows response headers or response bodies.
-- A failed assertion with an error message also shows that message.
+- A failed assertion with an error message also shows that message. The message of `error.assertion.failed` is the
+  exception, because the assertion lines already show its content.
 
 ## Progress
 
