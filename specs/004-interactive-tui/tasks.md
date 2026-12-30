@@ -56,10 +56,10 @@ order of the plan. Each phase ends with a checkpoint.
 
 **Purpose**: Create the library crate, its module files, and the feature flags. No behavior changes.
 
-- [ ] T001 In `Cargo.toml`, add `crates/apiman-tui` to `members` and to `[workspace.dependencies]`. Create `crates/apiman-tui/Cargo.toml` with the shared package fields, the workspace lints, and the dependencies `apiman-core` and `apiman-engine`. Create an empty `crates/apiman-tui/src/lib.rs`. In `crates/apiman-cli/Cargo.toml`, add the features of "Cargo features" in `cli-changes.md` and the optional dependency `apiman-tui` (R1, FR-094).
-- [ ] T002 Create the module files of the plan tree in `crates/apiman-tui/src/`, each with one module comment. Declare them in `crates/apiman-tui/src/lib.rs` as `#[doc(hidden)] pub mod`, because the integration tests need access to `update()` and `render()`. Add this rule to the "Boundaries" section of `tui-api.md`. Depends on T001.
-- [ ] T003 [P] Write `crates/apiman-tui/tests/boundaries.rs` with the method of `crates/apiman-engine/tests/boundaries.rs`. Reject each `apiman-proto-*` crate in the normal tree and in the development tree. Add a source test that reads each file in `crates/apiman-tui/src`. It rejects the four protocol identifiers and the dotted payload paths, for example `body.type` (FR-010). Depends on T002.
-- [ ] T004 [P] Extend `crates/apiman-cli/tests/boundaries.rs`. Test the direct dependencies for the feature sets `tui` and `tui,http`. For the feature set `http`, reject `apiman-tui`, `ratatui`, `crossterm`, and `arboard`. For `tui`, reject `rt-multi-thread` and `process` of Tokio (FR-094, SC-010). Depends on T001.
+- [X] T001 In `Cargo.toml`, add `crates/apiman-tui` to `members` and to `[workspace.dependencies]`. Create `crates/apiman-tui/Cargo.toml` with the shared package fields, the workspace lints, and the dependencies `apiman-core` and `apiman-engine`. Create an empty `crates/apiman-tui/src/lib.rs`. In `crates/apiman-cli/Cargo.toml`, add the features of "Cargo features" in `cli-changes.md` and the optional dependency `apiman-tui` (R1, FR-094).
+- [X] T002 Create the module files of the plan tree in `crates/apiman-tui/src/`, each with one module comment. Declare them in `crates/apiman-tui/src/lib.rs` as `#[doc(hidden)] pub mod`, because the integration tests need access to `update()` and `render()`. Add this rule to the "Boundaries" section of `tui-api.md`. Depends on T001.
+- [X] T003 [P] Write `crates/apiman-tui/tests/boundaries.rs` with the method of `crates/apiman-engine/tests/boundaries.rs`. Reject each `apiman-proto-*` crate in the normal tree and in the development tree. Add a source test that reads each file in `crates/apiman-tui/src`. It rejects the four protocol identifiers and the dotted payload paths, for example `body.type` (FR-010). Depends on T002.
+- [X] T004 [P] Extend `crates/apiman-cli/tests/boundaries.rs`. Test the direct dependencies for the feature sets `tui` and `tui,http`. For the feature set `http`, reject `apiman-tui`, `ratatui`, `crossterm`, and `arboard`. For `tui`, reject `rt-multi-thread` and `process` of Tokio (FR-094, SC-010). Depends on T001.
 
 **Checkpoint**: All builds of `cli-changes.md` succeed. All existing tests pass without a change.
 
@@ -71,36 +71,36 @@ order of the plan. Each phase ends with a checkpoint.
 
 **⚠️ CRITICAL**: All user stories need this phase. The headless output stays the same.
 
-- [ ] T005 [P] Extend `crates/apiman-core/src/protocol.rs` with "Protocol metadata" of `crate-changes.md`.
+- [X] T005 [P] Extend `crates/apiman-core/src/protocol.rs` with "Protocol metadata" of `crate-changes.md`.
   - Follow `FieldDescriptor.secret`, `FieldDescriptor.visible_when`, `FieldDescriptor.clear_path`, and `FieldDescriptor.entry_choice` in `data-model.md` (FR-059, FR-060).
   - Follow `FieldCondition.payload_path`, `FieldCondition.values`, `EntryChoice.key`, and `EntryChoice.options` in `data-model.md`.
   - Add `ProtocolExecutor::clear_session` with an empty default.
   - Add neutral values to the constructors in `crates/apiman-proto-http/src/ui.rs` and `crates/apiman-engine/tests/registry.rs`.
-- [ ] T006 [P] Add `field`, `saved_field`, `set_field`, and `is_modified` to `crates/apiman-core/src/collection/document.rs` with the signatures of `crate-changes.md` (R5, FR-062, FR-111).
+- [X] T006 [P] Add `field`, `saved_field`, `set_field`, and `is_modified` to `crates/apiman-core/src/collection/document.rs` with the signatures of `crate-changes.md` (R5, FR-062, FR-111).
   - A path with the prefix `settings.` starts at the file root. Each other path starts in the section of the protocol.
   - For a list of variants, use the rule of `select_variant` in `crates/apiman-proto-http/src/body.rs`. The value is below the `body` key of the variant.
   - After a change, call `read_model` again. For an error, restore the old tree and the old model.
   - Set `saved_tree` in the same way as `set_model`. The document is not modified when both trees are equal.
-- [ ] T007 [P] Add `find_root` and `environments` to `crates/apiman-core/src/collection/mod.rs` with the rules of `crate-changes.md`. A missing `environments` directory gives an empty list. Use `find_root` in `crates/apiman-cli/src/target.rs` in place of its own search. For a file, supply its parent directory (FR-015, FR-052).
-- [ ] T008 [P] Add `spans` and `longest_pattern` to `crates/apiman-core/src/redact.rs` with the rules of `crate-changes.md`. Change `text` so that it uses `spans`. Its output must stay the same. Unit tests cover overlap, secrets side by side, bytes that are not UTF-8, and a second call with the same list (R9, FR-088).
-- [ ] T009 Write `crates/apiman-core/tests/fields.rs` with the fixtures in `crates/apiman-core/tests/fixtures/`. Depends on T006. Test these items:
+- [X] T007 [P] Add `find_root` and `environments` to `crates/apiman-core/src/collection/mod.rs` with the rules of `crate-changes.md`. A missing `environments` directory gives an empty list. Use `find_root` in `crates/apiman-cli/src/target.rs` in place of its own search. For a file, supply its parent directory (FR-015, FR-052).
+- [X] T008 [P] Add `spans` and `longest_pattern` to `crates/apiman-core/src/redact.rs` with the rules of `crate-changes.md`. Change `text` so that it uses `spans`. Its output must stay the same. Unit tests cover overlap, secrets side by side, bytes that are not UTF-8, and a second call with the same list (R9, FR-088).
+- [X] T009 Write `crates/apiman-core/tests/fields.rs` with the fixtures in `crates/apiman-core/tests/fixtures/`. Depends on T006. Test these items:
   - Read, change, add, and remove a value in the protocol section, in the header list, and in `settings`
   - A list of body variants with and without a selected variant
   - An invalid value, which gives an error and changes nothing
   - A second change back to the old value, after which `is_modified` is false
   - `saved_field` before a change, after a change, after a save, and for a new document
   - A save after one change. All other lines of the file stay the same, also unknown fields.
-- [ ] T010 [P] Supply the new descriptor values in `crates/apiman-proto-http/src/ui.rs` with the table of `crate-changes.md`. Extend the unit tests: each condition names an existing choice field, and exactly three fields are secret. Labels, kinds, and order do not change (FR-059, FR-060). Depends on T005.
-- [ ] T011 [P] Implement `clear_session` in `crates/apiman-proto-http/src/executor.rs`. Delete the cookies and the idle connections, but keep the TLS configurations. Add a function to `crates/apiman-proto-http/src/cookies.rs` for this step. Extend `crates/apiman-proto-http/tests/requests.rs`: after the call, the server receives no cookie and sees a new connection (FR-072). Depends on T005.
-- [ ] T012 [P] Add `descriptors` and `clear_sessions` to `crates/apiman-engine/src/registry.rs` with the rules of `crate-changes.md`. Extend `crates/apiman-engine/tests/registry.rs`. Depends on T005.
-- [ ] T013 Create `crates/apiman-engine/src/session.rs` with `RunSession` and `StepObserver`. Add `SessionRun` and `run_in_session` to `crates/apiman-engine/src/runner.rs`. Follow the "apiman-engine" section of `crate-changes.md` (R7, FR-069, FR-070, FR-072).
+- [X] T010 [P] Supply the new descriptor values in `crates/apiman-proto-http/src/ui.rs` with the table of `crate-changes.md`. Extend the unit tests: each condition names an existing choice field, and exactly three fields are secret. Labels, kinds, and order do not change (FR-059, FR-060). Depends on T005.
+- [X] T011 [P] Implement `clear_session` in `crates/apiman-proto-http/src/executor.rs`. Delete the cookies and the idle connections, but keep the TLS configurations. Add a function to `crates/apiman-proto-http/src/cookies.rs` for this step. Extend `crates/apiman-proto-http/tests/requests.rs`: after the call, the server receives no cookie and sees a new connection (FR-072). Depends on T005.
+- [X] T012 [P] Add `descriptors` and `clear_sessions` to `crates/apiman-engine/src/registry.rs` with the rules of `crate-changes.md`. Extend `crates/apiman-engine/tests/registry.rs`. Depends on T005.
+- [X] T013 Create `crates/apiman-engine/src/session.rs` with `RunSession` and `StepObserver`. Add `SessionRun` and `run_in_session` to `crates/apiman-engine/src/runner.rs`. Follow the "apiman-engine" section of `crate-changes.md` (R7, FR-069, FR-070, FR-072).
   - Follow `RunSession.captured` and `RunSession.secrets` in `data-model.md`. The `Debug` output shows no value.
   - `run` calls the same code with an empty session and an observer that drops each response. Its signature does not change.
   - Change `collection_step` so that it returns the response. Use the draft in place of `Collection::open`. The folder defaults still come from the files.
   - Call `finished` before the `StepFinished` event, also for a step without a response.
   - Add `EngineError::InvalidDraft` to `crates/apiman-engine/src/error.rs`, to its key list, and to `crates/apiman-core/i18n/en.yml`.
-- [ ] T014 Add `CollectionRunner::redactor` to `crates/apiman-engine/src/runner.rs` with the signature of `crate-changes.md`. It uses `Shared::load`, the folder defaults, the variables of the document, and the secrets of the session. It also includes the passphrases of client certificates (R9, FR-042, FR-088). Depends on T013.
-- [ ] T015 Write `crates/apiman-engine/tests/session.rs` with the fake executor of `crates/apiman-engine/tests/support/mod.rs`. Depends on T014. Test these items:
+- [X] T014 Add `CollectionRunner::redactor` to `crates/apiman-engine/src/runner.rs` with the signature of `crate-changes.md`. It uses `Shared::load`, the folder defaults, the variables of the document, and the secrets of the session. It also includes the passphrases of client certificates (R9, FR-042, FR-088). Depends on T013.
+- [X] T015 Write `crates/apiman-engine/tests/session.rs` with the fake executor of `crates/apiman-engine/tests/support/mod.rs`. Depends on T014. Test these items:
   - A captured token of run 1 in the request of run 2, and no token after `clear`
   - A draft with collection defaults, folder defaults, variables, and assertions. The file does not change.
   - A draft with a folder target, which gives `error.engine.invalid_draft`
@@ -123,35 +123,35 @@ terminal.
 
 ### Implementation for User Story 6
 
-- [ ] T016 [P] [US6] Implement `UserDirs` in `crates/apiman-tui/src/paths.rs` with the "Directories" section of `user-files.md` (R13, FR-047).
+- [X] T016 [P] [US6] Implement `UserDirs` in `crates/apiman-tui/src/paths.rs` with the "Directories" section of `user-files.md` (R13, FR-047).
   - Put the rules into a pure function that receives a lookup for variables. Unit tests use it for each platform row.
   - Add a function that creates a directory with the mode `0700` on Unix, only when it is necessary.
   - Without a cache directory, the `tmp` function gives the system temporary directory.
-- [ ] T017 [P] [US6] Implement the safety path in `crates/apiman-tui/src/text.rs` (R9, FR-042, FR-044, FR-088, FR-105).
+- [X] T017 [P] [US6] Implement the safety path in `crates/apiman-tui/src/text.rs` (R9, FR-042, FR-044, FR-088, FR-105).
   - Find the secrets in the raw bytes with `Redactor::spans`. Then replace them, sanitize the text, and cut it to the width.
   - One function receives a window of bytes and the range of one row. A secret that crosses the row edge stays masked.
   - One function shortens a label with `…`. The width comes from `unicode-width`, and a grapheme never splits.
   - Unit tests use `CSI` and `OSC` sequences, C1 characters, a tab, wide characters, combining characters, and invalid UTF-8.
-- [ ] T018 [P] [US6] Implement `Preferences` in `crates/apiman-tui/src/preferences.rs` with the "Preferences" section of `user-files.md`. Depends on T016.
+- [X] T018 [P] [US6] Implement `Preferences` in `crates/apiman-tui/src/preferences.rs` with the "Preferences" section of `user-files.md`. Depends on T016.
   - Follow `Preferences.language`, `Preferences.clipboard`, `Preferences.color`, `Preferences.mouse`, `Preferences.ram_limit`, and `Preferences.run_size_limit` in `data-model.md` (FR-056).
   - Read the file with the YAML parser of `apiman-core`. Write it with `write::replace`.
   - `load` never fails. It returns `tui.error.preferences` or `tui.error.preference_value` as warnings (FR-057).
-- [ ] T019 [P] [US6] Implement the logger in `crates/apiman-tui/src/log.rs` with the "Logs" section of `user-files.md` (R14). Depends on T016 and T017.
+- [X] T019 [P] [US6] Implement the logger in `crates/apiman-tui/src/log.rs` with the "Logs" section of `user-files.md` (R14). Depends on T016 and T017.
   - Follow `LogEntry.time`, `LogEntry.level`, `LogEntry.event`, and `LogEntry.values` in `data-model.md` (FR-091).
   - Keep the last 1000 entries in RAM for the log viewer. Rename the file above 1 MiB (FR-046, FR-090).
   - Accept only the events of the table in `user-files.md`. `update()` writes an entry only through an effect.
   - Unit tests check the line format, the mode `0600`, the rename step, and a failed write.
-- [ ] T020 [P] [US6] Implement `TerminalGuard`, the panic hook, and `suspend` and `resume` in `crates/apiman-tui/src/terminal.rs` (R4, FR-048). Add `ratatui` and `crossterm` with the features of R2.
+- [X] T020 [P] [US6] Implement `TerminalGuard`, the panic hook, and `suspend` and `resume` in `crates/apiman-tui/src/terminal.rs` (R4, FR-048). Add `ratatui` and `crossterm` with the features of R2.
   - Use the restore sequence of R4 in one function. The guard and the panic hook both call it. An atomic flag permits only one call.
   - Remove the keyboard enhancement flags before the program leaves the alternate screen.
   - The panic hook restores the terminal and then calls the original hook. It prints a stack trace if the original hook printed none.
   - Do not start mouse capture when `Preferences.mouse` is off. The rule is in `data-model.md` (FR-079).
-- [ ] T021 [US6] Implement `AppState`, `Action`, `Effect`, and `update` in `crates/apiman-tui/src/app/` with the files `mod.rs`, `state.rs`, `action.rs`, and `update.rs` (R3). Depends on T017, T018, and T019.
+- [X] T021 [US6] Implement `AppState`, `Action`, `Effect`, and `update` in `crates/apiman-tui/src/app/` with the files `mod.rs`, `state.rs`, `action.rs`, and `update.rs` (R3). Depends on T017, T018, and T019.
   - Follow `AppState.workspace`, `AppState.focus`, `AppState.overlay`, `AppState.status`, `AppState.preferences`, `AppState.revealed`, and `AppState.generations` in `data-model.md`.
   - Follow `Workspace.collection`, `Workspace.environment`, and `Workspace.session` in `data-model.md`. Later tasks add the other fields.
   - `update` returns a list of effects and tells if the screen changed. It ignores a message with an old generation number of the same task type. A unit test starts a search during a run and confirms that the run messages still apply.
   - Implement the actions quit, next panel, previous panel, resize, and close overlay (FR-005).
-- [ ] T022 [US6] Implement the key table in `crates/apiman-tui/src/input/keys.rs` and the event conversion in `crates/apiman-tui/src/input/mod.rs` (R10, FR-027). Depends on T021.
+- [X] T022 [US6] Implement the key table in `crates/apiman-tui/src/input/keys.rs` and the event conversion in `crates/apiman-tui/src/input/mod.rs` (R10, FR-027). Depends on T021.
   - One static row has the key, the context, the action, and the key of the help text. Add only the rows of the existing actions.
   - Contexts are global, outside a text field, one panel, dialog, and text field. Obey the "Keys" section of `workspace-ui.md`.
   - A paste event becomes text in a text field. In each other context, it has no effect (FR-068).

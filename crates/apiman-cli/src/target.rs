@@ -9,8 +9,6 @@ use apiman_core::i18n::I18nCatalog;
 use apiman_engine::options::RunTarget;
 use apiman_engine::report::Message;
 
-const COLLECTION_FILE: &str = "opencollection.yml";
-
 /// The collection and the part of it that a run executes.
 pub struct ResolvedTarget {
     pub collection: Collection,
@@ -49,11 +47,7 @@ pub fn resolve(path: &Path, catalog: &I18nCatalog) -> Result<ResolvedTarget, Str
     } else {
         real.parent().unwrap_or(Path::new("/"))
     };
-    let root = start
-        .ancestors()
-        .find(|dir| dir.join(COLLECTION_FILE).is_file())
-        .unwrap_or(start)
-        .to_path_buf();
+    let root = Collection::find_root(start);
     let collection = Collection::scan(&root, &PathAccess::default()).map_err(|e| fail(&e))?;
     let relative = real
         .strip_prefix(collection.root())

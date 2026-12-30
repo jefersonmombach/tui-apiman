@@ -107,6 +107,11 @@ impl<I: Transport> Pool<I> {
         self.idle.push_back(connection);
     }
 
+    /// Drops every idle connection.
+    pub fn clear(&mut self) {
+        self.idle.clear();
+    }
+
     /// The number of idle connections.
     #[cfg_attr(not(test), expect(dead_code, reason = "used by the tests"))]
     pub fn len(&self) -> usize {

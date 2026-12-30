@@ -1,0 +1,151 @@
+//! The state of the workspace (data-model.md).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use apiman_core::collection::Collection;
+use apiman_engine::report::Message;
+
+use crate::log::Level;
+use crate::preferences::Preferences;
+
+/// The panel that has the focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Focus {
+    Tree,
+    Editor,
+    Response,
+    Git,
+}
+
+impl Focus {
+    /// The panel after this one. The order is the order of the keys.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Tree => Self::Editor,
+            Self::Editor => Self::Response,
+            Self::Response => Self::Git,
+            Self::Git => Self::Tree,
+        }
+    }
+
+    /// The panel before this one.
+    pub fn previous(self) -> Self {
+        match self {
+            Self::Tree => Self::Git,
+            Self::Editor => Self::Tree,
+            Self::Response => Self::Editor,
+            Self::Git => Self::Response,
+        }
+    }
+}
+
+/// A window that receives all input while it is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overlay {
+    Help,
+    EnvironmentSelector,
+    Preferences,
+    LogViewer,
+    NameInput,
+    PathInput,
+    Confirmation,
+}
+
+/// The kinds of background tasks. Each kind has its own generation number (R3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskKind {
+    Open,
+    FileChange,
+    Scan,
+    Redactor,
+    RowIndex,
+    Search,
+    Run,
+    Git,
+}
+
+impl TaskKind {
+    /// All kinds, in the order of their index.
+    pub const ALL: [Self; 8] = [
+        Self::Open,
+        Self::FileChange,
+        Self::Scan,
+        Self::Redactor,
+        Self::RowIndex,
+        Self::Search,
+        Self::Run,
+        Self::Git,
+    ];
+
+    fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|kind| *kind == self)
+            .unwrap_or_default()
+    }
+}
+
+/// The last message for the user. The message is translated when it is drawn.
+#[derive(Clone, Debug)]
+pub struct Status {
+    pub level: Level,
+    pub message: Message,
+}
+
+/// An open collection. The state of one collection stays here until the user changes it.
+#[derive(Debug)]
+pub struct Workspace {
+    /// The shared collection. A reload replaces it.
+    pub collection: Arc<Collection>,
+    /// The selected environment. `None` means that no environment is selected.
+    pub environment: Option<String>,
+}
+
+/// The state of the whole application.
+#[derive(Debug)]
+pub struct AppState {
+    /// `None` when no collection is open.
+    pub workspace: Option<Workspace>,
+    pub focus: Focus,
+    /// The window that receives all input while it is open.
+    pub overlay: Option<Overlay>,
+    pub status: Option<Status>,
+    pub preferences: Preferences,
+    /// The one item whose secrets are visible, by its relative path.
+    pub revealed: Option<PathBuf>,
+    generations: [u64; TaskKind::ALL.len()],
+}
+
+impl AppState {
+    /// The state before a collection opens.
+    pub fn new(preferences: Preferences) -> Self {
+        Self {
+            workspace: None,
+            focus: Focus::Tree,
+            overlay: None,
+            status: None,
+            preferences,
+            revealed: None,
+            generations: [0; TaskKind::ALL.len()],
+        }
+    }
+
+    /// Starts a task of this kind. Its messages carry the returned number. A message with an
+    /// older number of the same kind is ignored, and the other kinds are not affected.
+    pub fn begin_task(&mut self, kind: TaskKind) -> u64 {
+        let slot = &mut self.generations[kind.index()];
+        *slot += 1;
+        *slot
+    }
+
+    /// True when the number is the current one of its kind.
+    pub fn accepts(&self, kind: TaskKind, generation: u64) -> bool {
+        self.generations[kind.index()] == generation
+    }
+
+    /// Replaces the status message.
+    pub fn set_status(&mut self, level: Level, message: Message) {
+        self.status = Some(Status { level, message });
+    }
+}

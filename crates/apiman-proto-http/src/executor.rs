@@ -525,6 +525,12 @@ impl ProtocolExecutor for HttpExecutor {
     ) -> BoxFuture<'a, Result<ResponseModel, CoreError>> {
         Box::pin(self.run(request, context))
     }
+
+    /// Deletes the cookies and the idle connections. The TLS configurations stay.
+    fn clear_session(&self) {
+        self.cookies.clear();
+        self.idle().clear();
+    }
 }
 
 /// Builds the `hyper` request: the request line, the headers of this step, and the body length.

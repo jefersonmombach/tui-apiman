@@ -5,6 +5,7 @@ mod support;
 use std::fs;
 use std::net::Ipv4Addr;
 
+use apiman_core::protocol::ProtocolExecutor;
 use apiman_proto_http::HttpExecutor;
 use support::{Canned, block_on, request, send, start, start_raw};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -338,5 +339,30 @@ fn a_multipart_content_type_with_a_line_break_is_an_error() {
             .map_err(|error| error.key().to_owned());
         assert_eq!(result, Err("error.http.invalid_header_value".to_owned()));
         assert!(mock.requests().is_empty(), "nothing is sent");
+    });
+}
+
+#[test]
+fn clear_session_drops_cookies_and_the_idle_connection() {
+    block_on(async {
+        let mock = start(|_| {
+            let mut canned = Canned::new(200, "ok");
+            canned
+                .headers
+                .push(("Set-Cookie".to_owned(), "sid=1; Path=/".to_owned()));
+            canned
+        })
+        .await;
+        let executor = HttpExecutor::new();
+        let text = format!("method: GET\nurl: \"{}\"\n", mock.url("/"));
+        send(&executor, &request(&text)).await.unwrap();
+        send(&executor, &request(&text)).await.unwrap();
+        assert_eq!(mock.requests()[1].header("cookie"), Some("sid=1"));
+        assert_eq!(mock.connections(), 1);
+
+        executor.clear_session();
+        send(&executor, &request(&text)).await.unwrap();
+        assert_eq!(mock.requests()[2].header("cookie"), None);
+        assert_eq!(mock.connections(), 2);
     });
 }

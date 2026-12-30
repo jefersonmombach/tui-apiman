@@ -11,6 +11,10 @@ mod run;
 mod signals;
 mod target;
 
+// The workspace module uses this crate from task T030 on.
+#[cfg(feature = "tui")]
+use apiman_tui as _;
+
 use std::process::ExitCode;
 
 fn main() -> ExitCode {

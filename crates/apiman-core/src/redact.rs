@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::fmt;
+use std::ops::Range;
 
 use aho_corasick::AhoCorasick;
 
@@ -29,6 +30,8 @@ pub struct Redactor {
     /// Each value and its encoded forms.
     patterns: BTreeSet<String>,
     matcher: Option<AhoCorasick>,
+    /// The length in bytes of the longest pattern.
+    longest: usize,
 }
 
 impl Default for Redactor {
@@ -64,6 +67,7 @@ impl Redactor {
             headers: SENSITIVE_HEADERS.map(str::to_owned).into(),
             patterns: BTreeSet::new(),
             matcher: None,
+            longest: 0,
         };
         redactor.headers.extend(
             custom_headers
@@ -113,6 +117,7 @@ impl Redactor {
     }
 
     fn build(&mut self) {
+        self.longest = self.patterns.iter().map(String::len).max().unwrap_or(0);
         if self.patterns.is_empty() {
             return;
         }
@@ -128,28 +133,61 @@ impl Redactor {
         if self.patterns.is_empty() {
             return Cow::Borrowed(text);
         }
-        let Some(matcher) = &self.matcher else {
+        if self.matcher.is_none() {
             return Cow::Borrowed(REDACTED);
-        };
-        let mut spans: Vec<(usize, usize)> = matcher
-            .find_overlapping_iter(text)
-            .map(|found| (found.start(), found.end()))
-            .collect();
+        }
+        let mut spans = Vec::new();
+        self.spans(text.as_bytes(), &mut spans);
         if spans.is_empty() {
             return Cow::Borrowed(text);
         }
-        spans.sort_unstable();
-        let mut result = String::new();
+        let mut result = String::with_capacity(text.len());
         let mut covered = 0;
-        for (start, end) in spans {
-            if start >= covered {
-                result.push_str(&text[covered..start]);
-                result.push_str(REDACTED);
-            }
-            covered = covered.max(end);
+        for span in spans {
+            result.push_str(&text[covered..span.start]);
+            result.push_str(REDACTED);
+            covered = span.end;
         }
         result.push_str(&text[covered..]);
         Cow::Owned(result)
+    }
+
+    /// The positions of all secrets in the bytes. The list is sorted, and no two ranges
+    /// overlap. Two secrets that touch each other give two ranges. The list is cleared
+    /// first. If the matcher cannot be built, the list holds one range for all bytes.
+    pub fn spans(&self, bytes: &[u8], spans: &mut Vec<Range<usize>>) {
+        spans.clear();
+        if self.patterns.is_empty() {
+            return;
+        }
+        let Some(matcher) = &self.matcher else {
+            spans.push(0..bytes.len());
+            return;
+        };
+        spans.extend(
+            matcher
+                .find_overlapping_iter(bytes)
+                .map(|found| found.start()..found.end()),
+        );
+        spans.sort_unstable_by_key(|range| (range.start, range.end));
+        // Merge the overlapping ranges in place. `merged` counts the ranges that are kept.
+        let mut merged = 0;
+        for index in 0..spans.len() {
+            let range = spans[index].clone();
+            if merged > 0 && range.start < spans[merged - 1].end {
+                spans[merged - 1].end = spans[merged - 1].end.max(range.end);
+            } else {
+                spans[merged] = range;
+                merged += 1;
+            }
+        }
+        spans.truncate(merged);
+    }
+
+    /// The length in bytes of the longest pattern. A window of this size keeps each secret
+    /// whole.
+    pub fn longest_pattern(&self) -> usize {
+        self.longest
     }
 
     /// Masks the whole value of a sensitive header, and the secrets of other values.
@@ -219,6 +257,77 @@ mod tests {
             "short [REDACTED] [REDACTED]"
         );
         assert!(!format!("{redactor:?}").contains("captured"));
+    }
+
+    #[test]
+    fn overlapping_secrets_share_one_range() {
+        let redactor = Redactor::new(
+            std::iter::empty::<&str>(),
+            ["abcdef", "defghi"],
+            std::iter::empty::<&str>(),
+        );
+        let mut spans = Vec::new();
+        redactor.spans(b"x abcdefghi y", &mut spans);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0], 2..11);
+        assert_eq!(redactor.text("x abcdefghi y"), "x [REDACTED] y");
+    }
+
+    #[test]
+    fn secrets_side_by_side_keep_two_ranges() {
+        let redactor = Redactor::new(
+            std::iter::empty::<&str>(),
+            ["secret-one", "secret-two"],
+            std::iter::empty::<&str>(),
+        );
+        let mut spans = Vec::new();
+        redactor.spans(b"secret-onesecret-two", &mut spans);
+        assert_eq!(spans, [0..10, 10..20]);
+        assert_eq!(
+            redactor.text("secret-onesecret-two"),
+            "[REDACTED][REDACTED]"
+        );
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_are_searched() {
+        let redactor = Redactor::new(
+            std::iter::empty::<&str>(),
+            ["token-42"],
+            std::iter::empty::<&str>(),
+        );
+        let mut spans = Vec::new();
+        redactor.spans(b"\xff\xfe token-42 \x80", &mut spans);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0], 3..11);
+    }
+
+    #[test]
+    fn a_second_call_clears_the_list_and_gives_the_same_result() {
+        let redactor = Redactor::new(
+            std::iter::empty::<&str>(),
+            ["token-42"],
+            std::iter::empty::<&str>(),
+        );
+        let mut spans = vec![100..200, 300..400];
+        redactor.spans(b"token-42", &mut spans);
+        let first = spans.clone();
+        redactor.spans(b"token-42", &mut spans);
+        assert_eq!(spans, first);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0], 0..8);
+    }
+
+    #[test]
+    fn longest_pattern_counts_the_encoded_forms() {
+        let redactor = Redactor::new(
+            std::iter::empty::<&str>(),
+            ["a b\"c"],
+            std::iter::empty::<&str>(),
+        );
+        // The percent-encoded form `a%20b%22c` is the longest one, at 9 bytes.
+        assert_eq!(redactor.longest_pattern(), 9);
+        assert_eq!(Redactor::default().longest_pattern(), 0);
     }
 
     #[test]

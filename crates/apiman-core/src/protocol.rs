@@ -116,6 +116,9 @@ pub trait ProtocolExecutor: Send + Sync {
         request: &'a RequestModel,
         context: &'a ExecutionContext,
     ) -> BoxFuture<'a, Result<ResponseModel, CoreError>>;
+
+    /// Deletes the state that the executor keeps between requests, for example cookies.
+    fn clear_session(&self) {}
 }
 
 /// The content type that an editor uses for a field, for example `json`.
@@ -142,6 +145,33 @@ pub struct FieldDescriptor {
     pub label_key: &'static str,
     pub kind: FieldKind,
     pub editor: EditorHint,
+    /// The user interface masks the value of a secret field.
+    pub secret: bool,
+    /// The field is shown only while this condition is true. `None` means always visible.
+    pub visible_when: Option<FieldCondition>,
+    /// Only for a choice. Clearing the choice removes the value at this path, and the
+    /// section disappears.
+    pub clear_path: Option<&'static str>,
+    /// Only for a key-value list. It names the key of each entry and gives its options.
+    pub entry_choice: Option<EntryChoice>,
+}
+
+/// A condition on the current value of another field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldCondition {
+    /// The payload path of the field that the condition reads.
+    pub payload_path: &'static str,
+    /// The condition is true when the current text at the path is one of these values.
+    pub values: &'static [&'static str],
+}
+
+/// The key of a list entry that the user chooses, and the values that it can take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EntryChoice {
+    /// The key of each entry, for example `type`.
+    pub key: &'static str,
+    /// The values of the key. A new entry gets the first value.
+    pub options: &'static [&'static str],
 }
 
 /// One tab of a request editor.

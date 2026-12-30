@@ -70,3 +70,5 @@ pub enum TuiError {
 
 - `apiman-tui` depends on no `apiman-proto-*` crate, also not for tests.
 - A source test rejects the names of protocols and of HTTP payload fields in `crates/apiman-tui/src`.
+- The modules are declared in `lib.rs` as `#[doc(hidden)] pub mod`, because the integration tests call `update()` and
+  `render()`.

@@ -3,7 +3,8 @@
 //! The descriptor follows the tabs and fields of `contracts/http-api.md`.
 
 use apiman_core::protocol::{
-    EditorHint, FieldDescriptor, FieldKind, ProtocolKind, ProtocolUiDescriptor, TabDescriptor,
+    EditorHint, EntryChoice, FieldCondition, FieldDescriptor, FieldKind, ProtocolKind,
+    ProtocolUiDescriptor, TabDescriptor,
 };
 
 /// Every key that the descriptor uses.
@@ -75,7 +76,11 @@ impl HttpUiDescriptor {
                 tab(
                     "params",
                     "ui.http.tab.params",
-                    vec![field("params", "params", FieldKind::KeyValueList, "text")],
+                    vec![entries(
+                        field("params", "params", FieldKind::KeyValueList, "text"),
+                        "type",
+                        &["query", "path"],
+                    )],
                 ),
                 tab(
                     "headers",
@@ -86,23 +91,50 @@ impl HttpUiDescriptor {
                     "body",
                     "ui.http.tab.body",
                     vec![
-                        field(
-                            "body_type",
-                            "body.type",
-                            FieldKind::Choice {
-                                options: BODY_TYPES,
-                            },
-                            "text",
+                        clears(
+                            field(
+                                "body_type",
+                                "body.type",
+                                FieldKind::Choice {
+                                    options: BODY_TYPES,
+                                },
+                                "text",
+                            ),
+                            "body",
                         ),
-                        field("body_json", "body.data", FieldKind::MultilineText, "json"),
-                        field("body_xml", "body.data", FieldKind::MultilineText, "xml"),
-                        field("body_text", "body.data", FieldKind::MultilineText, "text"),
-                        field("body_form", "body.data", FieldKind::KeyValueList, "text"),
-                        field(
-                            "body_multipart",
-                            "body.data",
-                            FieldKind::KeyValueList,
-                            "text",
+                        when(
+                            field("body_json", "body.data", FieldKind::MultilineText, "json"),
+                            "body.type",
+                            &["json"],
+                        ),
+                        when(
+                            field("body_xml", "body.data", FieldKind::MultilineText, "xml"),
+                            "body.type",
+                            &["xml"],
+                        ),
+                        when(
+                            field("body_text", "body.data", FieldKind::MultilineText, "text"),
+                            "body.type",
+                            &["text", "sparql"],
+                        ),
+                        when(
+                            field("body_form", "body.data", FieldKind::KeyValueList, "text"),
+                            "body.type",
+                            &["form-urlencoded"],
+                        ),
+                        entries(
+                            when(
+                                field(
+                                    "body_multipart",
+                                    "body.data",
+                                    FieldKind::KeyValueList,
+                                    "text",
+                                ),
+                                "body.type",
+                                &["multipart-form"],
+                            ),
+                            "type",
+                            &["text", "file"],
                         ),
                     ],
                 ),
@@ -110,26 +142,53 @@ impl HttpUiDescriptor {
                     "auth",
                     "ui.http.tab.auth",
                     vec![
-                        field(
-                            "auth_type",
-                            "auth.type",
-                            FieldKind::Choice {
-                                options: AUTH_TYPES,
-                            },
-                            "text",
+                        clears(
+                            field(
+                                "auth_type",
+                                "auth.type",
+                                FieldKind::Choice {
+                                    options: AUTH_TYPES,
+                                },
+                                "text",
+                            ),
+                            "auth",
                         ),
-                        field("auth_username", "auth.username", FieldKind::Text, "text"),
-                        field("auth_password", "auth.password", FieldKind::Text, "text"),
-                        field("auth_token", "auth.token", FieldKind::Text, "text"),
-                        field("auth_key", "auth.key", FieldKind::Text, "text"),
-                        field("auth_value", "auth.value", FieldKind::Text, "text"),
-                        field(
-                            "auth_placement",
-                            "auth.placement",
-                            FieldKind::Choice {
-                                options: PLACEMENTS,
-                            },
-                            "text",
+                        when(
+                            field("auth_username", "auth.username", FieldKind::Text, "text"),
+                            "auth.type",
+                            &["basic"],
+                        ),
+                        secret(when(
+                            field("auth_password", "auth.password", FieldKind::Text, "text"),
+                            "auth.type",
+                            &["basic"],
+                        )),
+                        secret(when(
+                            field("auth_token", "auth.token", FieldKind::Text, "text"),
+                            "auth.type",
+                            &["bearer"],
+                        )),
+                        when(
+                            field("auth_key", "auth.key", FieldKind::Text, "text"),
+                            "auth.type",
+                            &["apikey"],
+                        ),
+                        secret(when(
+                            field("auth_value", "auth.value", FieldKind::Text, "text"),
+                            "auth.type",
+                            &["apikey"],
+                        )),
+                        when(
+                            field(
+                                "auth_placement",
+                                "auth.placement",
+                                FieldKind::Choice {
+                                    options: PLACEMENTS,
+                                },
+                                "text",
+                            ),
+                            "auth.type",
+                            &["apikey"],
                         ),
                     ],
                 ),
@@ -188,7 +247,46 @@ fn field(
         label_key,
         kind,
         editor: EditorHint { content_type },
+        secret: false,
+        visible_when: None,
+        clear_path: None,
+        entry_choice: None,
     }
+}
+
+/// The field is shown only when the choice at `payload_path` has one of the `values`.
+fn when(
+    mut field: FieldDescriptor,
+    payload_path: &'static str,
+    values: &'static [&'static str],
+) -> FieldDescriptor {
+    field.visible_when = Some(FieldCondition {
+        payload_path,
+        values,
+    });
+    field
+}
+
+/// The value of the field is masked.
+fn secret(mut field: FieldDescriptor) -> FieldDescriptor {
+    field.secret = true;
+    field
+}
+
+/// Clearing the choice removes the value at `clear_path`.
+fn clears(mut field: FieldDescriptor, clear_path: &'static str) -> FieldDescriptor {
+    field.clear_path = Some(clear_path);
+    field
+}
+
+/// Each entry of the list has the key `key`, and the first of `options` is the new value.
+fn entries(
+    mut field: FieldDescriptor,
+    key: &'static str,
+    options: &'static [&'static str],
+) -> FieldDescriptor {
+    field.entry_choice = Some(EntryChoice { key, options });
+    field
 }
 
 impl ProtocolUiDescriptor for HttpUiDescriptor {
@@ -234,5 +332,49 @@ mod tests {
             ["request", "params", "headers", "body", "auth", "options"]
         );
         assert_eq!(descriptor.kind(), ProtocolKind::HTTP);
+    }
+
+    #[test]
+    fn conditions_name_existing_choice_fields() {
+        let descriptor = HttpUiDescriptor::new();
+        let fields: Vec<&FieldDescriptor> = descriptor
+            .tabs()
+            .iter()
+            .flat_map(|tab| &tab.fields)
+            .collect();
+        for field in &fields {
+            let Some(condition) = field.visible_when else {
+                continue;
+            };
+            let choice = fields.iter().any(|other| {
+                other.payload_path == condition.payload_path
+                    && matches!(other.kind, FieldKind::Choice { .. })
+            });
+            assert!(
+                choice,
+                "{} depends on {}",
+                field.label_key, condition.payload_path
+            );
+        }
+    }
+
+    #[test]
+    fn exactly_three_fields_are_secret() {
+        let descriptor = HttpUiDescriptor::new();
+        let secret: Vec<&str> = descriptor
+            .tabs()
+            .iter()
+            .flat_map(|tab| &tab.fields)
+            .filter(|field| field.secret)
+            .map(|field| field.label_key)
+            .collect();
+        assert_eq!(
+            secret,
+            [
+                "ui.http.field.auth_password",
+                "ui.http.field.auth_token",
+                "ui.http.field.auth_value",
+            ]
+        );
     }
 }

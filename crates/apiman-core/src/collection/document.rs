@@ -133,6 +133,50 @@ impl RequestDocument {
         self.model = model;
     }
 
+    /// The node at a descriptor path. A `settings.` path starts at the file root, and each
+    /// other path starts in the section of the protocol.
+    pub fn field(&self, path: &str) -> Option<&Node> {
+        walk(&self.tree, self.model.protocol.as_str(), path)
+    }
+
+    /// The node at the same path in the saved file. A new document has none.
+    pub fn saved_field(&self, path: &str) -> Option<&Node> {
+        let saved = self.saved_tree.as_ref().unwrap_or(&self.tree);
+        walk(saved, self.model.protocol.as_str(), path)
+    }
+
+    /// Changes or removes a node, and reads the model again. An error changes nothing.
+    /// Removing a node that does not exist changes nothing.
+    pub fn set_field(&mut self, path: &str, value: Option<Node>) -> Result<(), CoreError> {
+        if value.is_none() && self.field(path).is_none() {
+            return Ok(());
+        }
+        let mut tree = self.tree.clone();
+        let protocol = self.model.protocol.as_str().to_owned();
+        let stored = set_at(&mut tree, &protocol, path, value);
+        let Some(()) = stored else {
+            return Err(CoreError::InvalidField {
+                path: self.path.clone(),
+                field: path.to_owned(),
+            });
+        };
+        let model = read_model(&tree, &self.path, self.model.folder_path.clone())?;
+        if self.saved_tree.is_none() {
+            self.saved_tree = Some(self.tree.clone());
+        }
+        self.warnings = schema::unknown_fields(&tree, FileKind::Request, &self.path);
+        self.tree = tree;
+        self.model = model;
+        Ok(())
+    }
+
+    /// True when the tree differs from the saved file.
+    pub fn is_modified(&self) -> bool {
+        self.saved_tree
+            .as_ref()
+            .is_some_and(|saved| *saved != self.tree)
+    }
+
     /// Writes the file atomically.
     pub fn save(&mut self, options: WriteOptions) -> Result<WriteOutcome, CoreError> {
         if self
@@ -186,6 +230,95 @@ impl RequestDocument {
             None => Ok(()),
         }
     }
+}
+
+/// The index of the chosen variant of a list: the one with `selected: true`, or the first.
+fn variant_index(variants: &[Node]) -> Option<usize> {
+    variants
+        .iter()
+        .position(|variant| variant.get("selected").and_then(Node::as_bool) == Some(true))
+        .or(if variants.is_empty() { None } else { Some(0) })
+}
+
+/// The mapping that holds the keys of a node. A list of variants gives the `body` key of
+/// the chosen variant, as the body of a request does.
+fn keys_of(node: &Node) -> Option<&Node> {
+    match node.as_sequence() {
+        None => Some(node),
+        Some(variants) => variant_index(variants).and_then(|index| variants[index].get("body")),
+    }
+}
+
+/// The mutable form of `keys_of`.
+fn keys_of_mut(node: &mut Node) -> Option<&mut Node> {
+    match node {
+        Node::Sequence(variants) => {
+            let index = variant_index(variants)?;
+            let Node::Mapping(entries) = &mut variants[index] else {
+                return None;
+            };
+            entries
+                .iter_mut()
+                .find(|(key, _)| key == "body")
+                .map(|(_, value)| value)
+        }
+        other => Some(other),
+    }
+}
+
+/// The node at a descriptor path in one tree.
+fn walk<'a>(root: &'a Node, protocol: &str, path: &str) -> Option<&'a Node> {
+    let (start, rest) = match path.strip_prefix("settings.") {
+        Some(rest) => (root.get("settings")?, rest),
+        None => (root.get(protocol)?, path),
+    };
+    rest.split('.')
+        .try_fold(start, |node, key| keys_of(node)?.get(key))
+}
+
+/// Sets or removes the node at a descriptor path. Returns `None` when the path does not fit
+/// the tree, for example when a list has no variant.
+fn set_at(root: &mut Node, protocol: &str, path: &str, value: Option<Node>) -> Option<()> {
+    let create = value.is_some();
+    let (start, rest) = match path.strip_prefix("settings.") {
+        Some(rest) => ("settings", rest),
+        None => (protocol, path),
+    };
+    let keys: Vec<&str> = rest.split('.').collect();
+    let (last, parents) = keys.split_last()?;
+    let mut node = child_mut(root, start, create)?;
+    for key in parents {
+        node = child_mut(keys_of_mut(node)?, key, create)?;
+    }
+    let keys = keys_of_mut(node)?;
+    match value {
+        Some(value) => {
+            keys.insert_ordered(last, value, &[]);
+        }
+        None => {
+            if let Node::Mapping(entries) = keys {
+                entries.retain(|(key, _)| key != last);
+            }
+        }
+    }
+    Some(())
+}
+
+/// The value of a mapping key. With `create`, a missing key gets an empty mapping.
+fn child_mut<'a>(node: &'a mut Node, key: &str, create: bool) -> Option<&'a mut Node> {
+    let Node::Mapping(entries) = node else {
+        return None;
+    };
+    if !entries.iter().any(|(name, _)| name == key) {
+        if !create {
+            return None;
+        }
+        entries.push((key.to_owned(), Node::mapping()));
+    }
+    entries
+        .iter_mut()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value)
 }
 
 fn read_model(tree: &Node, path: &Path, folder_path: PathBuf) -> Result<RequestModel, CoreError> {

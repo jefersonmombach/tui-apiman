@@ -1,0 +1,19 @@
+[package]
+name = "apiman-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+apiman-core.workspace = true
+apiman-engine.workspace = true
+crossterm.workspace = true
+ratatui.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

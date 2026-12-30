@@ -15,13 +15,16 @@ anstyle-query.workspace = true
 rustix = { workspace = true, features = ["fs", "pty"] }
 
 [features]
-default = ["http"]
+default = ["tui", "http"]
+all = ["tui", "http"]
+tui = ["dep:apiman-tui"]
 http = ["dep:apiman-proto-http"]
 
 [dependencies]
 apiman-core.workspace = true
 apiman-engine.workspace = true
 apiman-proto-http = { workspace = true, optional = true }
+apiman-tui = { workspace = true, optional = true }
 lexopt.workspace = true
 tokio = { workspace = true, features = ["rt", "signal", "time"] }
 

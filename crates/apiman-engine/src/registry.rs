@@ -71,6 +71,29 @@ impl ExecutorRegistry {
     pub fn descriptor(&self, kind: &ProtocolKind) -> Option<&Arc<dyn ProtocolUiDescriptor>> {
         self.registrations.get(kind)?.descriptor.as_ref()
     }
+
+    /// The protocols with a descriptor, sorted by identifier.
+    pub fn descriptors(&self) -> Vec<&Arc<dyn ProtocolUiDescriptor>> {
+        let mut found: Vec<(&str, &Arc<dyn ProtocolUiDescriptor>)> = self
+            .registrations
+            .iter()
+            .filter_map(|(kind, registration)| {
+                Some((kind.as_str(), registration.descriptor.as_ref()?))
+            })
+            .collect();
+        found.sort_by_key(|(kind, _)| *kind);
+        found
+            .into_iter()
+            .map(|(_, descriptor)| descriptor)
+            .collect()
+    }
+
+    /// Calls `clear_session` of each executor.
+    pub fn clear_sessions(&self) {
+        for registration in self.registrations.values() {
+            registration.executor.clear_session();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -106,5 +129,45 @@ mod tests {
         assert_eq!(error.key(), "error.engine.duplicate_protocol");
         assert!(registry.executor(&ProtocolKind::HTTP).is_ok());
         assert!(registry.descriptor(&ProtocolKind::HTTP).is_none());
+    }
+
+    struct Counting {
+        kind: ProtocolKind,
+        clears: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl ProtocolExecutor for Counting {
+        fn kind(&self) -> ProtocolKind {
+            self.kind.clone()
+        }
+
+        fn execute<'a>(
+            &'a self,
+            _: &'a RequestModel,
+            _: &'a ExecutionContext,
+        ) -> BoxFuture<'a, Result<ResponseModel, CoreError>> {
+            Box::pin(std::future::pending())
+        }
+
+        fn clear_session(&self) {
+            self.clears
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn clear_sessions_calls_every_executor() {
+        let clears = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut registry = ExecutorRegistry::new();
+        for kind in [ProtocolKind::HTTP, ProtocolKind::GRPC] {
+            registry
+                .register(Arc::new(Counting {
+                    kind,
+                    clears: Arc::clone(&clears),
+                }))
+                .unwrap();
+        }
+        registry.clear_sessions();
+        assert_eq!(clears.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 }
