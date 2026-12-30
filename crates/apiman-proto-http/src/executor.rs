@@ -22,7 +22,7 @@ use crate::body::UploadBody;
 use crate::connect::{Resolver, SystemResolver, tcp_connect};
 use crate::error;
 use crate::files::FileScope;
-use crate::payload::HttpRequest;
+use crate::payload::{DEFAULT_TIMEOUT, HttpRequest};
 use crate::pool::{self, DriveFailure, IdleConnection, Pool, Route, drive};
 use crate::target;
 
@@ -54,7 +54,7 @@ impl HttpExecutor {
         self.pool.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Runs one request, with the deadline of the request.
+    /// Runs one request. One deadline covers the checks and the whole exchange.
     async fn run(
         &self,
         request: &RequestModel,
@@ -63,10 +63,13 @@ impl HttpExecutor {
         if request.protocol != ProtocolKind::HTTP {
             return Err(error::unsupported_protocol(request.protocol.as_str()));
         }
+        let timeout = request.options.timeout.unwrap_or(DEFAULT_TIMEOUT);
         let scope = FileScope::new(context.collection_root.as_deref(), &self.permitted_paths);
-        let checked = HttpRequest::build(request, &scope)?;
-        let timeout = checked.timeout;
-        match tokio::time::timeout(timeout, self.exchange(&checked, context)).await {
+        let exchange = async {
+            let checked = HttpRequest::build(request, &scope)?;
+            self.exchange(&checked, context).await
+        };
+        match tokio::time::timeout(timeout, exchange).await {
             Ok(result) => result,
             Err(_elapsed) => Err(error::timeout(timeout.as_millis())),
         }
