@@ -26,6 +26,7 @@ text       = characters with the escapes \" and \\
 | `res.body.items[0].id` | A value inside a JSON body |
 
 - If a header has repeated values, the engine joins them with a comma and a space.
+- A body can start with a UTF-8 byte order mark. The engine ignores it when it reads the JSON.
 - A path into a body that is not JSON gives `error.expression.body_not_json`.
 - Each expression that starts with `res.body` fails when the body is on disk.
 - All other text gives `error.expression.invalid`. Examples are `res.getStatus()` and `res('items')`.
@@ -52,7 +53,8 @@ For a header, the engine compares the text and does not convert it to a number f
 | `matches` | The regular expression finds a match in the string or number text. |
 | `isDefined` | The path exists. The value can be null. The engine ignores the expected value. |
 
-- `matches` accepts an optional `/` at the start and the end of the pattern, as Bruno does.
+- `matches` accepts a pattern between two `/` characters. It removes them only when the text has both.
+  Thus `^/users/` keeps its last `/`.
 - An operator that gets an incorrect type gives a failed assertion.
 - If the path does not exist, every operator except `isDefined` gives `error.expression.not_found`.
 - An invalid pattern gives `error.assertion.invalid_pattern`.

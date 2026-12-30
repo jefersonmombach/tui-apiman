@@ -536,6 +536,9 @@ impl CollectionRunner {
     }
 }
 
+/// The maximum number of characters of `actual` that a step keeps during a run.
+const KEPT_ACTUAL_CHARS: usize = 4096;
+
 /// Evaluates the assertions, and then the captures.
 fn check(
     request: &RequestModel,
@@ -592,6 +595,16 @@ fn check(
             passed: error.is_none(),
             error,
         });
+    }
+    // All secrets of this step are known now. A cut before the redaction could keep a
+    // part of a secret.
+    let redactor = secrets.redactor();
+    for actual in step.assertions.iter_mut().filter_map(|a| a.actual.as_mut()) {
+        let mut kept = redactor.text(actual).into_owned();
+        if let Some((end, _)) = kept.char_indices().nth(KEPT_ACTUAL_CHARS) {
+            kept.truncate(end);
+        }
+        *actual = kept;
     }
     let passed = step.assertions.iter().all(|a| a.passed) && step.captures.iter().all(|c| c.passed);
     step.status = if passed {

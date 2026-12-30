@@ -7,9 +7,6 @@ use serde_json::{Number, Value};
 use crate::error::EngineError;
 use crate::expression::{self, ResponseValues, Target, value_text};
 
-/// The maximum number of characters of `actual` that the engine keeps during a run.
-pub(crate) const KEPT_ACTUAL_CHARS: usize = 4096;
-
 /// The result of one assertion.
 pub(crate) struct Outcome {
     pub(crate) actual: Option<String>,
@@ -122,8 +119,11 @@ fn holds(
         Operator::Contains => contains() == Some(true),
         Operator::NotContains => contains() == Some(false),
         Operator::Matches => {
-            let pattern = text.strip_prefix('/').unwrap_or(text);
-            let pattern = pattern.strip_suffix('/').unwrap_or(pattern);
+            // The slashes are delimiters only if the text has both.
+            let pattern = text
+                .strip_prefix('/')
+                .and_then(|rest| rest.strip_suffix('/'))
+                .unwrap_or(text);
             let regex = Regex::new(pattern).map_err(|_| EngineError::InvalidPattern {
                 pattern: pattern.to_owned(),
             })?;
@@ -159,12 +159,8 @@ pub(crate) fn evaluate(assertion: &Assertion, values: &ResponseValues<'_>) -> Ou
         let actual = values.get(&target, &assertion.expression)?;
         // A report must not contain a full response body (FR-095).
         if !matches!(&target, Target::Body(path) if path.is_empty()) {
-            outcome.actual = Some(
-                value_text(&actual)
-                    .chars()
-                    .take(KEPT_ACTUAL_CHARS)
-                    .collect(),
-            );
+            // The caller redacts the text before it shortens it.
+            outcome.actual = Some(value_text(&actual).into_owned());
         }
         let expected = assertion.value.as_deref().unwrap_or_default();
         holds(operator, &actual, expected, outcome.header.is_some())
@@ -281,6 +277,29 @@ mod tests {
             let result = key(&response, expression, operator, value);
             assert_eq!(result, expected, "{expression} {operator} {value}");
         }
+    }
+
+    #[test]
+    fn removes_the_pattern_slashes_only_as_a_pair() {
+        let response = response(1024, r#"{"s":"/usersX","p":"a/users/1"}"#);
+        for (expression, value, expected) in [
+            ("res.body.s", "/users/", "passed"),
+            ("res.body.s", "^/users/", "error.assertion.failed"),
+            ("res.body.p", "users/", "passed"),
+            ("res.body.s", "/", "passed"),
+        ] {
+            assert_eq!(
+                key(&response, expression, "matches", value),
+                expected,
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_json_after_a_byte_order_mark() {
+        let response = response(1024, "\u{feff}{\"n\":1}");
+        assert_eq!(key(&response, "res.body.n", "eq", "1"), "passed");
     }
 
     #[test]

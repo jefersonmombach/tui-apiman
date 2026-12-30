@@ -155,7 +155,8 @@ impl Fingerprint {
   reads the new file.
 - `scan` returns an error only when it cannot read the root directory.
 - `scan` reads only the `info` section of `opencollection.yml` and `folder.yml`. The first call of `defaults` or
-  `folder_defaults` parses the full file and keeps the result. A damaged file gives an error from that call.
+  `folder_defaults` parses the full file and keeps the result. A damaged file gives an error from that call. An `info` section that the scan
+  rejected also gives that error.
 - `IndexItem.path` is relative to the collection root. `RequestDocument::path` is the full path.
 - `Defaults` contains the headers, gRPC metadata, authentication, variables, settings, proxy toggle, and client certificates of
   one file. It also contains the warnings of that file. An incorrect type in the `http` or `graphql` settings is an

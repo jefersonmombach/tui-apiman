@@ -127,3 +127,36 @@ async fn can_omit_all_headers() {
         assert!(!output.contains("X-Echo"), "{output}");
     }
 }
+
+/// The run shortens `actual` two times. The first cut must not keep a part of a secret.
+#[tokio::test]
+async fn a_cut_value_keeps_no_part_of_a_secret() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let checks =
+        "runtime:\n  assertions:\n    - {expression: res.body.v, operator: eq, value: x}\n";
+    write(root, "a.yml", &request("a", 1, checks));
+    // The second secret crosses character 4,096.
+    let first = "a".repeat(4050);
+    let second = "b".repeat(100);
+    let body = format!(r#"{{"v": "{first}{second}"}}"#);
+    let (runner, _) = runner([support::reply(200, &body)]);
+    let mut options = RunOptions::default();
+    options.overrides.insert("first".into(), first);
+    options.overrides.insert("second".into(), second);
+
+    let report = runner
+        .run(
+            &scan(root),
+            RunTarget::Collection,
+            &options,
+            &RunControl::default(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        report.steps[0].assertions[0].actual.as_deref(),
+        Some("[REDACTED][REDACTED]")
+    );
+}

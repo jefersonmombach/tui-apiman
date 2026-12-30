@@ -430,6 +430,18 @@ async fn a_damaged_shared_file_has_its_effect() {
     let report = report.unwrap();
     assert_eq!(report.steps[1].status, StepStatus::Passed);
     assert_eq!(report.steps[2].status, StepStatus::Error);
+
+    // The full file is valid YAML, but the scan rejects its `info`.
+    let directory = sample_collection();
+    write(
+        directory.path(),
+        "nested/folder.yml",
+        "info: {name: Nested, seq: x}\n",
+    );
+    let (report, _) = run_all(&directory, vec![reply(200, LOGIN)], &options()).await;
+    let step = &report.unwrap().steps[2];
+    assert_eq!(step.status, StepStatus::Error);
+    assert_eq!(step.error.as_ref().unwrap().key, "error.yaml.invalid_field");
 }
 
 #[tokio::test]

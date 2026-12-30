@@ -160,7 +160,11 @@ impl<'a> ResponseValues<'a> {
                         expression: expression(),
                     });
                 };
-                let json = self.json.get_or_init(|| serde_json::from_slice(bytes).ok());
+                let json = self.json.get_or_init(|| {
+                    // The JSON parser does not accept a byte order mark.
+                    let text = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes);
+                    serde_json::from_slice(text).ok()
+                });
                 let Some(json) = json else {
                     if path.is_empty() {
                         let text = String::from_utf8_lossy(bytes).into_owned();

@@ -221,6 +221,10 @@ impl Collection {
                 if let Some(defaults) = lock(&self.folder_defaults).get(&folder.id) {
                     return Ok(Arc::clone(defaults));
                 }
+                // The scan reads `info`. A damaged `info` damages the full file.
+                if let Some(error) = &folder.error {
+                    return Err(error.clone());
+                }
                 let file = folder.path.join(FOLDER_FILE);
                 let defaults = self.read_defaults(&file, FileKind::Folder)?;
                 lock(&self.folder_defaults).insert(folder.id, Arc::clone(&defaults));

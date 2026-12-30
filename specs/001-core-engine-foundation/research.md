@@ -155,11 +155,11 @@ The candidate runtime dependencies compile with Rust 1.88 and Rust 1.101.
   contains a control character.
 - **Final pass**: The engine redacts the report again at the end of the run. A later step can capture a
   value that an earlier step shows.
-- **Text during the run**: The engine keeps redacted text that is not sanitized. It keeps up to 4,096 characters
-  of `actual`, which limits RAM use. The final pass redacts, sanitizes, and then shortens `actual` to 256
-  characters. A marker thus cannot exceed the limit, and a secret at character 256 is complete.
-- **Known limit**: If the final pass removes more than 3,800 characters from one text, part of a cut value can
-  stay visible.
+- **Text during the run**: The engine keeps redacted text that is not sanitized. It redacts `actual` and then
+  keeps up to 4,096 characters, which limits RAM use. The final pass redacts, sanitizes, and then shortens
+  `actual` to 256 characters. A marker thus cannot exceed the limit, and a secret at character 256 is complete.
+- **Known limit**: A later step can capture a value that crosses character 4,096 of an earlier `actual`. Part of
+  it can stay visible if the final pass also removes more than 3,800 characters from that text.
 - **Captured values**: The redactor also masks captured values of 6 or more characters (FR-095).
 - **Caller overrides**: CI systems often supply tokens as overrides. The `.env` length rule also applies to them.
 - **Encoded forms**: An error text can contain a URL or a JSON body. The redactor also finds the
