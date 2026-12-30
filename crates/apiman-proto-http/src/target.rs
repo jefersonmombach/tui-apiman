@@ -105,6 +105,11 @@ pub fn check_scheme(scheme: &str) -> Result<(), CoreError> {
     }
 }
 
+/// Appends one query pair, as step 7 of the URL sequence does.
+pub fn push_query(url: &mut Url, name: &str, value: &str) {
+    url.query_pairs_mut().append_pair(name, value);
+}
+
 /// Adds each query pair that has no equal pair in the URL yet.
 ///
 /// Each pair of the URL matches at most one entry. The added entries keep their order.
