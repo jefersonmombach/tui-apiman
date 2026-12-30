@@ -3,11 +3,6 @@
 //! The provider is `ring`, passed explicitly to each configuration (R3). The root list holds
 //! the default store and the custom CA file (R4).
 
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the TLS connection step uses these items")
-)]
-
 use std::collections::VecDeque;
 use std::fmt;
 use std::fs;
@@ -22,6 +17,9 @@ use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signat
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+use tokio_rustls::client::TlsStream;
 
 use crate::error;
 use crate::files::FileScope;
@@ -117,6 +115,48 @@ pub fn client_config(
     Ok(Arc::new(config))
 }
 
+/// The certificate and key paths of a PEM identity, resolved by the collection rules. A PKCS#12
+/// file is an error (FR-079).
+pub fn identity_paths(
+    certificate: &ClientCertificate,
+    scope: &FileScope,
+) -> Result<(PathBuf, PathBuf), CoreError> {
+    match &certificate.files {
+        CertificateFiles::Pem {
+            certificate,
+            private_key,
+        } => Ok((
+            scope.open_upload(certificate)?.path,
+            scope.open_upload(private_key)?.path,
+        )),
+        CertificateFiles::Pkcs12 { file } => Err(error::pkcs12(&file.display().to_string())),
+    }
+}
+
+/// Performs the TLS handshake over `stream`. A rejected certificate has its own key, and any
+/// other failure uses the generic TLS key (FR-043).
+pub async fn handshake(
+    config: Arc<ClientConfig>,
+    host: &str,
+    stream: TcpStream,
+) -> Result<TlsStream<TcpStream>, CoreError> {
+    let name = ServerName::try_from(host.to_owned()).map_err(|_| error::tls(host))?;
+    TlsConnector::from(config)
+        .connect(name, stream)
+        .await
+        .map_err(|error| {
+            let rejected = error
+                .get_ref()
+                .and_then(|source| source.downcast_ref::<rustls::Error>())
+                .is_some_and(|source| matches!(source, rustls::Error::InvalidCertificate(_)));
+            if rejected {
+                error::certificate_rejected(host)
+            } else {
+                error::tls(host)
+            }
+        })
+}
+
 /// The most TLS configurations that one executor keeps.
 pub const MAX_CONFIGS: usize = 8;
 
@@ -190,16 +230,6 @@ impl ConfigCache {
             self.entries.pop_front();
         }
         self.entries.push_back((key, config));
-    }
-
-    /// The number of cached configurations.
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// True when the cache is empty.
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
     }
 }
 
@@ -590,7 +620,7 @@ mod tests {
         )
         .unwrap();
         let mut cache = ConfigCache::default();
-        assert!(cache.is_empty());
+        assert!(cache.entries.is_empty());
         let keys: Vec<SettingsKey> = (0..=MAX_CONFIGS)
             .map(|index| {
                 // Each key names its own file, so that no two keys are equal.
@@ -602,7 +632,7 @@ mod tests {
         for key in &keys {
             cache.insert(key.clone(), Arc::clone(&config));
         }
-        assert_eq!(cache.len(), MAX_CONFIGS);
+        assert_eq!(cache.entries.len(), MAX_CONFIGS);
         assert!(cache.get(&keys[0]).is_none(), "the oldest entry is gone");
         assert!(cache.get(&keys[MAX_CONFIGS]).is_some());
     }
@@ -620,5 +650,84 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.alpn_protocols, [ALPN_HTTP1.to_vec()]);
+    }
+
+    /// A TLS server for `localhost` that answers one handshake, using the certificate of `key`.
+    async fn serve_once(
+        listener: tokio::net::TcpListener,
+        key: &rcgen::CertifiedKey<rcgen::KeyPair>,
+    ) {
+        use rustls::pki_types::PrivatePkcs8KeyDer;
+        let certificate = key.cert.der().clone();
+        let private = PrivatePkcs8KeyDer::from(key.signing_key.serialize_der());
+        // The deprecation concerns post-quantum key exchange, which this test server does not use.
+        #[expect(
+            deprecated,
+            reason = "the ring provider has no post-quantum groups, which this test does not use"
+        )]
+        let config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate], private.into())
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let (stream, _) = listener.accept().await.unwrap();
+        // The client may refuse the certificate, so this result is not checked.
+        let _ = acceptor.accept(stream).await;
+    }
+
+    #[test]
+    fn a_handshake_succeeds_with_a_trusted_root_and_is_rejected_otherwise() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+        let trusted = ca_file(dir.path());
+        fs::write(dir.path().join(&trusted), server.cert.pem()).unwrap();
+        let other = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+        fs::write(dir.path().join("other.pem"), other.cert.pem()).unwrap();
+
+        let trusted_config = client_config(
+            &settings(Some(&trusted), false, false),
+            dir.path(),
+            &[],
+            "localhost",
+            None,
+        )
+        .unwrap();
+        let other_config = client_config(
+            &settings(Some("other.pem"), false, false),
+            dir.path(),
+            &[],
+            "localhost",
+            None,
+        )
+        .unwrap();
+
+        crate::testing::block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            let (_, result) = crate::testing::join2(
+                serve_once(listener, &server),
+                handshake(trusted_config, "localhost", stream),
+            )
+            .await;
+            assert!(result.is_ok());
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            let (_, result) = crate::testing::join2(
+                serve_once(listener, &server),
+                handshake(other_config, "localhost", stream),
+            )
+            .await;
+            assert_eq!(
+                result.err().unwrap().key(),
+                "error.http.certificate_rejected"
+            );
+        });
     }
 }

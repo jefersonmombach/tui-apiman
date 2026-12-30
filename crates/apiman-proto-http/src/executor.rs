@@ -1,38 +1,51 @@
-//! The executor: deadline, connection use, and response handling.
+//! The executor: deadline, connection use, TLS, proxies, and response handling.
 //!
-//! This version sends plain HTTP requests. Redirects, cookies, TLS, and proxies are added by
-//! later steps of the plan.
+//! Redirects and cookies are added by later steps of the plan.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
 use apiman_core::error::CoreError;
 use apiman_core::protocol::{BoxFuture, ExecutionContext, ProtocolExecutor, ProtocolKind};
-use apiman_core::request::RequestModel;
+use apiman_core::request::{RequestModel, RequestOptions};
 use apiman_core::response::{ResponseBodyWriter, ResponseModel};
 use hyper::body::Body as _;
 use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request};
-use tokio::net::TcpStream;
+use rustls::ClientConfig;
+use rustls::pki_types::CertificateDer;
+use url::Url;
 
 use crate::body::UploadBody;
-use crate::connect::{Resolver, SystemResolver, tcp_connect};
+use crate::connect::{
+    Link, Proxy, ProxyEnvironment, Resolver, SystemResolver, open_tunnel, tcp_connect,
+};
 use crate::error;
 use crate::files::FileScope;
 use crate::payload::{DEFAULT_TIMEOUT, HttpRequest};
 use crate::pool::{self, DriveFailure, IdleConnection, Pool, Route, drive};
 use crate::target;
+use crate::tls::{
+    self, ConfigCache, SettingsKey, TrustSettings, client_config, identity_paths, load_identity,
+    load_system_roots, select_certificate,
+};
 
 /// Sends HTTP requests. Create one executor for each run that needs its own connections.
 pub struct HttpExecutor {
     /// Files outside the collection that the caller permits.
     permitted_paths: Vec<PathBuf>,
     /// Idle connections. The lock is never held across an await point.
-    pool: Mutex<Pool<TcpStream>>,
+    pool: Mutex<Pool<Link>>,
     resolver: Box<dyn Resolver>,
+    /// The proxy variables, read once when the executor is created.
+    proxy_env: ProxyEnvironment,
+    /// TLS configurations. The lock is never held across an await point.
+    configs: Mutex<ConfigCache>,
+    /// The operating system certificates, read at the first HTTPS request.
+    system_roots: OnceLock<Vec<CertificateDer<'static>>>,
 }
 
 impl HttpExecutor {
@@ -43,25 +56,32 @@ impl HttpExecutor {
 
     /// Also permits the given files and directories.
     pub fn with_permitted_paths(paths: impl IntoIterator<Item = PathBuf>) -> Self {
-        Self {
-            permitted_paths: paths.into_iter().collect(),
-            pool: Mutex::new(Pool::default()),
-            resolver: Box::new(SystemResolver),
-        }
+        Self::assemble(paths.into_iter().collect(), Box::new(SystemResolver))
     }
 
     /// Uses another resolver. Only the unit tests of this module need it.
     #[cfg(test)]
     fn with_resolver(resolver: Box<dyn Resolver>) -> Self {
+        Self::assemble(Vec::new(), resolver)
+    }
+
+    fn assemble(permitted_paths: Vec<PathBuf>, resolver: Box<dyn Resolver>) -> Self {
         Self {
-            permitted_paths: Vec::new(),
+            permitted_paths,
             pool: Mutex::new(Pool::default()),
             resolver,
+            proxy_env: ProxyEnvironment::from_env(),
+            configs: Mutex::new(ConfigCache::default()),
+            system_roots: OnceLock::new(),
         }
     }
 
-    fn idle(&self) -> MutexGuard<'_, Pool<TcpStream>> {
+    fn idle(&self) -> MutexGuard<'_, Pool<Link>> {
         self.pool.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn configs(&self) -> MutexGuard<'_, ConfigCache> {
+        self.configs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Runs one request. One deadline covers the checks and the whole exchange.
@@ -77,7 +97,8 @@ impl HttpExecutor {
         let scope = FileScope::new(context.collection_root.as_deref(), &self.permitted_paths);
         let exchange = async {
             let checked = HttpRequest::build(request, &scope)?;
-            self.exchange(&checked, context).await
+            self.exchange(&checked, &request.options, context, &scope)
+                .await
         };
         match tokio::time::timeout(timeout, exchange).await {
             Ok(result) => result,
@@ -89,24 +110,45 @@ impl HttpExecutor {
     async fn exchange(
         &self,
         checked: &HttpRequest,
+        options: &RequestOptions,
         context: &ExecutionContext,
+        scope: &FileScope,
     ) -> Result<ResponseModel, CoreError> {
         let url = &checked.url;
         let host = target::host_of(url).to_owned();
-        if url.scheme() == "https" {
-            // TLS arrives in a later step. No HTTPS request goes out as plain text.
-            return Err(error::tls(&host));
-        }
         let port = target::port_of(url);
+        let secure = url.scheme() == "https";
+        let base = context.collection_root.as_deref().unwrap_or(Path::new("."));
+        let started = Instant::now();
+
+        let proxy = self.proxy_for(url, options)?;
+        let tls = if secure {
+            Some(self.tls_config(options, base, &host, scope)?)
+        } else {
+            None
+        };
         let route = Route {
             origin: (url.scheme().to_owned(), host.clone(), port),
-            proxy: None,
+            proxy: proxy.as_ref().map(|proxy| (proxy.host.clone(), proxy.port)),
+            settings: tls.as_ref().map(|(key, _)| key.clone()),
         };
-        let started = Instant::now();
-        let mut connection = self.checkout(route, &host, port).await?;
+        // A plain request through a proxy names the target in absolute form, so the proxy reads
+        // the authorization. A secure request uses the tunnel and the origin form.
+        let form = match &proxy {
+            Some(proxy) if !secure => RequestForm::Absolute(proxy.authorization.clone()),
+            _ => RequestForm::Origin,
+        };
+        let dial = Dial {
+            host: host.clone(),
+            port,
+            proxy,
+            tls: tls.map(|(_, config)| config),
+        };
+
+        let mut connection = self.checkout(route, dial).await?;
         let body = checked.body.stream();
         let upload_finished = body.finished_flag();
-        let request = build_request(checked, &host, body)?;
+        let request = build_request(checked, &host, body, form)?;
 
         let response = drive(
             &mut connection.driver,
@@ -156,14 +198,67 @@ impl HttpExecutor {
         Ok(ResponseModel::new(status, headers, elapsed, body))
     }
 
+    /// The proxy of a request. It is used only when the request asks for the system proxy. The
+    /// proxy variables are checked then, also when the target does not need the proxy (FR-096).
+    fn proxy_for(&self, url: &Url, options: &RequestOptions) -> Result<Option<Proxy>, CoreError> {
+        if !options.use_system_proxy {
+            return Ok(None);
+        }
+        let matcher = self.proxy_env.matcher()?;
+        let uri: hyper::Uri = url.as_str().parse().map_err(|_| error::invalid_url())?;
+        Ok(matcher.intercept(&uri).as_ref().map(Proxy::from_intercept))
+    }
+
+    /// The TLS settings and configuration of an HTTPS request. A cached configuration is reused
+    /// when its settings key is equal (FR-052). The client certificate is the first one whose
+    /// domain matches the host (FR-078).
+    fn tls_config(
+        &self,
+        options: &RequestOptions,
+        base: &Path,
+        host: &str,
+        scope: &FileScope,
+    ) -> Result<(SettingsKey, std::sync::Arc<ClientConfig>), CoreError> {
+        let trust = TrustSettings {
+            ca_path: options
+                .ca_path
+                .as_ref()
+                .map(|path| path.display().to_string()),
+            use_default_store: options.use_default_trust_store,
+            allow_insecure: options.allow_insecure_tls,
+        };
+        let certificate = select_certificate(&options.client_certificates, host);
+        let files = certificate
+            .map(|certificate| identity_paths(certificate, scope))
+            .transpose()?;
+        let key = SettingsKey::new(
+            &trust,
+            base,
+            files
+                .as_ref()
+                .map(|(certificate, key)| (certificate.as_path(), key.as_path())),
+        );
+        if let Some(config) = self.configs().get(&key) {
+            return Ok((key, config));
+        }
+        let identity = match certificate {
+            Some(certificate) => Some(load_identity(certificate, scope)?),
+            None => None,
+        };
+        let system: &[CertificateDer<'static>] = if trust.use_default_store {
+            self.system_roots.get_or_init(load_system_roots).as_slice()
+        } else {
+            &[]
+        };
+        let config = client_config(&trust, base, system, host, identity.as_ref())?;
+        self.configs()
+            .insert(key.clone(), std::sync::Arc::clone(&config));
+        Ok((key, config))
+    }
+
     /// Takes an idle connection of the route, or opens a new one. A reused connection that is
     /// not ready is discarded.
-    async fn checkout(
-        &self,
-        route: Route,
-        host: &str,
-        port: u16,
-    ) -> Result<IdleConnection<TcpStream>, CoreError> {
+    async fn checkout(&self, route: Route, dial: Dial) -> Result<IdleConnection<Link>, CoreError> {
         let idle = self.idle().take(&route, Instant::now());
         if let Some(mut connection) = idle {
             let ready = drive(&mut connection.driver, connection.sender.ready()).await;
@@ -171,10 +266,10 @@ impl HttpExecutor {
                 return Ok(connection);
             }
         }
-        let stream = tcp_connect(self.resolver.as_ref(), host, port).await?;
-        let (sender, driver) = pool::open(stream)
+        let link = self.connect(&dial).await?;
+        let (sender, driver) = pool::open(link)
             .await
-            .map_err(|error| hyper_error(error, host))?;
+            .map_err(|error| hyper_error(error, &dial.host))?;
         Ok(IdleConnection {
             route,
             sender,
@@ -182,6 +277,51 @@ impl HttpExecutor {
             last_used: Instant::now(),
         })
     }
+
+    /// Opens the TCP connection, through the proxy if there is one. A secure target gets a
+    /// tunnel and then the TLS handshake.
+    async fn connect(&self, dial: &Dial) -> Result<Link, CoreError> {
+        let (host, port) = match &dial.proxy {
+            Some(proxy) => (proxy.host.as_str(), proxy.port),
+            None => (dial.host.as_str(), dial.port),
+        };
+        let stream = tcp_connect(self.resolver.as_ref(), host, port)
+            .await
+            .map_err(|error| match &dial.proxy {
+                Some(proxy) => error::proxy(&proxy.host, proxy.port),
+                None => error,
+            })?;
+        let stream = match &dial.proxy {
+            Some(proxy) if dial.tls.is_some() => {
+                open_tunnel(stream, &dial.host, dial.port, proxy).await?
+            }
+            _ => stream,
+        };
+        match &dial.tls {
+            Some(config) => {
+                let stream =
+                    tls::handshake(std::sync::Arc::clone(config), &dial.host, stream).await?;
+                Ok(Link::Tls(Box::new(stream)))
+            }
+            None => Ok(Link::Plain(stream)),
+        }
+    }
+}
+
+/// What one new connection needs to reach the target.
+struct Dial {
+    host: String,
+    port: u16,
+    proxy: Option<Proxy>,
+    tls: Option<std::sync::Arc<ClientConfig>>,
+}
+
+/// The form of the request line.
+enum RequestForm {
+    /// The path and query only, sent directly or through a tunnel.
+    Origin,
+    /// The full URL, sent to a proxy. The authorization of the proxy goes with it.
+    Absolute(Option<HeaderValue>),
 }
 
 impl Default for HttpExecutor {
@@ -204,27 +344,35 @@ impl ProtocolExecutor for HttpExecutor {
     }
 }
 
-/// Builds the `hyper` request: the origin form of the target, the checked headers, and the
-/// body length. `Host` comes from the URL when the caller has none.
+/// Builds the `hyper` request: the request line, the checked headers, and the body length.
+/// `Host` comes from the URL when the caller has none.
 fn build_request(
     checked: &HttpRequest,
     host: &str,
     body: UploadBody,
+    form: RequestForm,
 ) -> Result<Request<UploadBody>, CoreError> {
     let url = &checked.url;
-    let mut target_text = url.path().to_owned();
-    if let Some(query) = url.query() {
-        target_text.push('?');
-        target_text.push_str(query);
+    let uri = match &form {
+        RequestForm::Origin => {
+            let mut target_text = url.path().to_owned();
+            if let Some(query) = url.query() {
+                target_text.push('?');
+                target_text.push_str(query);
+            }
+            target_text.parse::<hyper::Uri>()
+        }
+        RequestForm::Absolute(_) => url.as_str().parse::<hyper::Uri>(),
     }
-    let uri = target_text
-        .parse::<hyper::Uri>()
-        .map_err(|_| error::invalid_url())?;
+    .map_err(|_| error::invalid_url())?;
     let mut builder = Request::builder().method(checked.method.clone()).uri(uri);
     let mut has_host = false;
     for header in &checked.headers {
         has_host |= header.name == header::HOST;
         builder = builder.header(header.name.clone(), header.value.clone());
+    }
+    if let RequestForm::Absolute(Some(authorization)) = &form {
+        builder = builder.header(header::PROXY_AUTHORIZATION, authorization.clone());
     }
     let length = checked.body.length();
     if length > 0

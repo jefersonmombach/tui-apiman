@@ -11,6 +11,8 @@ mod payload;
 mod pool;
 mod redirect;
 mod target;
+#[cfg(test)]
+mod testing;
 mod tls;
 mod ui;
 

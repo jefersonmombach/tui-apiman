@@ -13,6 +13,7 @@ use hyper::client::conn::http1::{Connection, SendRequest};
 use hyper_util::rt::TokioIo;
 
 use crate::body::UploadBody;
+use crate::tls::SettingsKey;
 
 /// The most idle connections that the pool keeps.
 pub const MAX_IDLE: usize = 16;
@@ -27,6 +28,8 @@ pub struct Route {
     pub origin: (String, String, u16),
     /// The proxy host and port, or `None` for a direct connection.
     pub proxy: Option<(String, u16)>,
+    /// The TLS settings of an HTTPS route, or `None` for HTTP.
+    pub settings: Option<SettingsKey>,
 }
 
 /// A byte stream that `hyper` can drive: plain TCP now, TLS streams later.
@@ -184,6 +187,7 @@ mod tests {
         Route {
             origin: ("http".to_owned(), "example.test".to_owned(), 80),
             proxy: proxy.map(|(host, port)| (host.to_owned(), port)),
+            settings: None,
         }
     }
 
