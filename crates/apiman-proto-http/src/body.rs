@@ -5,12 +5,20 @@
 
 #![cfg_attr(not(test), expect(dead_code, reason = "later tasks use each item"))]
 
+use std::collections::VecDeque;
 use std::fmt;
+use std::future::Future;
 use std::hash::{BuildHasher, RandomState};
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
 use apiman_core::error::CoreError;
 use apiman_core::yaml::Node;
+use hyper::body::{Body, Bytes, Frame, SizeHint};
+use tokio::fs::File;
+use tokio::io::{AsyncRead, ReadBuf};
 use url::form_urlencoded;
 
 use crate::error;
@@ -405,6 +413,154 @@ fn generate_boundary() -> String {
     format!("apiman{first:016x}{second:016x}")
 }
 
+/// The largest read of one file piece. It bounds the memory of one upload.
+const CHUNK_SIZE: u64 = 64 * 1024;
+
+/// The body of one upload. It reads each file in chunks when `hyper` asks for the next frame.
+///
+/// The stream holds no task. A dropped stream closes its files (FR-037).
+pub struct UploadBody {
+    segments: VecDeque<Segment>,
+    length: u64,
+    state: StreamState,
+}
+
+enum StreamState {
+    /// The next segment starts with the next poll.
+    Ready,
+    /// A file is being opened.
+    Opening {
+        future: Pin<Box<dyn Future<Output = io::Result<File>> + Send>>,
+        path: PathBuf,
+        size: u64,
+    },
+    /// A file is being read. `remaining` counts the bytes that the plan still needs.
+    Reading {
+        file: File,
+        path: PathBuf,
+        remaining: u64,
+    },
+}
+
+impl UploadBody {
+    fn new(segments: Vec<Segment>, length: u64) -> Self {
+        Self {
+            segments: segments.into(),
+            length,
+            state: StreamState::Ready,
+        }
+    }
+}
+
+impl Body for UploadBody {
+    type Data = Bytes;
+    type Error = CoreError;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, CoreError>>> {
+        let this = self.get_mut();
+        loop {
+            match std::mem::replace(&mut this.state, StreamState::Ready) {
+                StreamState::Ready => {
+                    let Some(segment) = this.segments.pop_front() else {
+                        return Poll::Ready(None);
+                    };
+                    match segment {
+                        Segment::Bytes(bytes) => {
+                            return Poll::Ready(Some(Ok(Frame::data(Bytes::from(bytes)))));
+                        }
+                        Segment::File { path, size } => {
+                            this.state = StreamState::Opening {
+                                future: Box::pin(File::open(path.clone())),
+                                path,
+                                size,
+                            };
+                        }
+                    }
+                }
+                StreamState::Opening {
+                    mut future,
+                    path,
+                    size,
+                } => match future.as_mut().poll(cx) {
+                    Poll::Pending => {
+                        this.state = StreamState::Opening { future, path, size };
+                        return Poll::Pending;
+                    }
+                    Poll::Ready(Ok(file)) => {
+                        this.state = StreamState::Reading {
+                            file,
+                            path,
+                            remaining: size,
+                        };
+                    }
+                    Poll::Ready(Err(error)) => {
+                        return Poll::Ready(Some(Err(io_error(&path, &error))));
+                    }
+                },
+                StreamState::Reading {
+                    mut file,
+                    path,
+                    remaining,
+                } => {
+                    if remaining == 0 {
+                        continue;
+                    }
+                    let wanted = remaining.min(CHUNK_SIZE);
+                    let mut chunk = vec![0; usize::try_from(wanted).unwrap_or(usize::MAX)];
+                    let mut buffer = ReadBuf::new(&mut chunk);
+                    match Pin::new(&mut file).poll_read(cx, &mut buffer) {
+                        Poll::Pending => {
+                            this.state = StreamState::Reading {
+                                file,
+                                path,
+                                remaining,
+                            };
+                            return Poll::Pending;
+                        }
+                        Poll::Ready(Err(error)) => {
+                            return Poll::Ready(Some(Err(io_error(&path, &error))));
+                        }
+                        Poll::Ready(Ok(())) => {
+                            let filled = buffer.filled().len();
+                            if filled == 0 {
+                                // The file is shorter than the planned length.
+                                return Poll::Ready(Some(Err(error::upload_changed(
+                                    &path.display().to_string(),
+                                ))));
+                            }
+                            chunk.truncate(filled);
+                            this.state = StreamState::Reading {
+                                file,
+                                path,
+                                remaining: remaining - filled as u64,
+                            };
+                            return Poll::Ready(Some(Ok(Frame::data(Bytes::from(chunk)))));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        SizeHint::with_exact(self.length)
+    }
+}
+
+fn io_error(path: &Path, error: &io::Error) -> CoreError {
+    CoreError::io(path, error)
+}
+
+impl BodyPlan {
+    /// Creates a new stream of this body. Each redirect step uses a new stream.
+    pub fn stream(&self) -> UploadBody {
+        UploadBody::new(self.segments(), self.length())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -563,5 +719,74 @@ mod tests {
     #[test]
     fn generated_boundaries_differ() {
         assert_ne!(generate_boundary(), generate_boundary());
+    }
+
+    fn run<T>(future: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    /// Reads every frame of a stream and returns the data bytes.
+    async fn collect(body: &mut UploadBody) -> Result<(Vec<u8>, usize), CoreError> {
+        let mut data = Vec::new();
+        let mut frames = 0;
+        while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await
+        {
+            let frame = frame?;
+            frames += 1;
+            if let Some(bytes) = frame.data_ref() {
+                data.extend_from_slice(bytes);
+            }
+        }
+        Ok((data, frames))
+    }
+
+    #[test]
+    fn stream_sends_the_file_in_chunks_with_the_exact_bytes() {
+        let base = tempfile::tempdir().unwrap();
+        let file = base.path().join("big.bin");
+        let content: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        fs::write(&file, &content).unwrap();
+        let scope = FileScope::new(None, &[base.path().to_path_buf()]);
+        let plan = BodyPlan::File {
+            file: scope.open_upload(&file).unwrap(),
+            content_type: DEFAULT_FILE_TYPE.to_owned(),
+        };
+        let mut body = plan.stream();
+        let (data, frames) = run(collect(&mut body)).unwrap();
+        assert_eq!(data, content);
+        assert!(frames > 1, "{frames} frame");
+        assert_eq!(data.len() as u64, plan.length());
+    }
+
+    #[test]
+    fn a_shorter_file_gives_upload_changed() {
+        let base = tempfile::tempdir().unwrap();
+        let file = base.path().join("short.bin");
+        fs::write(&file, b"12345").unwrap();
+        let plan = BodyPlan::File {
+            file: UploadFile {
+                path: file,
+                size: 10,
+            },
+            content_type: DEFAULT_FILE_TYPE.to_owned(),
+        };
+        let mut body = plan.stream();
+        let error = run(collect(&mut body)).unwrap_err();
+        assert_eq!(error.key(), "error.http.upload_changed");
+    }
+
+    #[test]
+    fn a_bytes_body_streams_in_one_frame() {
+        let plan = BodyPlan::Bytes {
+            bytes: b"hello".to_vec(),
+            content_type: "text/plain",
+        };
+        let mut body = plan.stream();
+        assert_eq!(body.size_hint().exact(), Some(5));
+        let (data, frames) = run(collect(&mut body)).unwrap();
+        assert_eq!((data.as_slice(), frames), (&b"hello"[..], 1));
     }
 }
