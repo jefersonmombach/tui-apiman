@@ -1,0 +1,17 @@
+info:
+  name: Users
+  type: folder
+  seq: 4
+
+request:
+  headers:
+    - name: X-Folder
+      value: users
+  auth: inherit
+  variables:
+    - name: group
+      value: users
+
+docs:
+  content: User requests.
+  type: text/markdown

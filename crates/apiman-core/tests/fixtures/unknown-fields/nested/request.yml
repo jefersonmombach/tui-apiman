@@ -1,0 +1,21 @@
+info:
+  name: Request
+  type: http
+  icon: star
+http:
+  method: GET
+  url: http://localhost
+  headers:
+    - name: Accept
+      value: "*/*"
+      enabled: true
+  auth:
+    type: akamai-edgegrid
+    accessToken: a
+    clientToken: b
+runtime:
+  variables:
+    - name: a
+      value: b
+      weight: 2
+extra: true

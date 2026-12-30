@@ -1,0 +1,85 @@
+info:
+  name: Get user
+  type: http
+  seq: 1
+  tags:
+    - smoke
+  description: Reads one user.
+
+http:
+  method: GET
+  url: "{{host}}/users/:id"
+  headers:
+    - name: X-Trace
+      value: "1"
+    - name: X-Debug
+      value: "true"
+      disabled: true
+  params:
+    - name: id
+      value: "42"
+      type: path
+  auth: inherit
+
+runtime:
+  variables:
+    - name: expected
+      value: "42"
+  scripts:
+    - type: tests
+      code: |-
+        test("status", () => {
+          expect(res.status).to.equal(200);
+        });
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+  actions:
+    - type: set-variable
+      phase: after-response
+      selector:
+        expression: res.body.id
+        method: jsonq
+      variable:
+        name: user_id
+        scope: runtime
+    - type: set-variable
+      phase: before-request
+      selector:
+        expression: req.url
+        method: jsonq
+      variable:
+        name: last_url
+        scope: collection
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+examples:
+  - name: Success
+    request:
+      url: "{{host}}/users/42"
+      method: GET
+    response:
+      status: 200
+      statusText: OK
+      headers:
+        - name: Content-Type
+          value: application/json
+      body:
+        type: json
+        data: |
+          {"id": 42}
+
+docs: |-
+  # Get user
+
+  Reads one user.
+
+app:
+  enabled: false
+  code: <p>app</p>

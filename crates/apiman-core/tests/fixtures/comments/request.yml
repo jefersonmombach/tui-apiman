@@ -1,0 +1,10 @@
+info:
+  name: Commented
+  type: http
+# The request.
+http:
+  method: GET
+  url: http://localhost # Local server.
+  headers:
+    - name: Accept
+      value: "*/*"
