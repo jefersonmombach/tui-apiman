@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/apiman-core", "crates/apiman-engine"]
+members = ["crates/apiman-core", "crates/apiman-engine", "crates/apiman-proto-http"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +9,7 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 apiman-core = { path = "crates/apiman-core" }
+apiman-proto-http = { path = "crates/apiman-proto-http" }
 granit-parser = "3.1"
 tempfile = "3"
 aho-corasick = "1"

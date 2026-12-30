@@ -57,6 +57,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "apiman-proto-http"
+version = "0.1.0"
+dependencies = [
+ "apiman-core",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

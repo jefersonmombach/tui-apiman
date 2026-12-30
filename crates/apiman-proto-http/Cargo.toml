@@ -1,0 +1,11 @@
+[package]
+name = "apiman-proto-http"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+apiman-core.workspace = true
+
+[lints]
+workspace = true
