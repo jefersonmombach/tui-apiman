@@ -1,1 +1,15 @@
 //! HTTP protocol support for apiman.
+
+mod auth;
+mod body;
+mod connect;
+mod cookies;
+mod error;
+mod executor;
+mod files;
+mod payload;
+mod pool;
+mod redirect;
+mod target;
+mod tls;
+mod ui;
