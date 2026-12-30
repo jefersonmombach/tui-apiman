@@ -9,11 +9,15 @@ apiman-core.workspace = true
 base64.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+rustls.workspace = true
+rustls-native-certs.workspace = true
+tokio-rustls.workspace = true
 percent-encoding.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "net", "rt", "time"] }
 url.workspace = true
 
 [dev-dependencies]
+rcgen.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["server"] }
 tempfile.workspace = true

@@ -1,1 +1,261 @@
 //! Trust store, client certificates, and the TLS configuration cache.
+//!
+//! The provider is `ring`, passed explicitly to each configuration (R3). The root list holds
+//! the default store and the custom CA file (R4).
+
+#![cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the TLS connection step uses these items")
+)]
+
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+use apiman_core::error::CoreError;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+
+use crate::error;
+
+/// The ALPN protocol of the executor. It speaks HTTP/1.1 only.
+const ALPN_HTTP1: &[u8] = b"http/1.1";
+
+/// The trust options of one request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrustSettings {
+    /// The custom CA file, as written in the request. `None` means no custom CA.
+    pub ca_path: Option<String>,
+    /// Adds the operating system store to the roots.
+    pub use_default_store: bool,
+    /// Turns off only the certificate check. The signature check stays active.
+    pub allow_insecure: bool,
+}
+
+/// Reads the certificate store of the operating system.
+///
+/// The executor calls this at the first HTTPS request only. Unreadable system certificates
+/// are skipped.
+pub fn load_system_roots() -> Vec<CertificateDer<'static>> {
+    rustls_native_certs::load_native_certs().certs
+}
+
+/// Reads the certificates of a CA file. A file without valid certificates is an error.
+///
+/// `base` is the directory for a relative path. The collection path rule does not apply to
+/// the CA file (FR-071).
+pub fn read_ca_file(base: &Path, path: &str) -> Result<Vec<CertificateDer<'static>>, CoreError> {
+    let not_valid = || error::ca_file(path);
+    let bytes = fs::read(base.join(path)).map_err(|_| not_valid())?;
+    let certs = CertificateDer::pem_slice_iter(&bytes)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| not_valid())?;
+    if certs.is_empty() {
+        return Err(not_valid());
+    }
+    Ok(certs)
+}
+
+/// Builds the TLS configuration of a request.
+///
+/// `system` holds the certificates of the operating system store. Pass an empty list when the
+/// default store is off. Without any root, the request needs the insecure toggle.
+pub fn client_config(
+    settings: &TrustSettings,
+    base: &Path,
+    system: &[CertificateDer<'static>],
+    host: &str,
+) -> Result<Arc<ClientConfig>, CoreError> {
+    // The deprecation concerns post-quantum key exchange, which this crate does not use. The
+    // constructor is the only public way to build the ring provider.
+    #[expect(
+        deprecated,
+        reason = "the ring provider has no post-quantum groups, which this crate does not use"
+    )]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut roots = RootCertStore::empty();
+    if let Some(path) = &settings.ca_path {
+        for certificate in read_ca_file(base, path)? {
+            roots.add(certificate).map_err(|_| error::ca_file(path))?;
+        }
+    }
+    if settings.use_default_store {
+        for certificate in system {
+            // A system certificate that rustls cannot read is skipped.
+            let _ = roots.add(certificate.clone());
+        }
+    }
+    if roots.is_empty() && !settings.allow_insecure {
+        return Err(error::no_trust_store());
+    }
+    let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
+        .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
+        .map_err(|_| error::tls(host))?;
+    let mut config = if settings.allow_insecure {
+        builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(SkipCertificateCheck { provider }))
+            .with_no_client_auth()
+    } else {
+        builder.with_root_certificates(roots).with_no_client_auth()
+    };
+    config.alpn_protocols = vec![ALPN_HTTP1.to_vec()];
+    Ok(Arc::new(config))
+}
+
+/// Accepts any server certificate, but still checks the handshake signatures.
+#[derive(Debug)]
+struct SkipCertificateCheck {
+    provider: Arc<CryptoProvider>,
+}
+
+impl ServerCertVerifier for SkipCertificateCheck {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn settings(ca: Option<&str>, default_store: bool, insecure: bool) -> TrustSettings {
+        TrustSettings {
+            ca_path: ca.map(str::to_owned),
+            use_default_store: default_store,
+            allow_insecure: insecure,
+        }
+    }
+
+    fn key_of(result: Result<Arc<ClientConfig>, CoreError>) -> &'static str {
+        result.expect_err("an error").key()
+    }
+
+    /// Writes a self-signed certificate in PEM form and returns its file name.
+    fn ca_file(dir: &Path) -> String {
+        let key = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+        fs::write(dir.join("ca.pem"), key.cert.pem()).unwrap();
+        "ca.pem".to_owned()
+    }
+
+    #[test]
+    fn no_root_gives_the_trust_error() {
+        let base = PathBuf::from(".");
+        let result = client_config(&settings(None, false, false), &base, &[], "example.test");
+        assert_eq!(key_of(result), "error.http.no_trust_store");
+    }
+
+    #[test]
+    fn no_root_is_allowed_with_the_insecure_toggle() {
+        let base = PathBuf::from(".");
+        let result = client_config(&settings(None, false, true), &base, &[], "example.test");
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn a_missing_ca_file_is_an_error_even_when_insecure() {
+        let base = PathBuf::from(".");
+        for insecure in [false, true] {
+            let result = client_config(
+                &settings(Some("missing.pem"), false, insecure),
+                &base,
+                &[],
+                "example.test",
+            );
+            assert_eq!(key_of(result), "error.http.ca_file", "{insecure}");
+        }
+    }
+
+    #[test]
+    fn an_invalid_ca_file_is_an_error_even_when_insecure() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("bad.pem"), "not a certificate").unwrap();
+        let result = client_config(
+            &settings(Some("bad.pem"), false, true),
+            dir.path(),
+            &[],
+            "example.test",
+        );
+        assert_eq!(key_of(result), "error.http.ca_file");
+    }
+
+    #[test]
+    fn a_valid_ca_file_gives_a_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = ca_file(dir.path());
+        let result = client_config(&settings(Some(&ca), false, false), dir.path(), &[], "h");
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn system_roots_are_used_when_the_default_store_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = ca_file(dir.path());
+        let system = read_ca_file(dir.path(), &ca).unwrap();
+        let result = client_config(&settings(None, true, false), dir.path(), &system, "h");
+        assert!(result.is_ok());
+        let off = client_config(&settings(None, false, false), dir.path(), &system, "h");
+        assert_eq!(key_of(off), "error.http.no_trust_store");
+    }
+
+    #[test]
+    fn the_system_store_can_be_read() {
+        // The result depends on the machine, so the test checks only that the call succeeds.
+        let _roots = load_system_roots();
+    }
+
+    #[test]
+    fn the_configuration_speaks_http_one_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = ca_file(dir.path());
+        let config =
+            client_config(&settings(Some(&ca), false, false), dir.path(), &[], "h").unwrap();
+        assert_eq!(config.alpn_protocols, [ALPN_HTTP1.to_vec()]);
+    }
+}
