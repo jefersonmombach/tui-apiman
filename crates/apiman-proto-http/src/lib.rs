@@ -13,3 +13,5 @@ mod redirect;
 mod target;
 mod tls;
 mod ui;
+
+pub use error::HTTP_ERROR_KEYS;
