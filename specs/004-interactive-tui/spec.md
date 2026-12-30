@@ -35,6 +35,7 @@ These terms have one meaning in this document:
 
 - The workspace with the collection tree, the request editor, the response viewer, and the status bar
 - Fast start that does not load the request details
+- Tools that create, rename, and delete requests and folders
 - Request tabs and fields that come from the metadata of each enabled protocol
 - Interactive runs of one request, one folder, or one collection, with live progress and cancellation
 - Response status, headers, elapsed time, size, and formatted or raw content
@@ -45,7 +46,8 @@ These terms have one meaning in this document:
 - A Git panel for status, file diffs, staging, commit, push, and pull
 - An environment selector, secret masking, and protection against unsafe control characters
 - Terminal recovery after a normal exit and after an unexpected error
-- Translated labels, menus, help text, and errors, with English as the default language
+- Translated labels, menus, help text, and errors in English, Brazilian Portuguese, and Spanish
+- English as the default language
 - Optional inclusion of the workspace, so that headless builds omit it fully
 
 ### Out of Scope
@@ -56,9 +58,26 @@ These terms have one meaning in this document:
 - cURL import, OpenAPI import, and data-driven test runs
 - User accounts, cloud sync, and telemetry
 - Release installers and distribution packages
-- Tools that create, rename, move, or delete requests, folders, and collections
+- Tools that move or sort requests and folders
+- Tools that create, rename, or delete collections
 - Edits of environment files, assertions, and variable captures
+- Several open requests at the same time
 - Git branch changes, merge conflict edits, history views, and stash operations
+
+## Clarifications
+
+### Session 2026-12-30
+
+- Q: Should users be able to create, rename, and delete requests and folders inside the workspace in this feature? → A:
+  Yes. Users can create, rename, and delete both requests and folders.
+- Q: Which languages should the workspace include when this feature is finished? → A: English, Brazilian Portuguese, and
+  Spanish.
+- Q: When a user copies a masked value, what should go to the clipboard? → A: The real value. The screen continues to
+  show the mask.
+- Q: After a run of a folder or a collection, should users be able to open the response body of each request? → A: Yes.
+  The workspace keeps the bodies of all requests until the next run, with a total size limit.
+- Q: Should users be able to keep several requests open at the same time, each with its own unsaved edits? → A: No. The
+  workspace has one open request. A switch with unsaved edits asks the user to save, discard, or cancel.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -86,6 +105,10 @@ necessary.
    save, discard, or cancel.
 5. **Given** a request file that changed on disk, **When** the user saves an edit, **Then** the workspace asks the user
    to reload, overwrite, or cancel.
+6. **Given** a selected folder, **When** the user creates a request with a name and a protocol, **Then** the new request
+   appears in that folder. The editor opens it.
+7. **Given** a folder with requests, **When** the user deletes it, **Then** the workspace shows the number of requests
+   and asks for permission first.
 
 ---
 
@@ -137,6 +160,8 @@ As a user, I want to send requests and read responses smoothly so that I can deb
    values. The file on disk does not change.
 7. **Given** a sent request that captured a token, **When** the user sends a second request, **Then** the second request
    can use the token.
+8. **Given** a completed collection run, **When** the user selects one result, **Then** the response viewer shows the
+   headers, body, and assertion results of that request.
 
 ---
 
@@ -219,7 +244,8 @@ As a user, I want localized menus and error messages so that I can understand th
 **Why this priority**: English text is sufficient for the first users. All text must still come from the translation
 system from the start.
 
-**Independent Test**: Start the workspace with a test language that has some missing entries. Examine the visible text.
+**Independent Test**: Start the workspace in each supplied language. Then use a test language that has some missing
+entries. Examine the visible text.
 
 **Acceptance Scenarios**:
 
@@ -228,6 +254,8 @@ system from the start.
 2. **Given** a missing translation entry, **When** the workspace shows that label, **Then** the English text appears.
 3. **Given** a language that is not available, **When** the workspace opens, **Then** the text is in English. The status
    bar shows a warning.
+4. **Given** an open workspace, **When** the user selects Brazilian Portuguese or Spanish as the preference, **Then**
+   the next start uses that language.
 
 ---
 
@@ -256,6 +284,11 @@ Collections and requests:
 - **Protocol not in the build**: The editor shows a notice about the unsupported protocol. The user can continue to
   browse the collection.
 - **Exit with unsaved edits**: A prompt lets the user save, discard, or cancel the exit.
+- **Name already in use**: A create or a rename shows a translated error. No existing file changes.
+- **Name with characters that a file name cannot contain**: The name stays visible as the user typed it. The file gets a
+  safe name.
+- **Folder with other files**: The confirmation for a delete also shows the number of files that are not requests.
+- **Delete of a request with unsaved edits**: The confirmation tells the user that the edits are lost.
 - **Save fails**: The workspace shows the error and keeps the edits. The file on disk stays intact.
 
 External text editor:
@@ -273,6 +306,8 @@ Responses:
   application closes.
 - **Response with one very long line**: The viewer shows only the visible part. The scroll stays smooth.
 - **Empty response body**: The viewer shows the status, the headers, and a translated notice about the empty body.
+- **Run with more response data than the total limit**: The run continues. The results without a body show a translated
+  notice.
 - **Full disk during a large response**: The run ends with a translated error. The workspace stays available.
 
 Git and clipboard:
@@ -389,7 +424,7 @@ FR-001 to FR-051 keep the numbers of the user description.
 #### Added Requirements
 
 These requirements were not in the user description. They close gaps between the description, the constitution, and
-features 001 to 003.
+features 001 to 003. FR-095 to FR-110 come from the clarifications.
 
 Start and preferences:
 
@@ -404,8 +439,8 @@ Start and preferences:
 - **FR-054**: The status bar MUST show a permanent warning while TLS verification is off.
 - **FR-055**: Start options MUST have priority over environment variables. Environment variables MUST have priority over
   saved preferences.
-- **FR-056**: Users MUST be able to save these preferences: language, clipboard mode, color use, mouse use, and RAM
-  limit.
+- **FR-056**: Users MUST be able to save these preferences: language, clipboard mode, color use, mouse use, RAM limit,
+  and total size limit of a run.
 - **FR-057**: A missing or damaged preference file MUST NOT stop the start. The workspace MUST use the default values
   and show a warning for a damaged file.
 - **FR-058**: Without an interactive terminal, the application MUST NOT open the workspace. It MUST show a translated
@@ -445,7 +480,7 @@ Runs and responses:
   have only the raw view.
 - **FR-076**: A search MUST NOT block input. Users MUST be able to cancel a search. A search in a body above the RAM
   limit MUST keep the RAM use bounded.
-- **FR-077**: The application MUST delete the temporary files of a response when a new response replaces it. It MUST
+- **FR-077**: The application MUST delete the temporary files of the kept responses when the next run starts. It MUST
   also delete them at the exit.
 
 Input and clipboard:
@@ -453,7 +488,8 @@ Input and clipboard:
 - **FR-078**: The workspace MUST supply arrow keys and Vim-style keys for navigation. In a text field, letter keys MUST
   only enter text.
 - **FR-079**: Users MUST be able to turn off mouse use, so that the terminal can select text itself.
-- **FR-080**: A copy action MUST copy the real value of a masked secret. The status message MUST NOT show the value.
+- **FR-080**: A copy action MUST copy the real value of a masked secret. The screen MUST continue to show the mask. The
+  status message MUST tell the user that the text contains a secret. It MUST NOT show the value.
 - **FR-081**: If the application cannot copy the full text, it MUST show a notice. It MUST NOT copy incomplete text.
 
 Git:
@@ -483,6 +519,45 @@ Safety, logs, and resources:
 - **FR-094**: Headless builds MUST NOT contain any part of the workspace. Without a command, a headless build MUST keep
   the behavior of feature 003.
 
+Create, rename, and delete:
+
+- **FR-095**: Users MUST be able to create a request in the collection or in a folder. They MUST be able to select one
+  of the enabled protocols. The new request MUST be the last item of its folder.
+- **FR-096**: Users MUST be able to create a folder in the collection or in a different folder.
+- **FR-097**: Users MUST be able to rename a request or a folder. A rename MUST change the name in the tree and the name
+  on disk. It MUST keep all other content and the unsaved edits.
+- **FR-098**: Users MUST be able to delete a request or a folder. The workspace MUST ask for permission before each
+  delete. The confirmation for a folder MUST show the number of files that the delete removes.
+- **FR-099**: Create and rename MUST NOT overwrite an existing file or folder.
+- **FR-100**: Create, rename, and delete MUST NOT change files outside the collection. This rule also applies to links.
+- **FR-101**: The workspace MUST NOT permit a create, a rename, or a delete during a run or a pull.
+
+Languages:
+
+- **FR-102**: The application MUST supply English (`en`), Brazilian Portuguese (`pt-BR`), and Spanish (`es`).
+- **FR-103**: Each supplied language MUST have an entry for every user-facing text of the application. This rule
+  includes the texts of the headless run command.
+- **FR-104**: The saved language preference MUST apply only to the workspace. The headless run command MUST keep the
+  language selection of feature 003.
+- **FR-105**: Accents and long labels MUST NOT cause a damaged layout. The workspace MUST shorten a label that does not
+  fit.
+
+Results of a run:
+
+- **FR-106**: After a run of a folder or a collection, users MUST be able to open the response of each request. The
+  application MUST keep these responses until the next run starts.
+- **FR-107**: The kept responses of a folder run or a collection run MUST have a total size limit. The default limit
+  MUST be 200 MiB. Users MUST be able to change it as a preference. The limit MUST NOT apply to Send.
+- **FR-108**: Above the total size limit, the application MUST first remove the oldest bodies of passed requests. It
+  MUST then remove the oldest bodies of failed requests. The other results MUST stay available.
+- **FR-109**: The RAM limit MUST apply to all kept bodies of one run together. The application MUST keep the other
+  bodies in temporary disk storage.
+
+Open request:
+
+- **FR-110**: The workspace MUST have only one open request. The prompt for unsaved edits MUST let the user save,
+  discard, or cancel. After a cancel, the open request and its edits MUST stay the same.
+
 ### Key Entities
 
 - **Workspace**: The state of one interactive session. It has one open collection, one active environment, and one
@@ -491,10 +566,9 @@ Safety, logs, and resources:
 - **Open request**: The request in the editor. It has the saved values, the edited values, and the unsaved indicator.
 - **Protocol metadata**: The description of the tabs and fields of one protocol. It also identifies the secret fields.
 - **Run**: One execution of a request, a folder, or a collection. It has a progress count, a state, and results.
-- **Response view**: The visible part of the most recent response. It has a scroll position, a view mode, and a search.
+- **Response view**: The visible part of one kept response. It has a scroll position, a view mode, and a search.
 - **Git panel state**: The branch name, the file lists, the selected diff, and the commit message.
-- **Preferences**: The saved selections of the user. They contain the language, clipboard mode, color use, mouse use,
-  and RAM limit.
+- **Preferences**: The saved selections of the user (FR-056).
 - **Session data**: The captured values and cookies of the current session. The application never writes them to disk.
 - **Log entry**: One diagnostic message with a time and a level. It contains no secret values.
 
@@ -517,8 +591,8 @@ SC-001 to SC-010 keep the numbers of the user description.
 - **SC-007**: Tests find zero secret values in the default workspace screens and in the diagnostic logs.
 - **SC-008**: Tests with hostile files, diffs, and responses find zero control characters from untrusted text on the
   screen. The layout stays correct.
-- **SC-009**: Tests confirm that every visible text has an English translation entry. With an incomplete test language,
-  the missing texts appear in English.
+- **SC-009**: Tests confirm that every visible text has an entry in English, Brazilian Portuguese, and Spanish. With an
+  incomplete test language, the missing texts appear in English.
 - **SC-010**: Headless builds contain zero interactive interface components. The headless program file is smaller than
   the interactive program file.
 - **SC-011**: The workspace shows the effect of a key or a click in less than 100 milliseconds. This limit also applies
@@ -528,7 +602,9 @@ SC-001 to SC-010 keep the numbers of the user description.
 - **SC-014**: Zero temporary files remain after a normal exit, an unexpected error, or a termination signal.
 - **SC-015**: In a save test for one changed value, the Git diff contains only the lines of that value. The test uses a
   file that the application wrote before.
-- **SC-016**: All existing tests of features 001 to 003 continue to pass.
+- **SC-016**: After a collection run with 100 MiB of response data, the RAM use for the kept bodies is at or below the
+  RAM limit.
+- **SC-017**: All existing tests of features 001 to 003 continue to pass.
 
 ## Assumptions
 
@@ -542,20 +618,17 @@ Users and environment:
 
 Scope:
 
-- The user description lists no function to create or delete requests. Users create the files with a text editor and
-  then reload the collection.
-- The workspace opens one collection and one request at a time. It keeps only the most recent response.
+- A delete is permanent. Users can get a file back only from Git or from a backup.
+- The workspace opens one collection at a time. It keeps only the responses of the most recent run.
 - The workspace does not watch the files on disk. Users reload the collection with an explicit action.
-- A folder run or a collection run shows the summary, headers, and assertion results of each request. The response body
-  is available only after Send.
-- This feature supplies only the English texts. A small test language proves the translation and the fallback. A later
-  change can add a language without a change in the workspace.
+- A later change can add a language without a change in the workspace.
+- The workspace does not read the language of the operating system. Without a selection, the language is English.
 - Shortcuts are fixed in this feature. Users cannot change them.
 
 Behavior:
 
 - The environment variables `VISUAL` and `EDITOR` select the external text editor. `VISUAL` has priority.
-- The scope includes the copy of tokens. For this reason, a copy action uses the real value of a masked secret (FR-080).
+- Other programs on the computer can read the clipboard. The workspace does not clear the clipboard after a copy.
 - The external text editor shows the real body text, because the user starts it with an explicit action.
 - Request fields show variable names and not their values. The user thus sees `{{token}}` and not the secret.
 - The constitution defines the values of the clipboard mode and the standard user directories.
@@ -568,10 +641,12 @@ Behavior:
 Dependencies on the existing features:
 
 - The collection run of feature 001 gives a report without the response body. The engine needs an addition for FR-021,
-  FR-069, FR-070, and FR-072.
+  FR-069, FR-070, FR-072, and FR-106.
 - The Git service of feature 003 cannot unstage a file. It also gives no diff for untracked files. It needs additions
   for FR-038 and FR-084.
 - The protocol metadata of feature 001 has no mark for secret fields and no rule for fields that apply. FR-059 and
   FR-060 need this addition. The HTTP metadata of feature 002 must supply the new values.
 - The collection index of feature 001 has no list of environments. FR-015 needs this addition.
+- The collection service of feature 001 can write a new request file. It cannot create, rename, or delete folders, and
+  it cannot rename or delete request files. FR-096 to FR-098 need these additions.
 - These additions MUST NOT change the results of the headless run command.

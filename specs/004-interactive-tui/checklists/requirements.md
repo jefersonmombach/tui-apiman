@@ -32,13 +32,17 @@
 ## Notes
 
 - Validation passed on the second iteration. The first iteration found four long sentences and two inexact rules.
-- FR-052 to FR-094 are not in the user description. The user must review them before the plan.
+- FR-052 to FR-110 are not in the user description. FR-095 to FR-110 come from the clarifications.
+- The user must review FR-052 to FR-094 before the plan.
 - These decisions change visible behavior and need special attention:
-  - Out of Scope: The workspace cannot create, rename, or delete requests.
-  - Assumptions: This feature supplies only the English texts.
   - FR-053: The workspace accepts the network and variable options of the headless run command.
   - FR-069: Send uses unsaved edits. FR-071: Folder runs and collection runs use the saved files.
   - FR-072: Captured values and cookies stay available during the session.
-  - FR-080: A copy action copies the real value of a masked secret.
   - FR-082: The Git panel shows the full repository and not only the collection.
+- The user confirmed these decisions in the clarification session:
+  - FR-080: A copy action copies the real value of a masked secret.
+  - FR-095 to FR-101: Users can create, rename, and delete requests and folders.
+  - FR-102: The application supplies English, Brazilian Portuguese, and Spanish.
+  - FR-106 to FR-109: The workspace keeps the response bodies of a run until the next run.
+  - FR-110: The workspace has only one open request.
 - The dependencies in the Assumptions section need additions to features 001, 002, and 003.
