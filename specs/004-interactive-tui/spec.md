@@ -298,12 +298,15 @@ Collections and requests:
   safe name.
 - **Folder with other files**: The confirmation for a delete also shows the number of files that are not requests.
 - **Delete of a request with unsaved edits**: The confirmation tells the user that the edits are lost.
+- **Literal secret in a save**: The workspace shows a translated error and keeps the edits. The user can use a variable
+  in its place, or send the request without a save.
 - **Save fails**: The workspace shows the error and keeps the edits. The file on disk stays intact.
 
 External text editor:
 
 - **Editor not configured or not found**: The workspace stays intact and shows a translated error.
 - **Editor exits with an error code**: The workspace keeps the previous body text and tells the user.
+- **Request without a text body**: The workspace shows a translated notice and does not start the editor.
 - **Editor gives text that is not valid**: The workspace keeps the previous body text and shows a translated error.
 - **Run in progress during external editing**: The run continues. The workspace shows the result after the editor
   closes.
@@ -362,9 +365,10 @@ FR-001 to FR-051 keep the numbers of the user description.
 - **FR-012**: Users MUST be able to edit request fields, headers, parameters, and body text in the workspace.
 - **FR-013**: A modified request MUST have an unsaved indicator until the user saves the request or discards the edits.
 - **FR-014**: The workspace MUST warn the user before it discards unsaved edits. This rule applies when the user selects
-  a different request, opens a different collection, or quits.
+  a different request, creates a request, opens a different collection, or quits.
 - **FR-015**: Users MUST be able to select the active environment from the environments of the collection.
-- **FR-016**: Users MUST be able to open the current request body in their external text editor.
+- **FR-016**: Users MUST be able to open the current request body in their external text editor. If the request shows
+  several text bodies, the selected one MUST open. Without a selected one, the first one MUST open.
 - **FR-017**: The workspace MUST release the screen and the keyboard while the external text editor runs. It MUST
   restore the workspace when the editor closes.
 
@@ -433,7 +437,8 @@ FR-001 to FR-051 keep the numbers of the user description.
 #### Added Requirements
 
 These requirements were not in the user description. They close gaps between the description, the constitution, and
-features 001 to 003. FR-095 to FR-110 come from the clarifications.
+features 001 to 003. FR-095 to FR-110 come from the clarifications. FR-111 comes from the analysis of the
+tasks.
 
 Start and preferences:
 
@@ -469,7 +474,7 @@ Editing and saving:
 - **FR-064**: If the file changed on disk after the load, the workspace MUST let the user reload, overwrite, or cancel.
 - **FR-065**: If a save deletes YAML comments, the workspace MUST ask the user for permission first.
 - **FR-066**: Users MUST be able to reload the collection from disk. The reload MUST keep the selection, the open
-  folders, and the unsaved edits.
+  folders, and the unsaved edits. An open request without unsaved edits MUST show the new content of its file.
 - **FR-067**: The temporary file for the external text editor MUST be accessible only to the current user. The
   application MUST delete it after the editor closes.
 - **FR-068**: The workspace MUST insert pasted text as text. It MUST NOT use pasted characters as shortcuts.
@@ -525,8 +530,9 @@ Safety, logs, and resources:
 - **FR-092**: The workspace MUST draw the screen only after an event or a state change. A progress animation MUST run
   only during the related operation.
 - **FR-093**: The workspace MUST NOT start network access without an action from the user.
-- **FR-094**: Headless builds MUST NOT contain any part of the workspace. Without a command, a headless build MUST keep
-  the behavior of feature 003.
+- **FR-094**: Headless builds MUST NOT contain any part of the workspace. The translated texts are the only exception,
+  because all builds use the same translation files. Without a command, a headless build MUST keep the behavior of
+  feature 003.
 
 Create, rename, and delete:
 
@@ -541,7 +547,12 @@ Create, rename, and delete:
   delete. The confirmation for a folder MUST show the number of files that the delete removes.
 - **FR-099**: Create and rename MUST NOT overwrite an existing file or folder.
 - **FR-100**: Create, rename, and delete MUST NOT change files outside the collection. This rule also applies to links.
-- **FR-101**: The workspace MUST NOT permit a create, a rename, or a delete during a run or a pull.
+- **FR-101**: The workspace MUST NOT permit conflicting actions at the same time. It MUST show a notice for each action
+  that it does not permit. These rules apply:
+  - During a run or a pull, users cannot create, rename, or delete items.
+  - During a run, users cannot start a pull or change the environment.
+  - During a pull, users cannot start a run.
+  - During a run or a Git action, users cannot reload the collection or open a different collection.
 
 Languages:
 
@@ -568,6 +579,15 @@ Open request:
 
 - **FR-110**: The workspace MUST have only one open request. The prompt for unsaved edits MUST let the user save,
   discard, or cancel. After a cancel, the open request and its edits MUST stay the same.
+
+Literal secrets:
+
+- **FR-111**: A save MUST NOT add or change a literal secret in a request file. This rule applies to each secret field
+  and to each sensitive header. These rules also apply:
+  - A value without a variable name, for example without `{{token}}`, is a literal secret. An empty value is not.
+  - The workspace MUST show a translated error with the field name and MUST keep the edits.
+  - A literal secret that is already in the file MUST NOT prevent a save of other values.
+  - Send MUST accept a literal secret, because it writes no file.
 
 ### Key Entities
 
@@ -650,6 +670,11 @@ Behavior:
 - Some terminals ignore a remote clipboard request and give no answer. The workspace cannot find this failure.
 - The default RAM limit stays 10 MiB (FR-024 of feature 001).
 - Git actions use the time limit and the credential rules of feature 003. A password prompt is never possible.
+- A search ignores the case of ASCII letters only. Users can go to the first 10,000 matches. The workspace only counts
+  the other matches.
+- The formatted view applies only when its text is at most 4 times the size of the body. Other bodies have the raw view.
+- The external text editor and the local clipboard accept at most 32 MiB of text. The remote clipboard accepts at most
+  74,994 bytes of encoded text.
 
 Dependencies on the existing features:
 

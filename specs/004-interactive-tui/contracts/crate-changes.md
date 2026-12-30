@@ -35,13 +35,15 @@ pub trait ProtocolExecutor: Send + Sync {
 impl RequestDocument {
     /// The node at a descriptor path. A `settings.` path starts at the file root.
     pub fn field(&self, path: &str) -> Option<&Node>;
+    /// The node at the same path in the saved file. A new document has none.
+    pub fn saved_field(&self, path: &str) -> Option<&Node>;
     /// Changes or removes a node, and reads the model again. An error changes nothing.
     pub fn set_field(&mut self, path: &str, value: Option<Node>) -> Result<(), CoreError>;
     pub fn is_modified(&self) -> bool;
 }
 
 impl Collection {
-    /// The nearest directory with an `opencollection.yml` file, or `start`.
+    /// The nearest directory with an `opencollection.yml` file, or `start`. `start` must be a directory.
     pub fn find_root(start: &Path) -> PathBuf;
     /// The environment names, sorted. It reads only the directory.
     pub fn environments(&self) -> Result<Vec<String>, CoreError>;
@@ -58,7 +60,8 @@ impl Collection {
 
 - After a successful create, rename, or delete, the caller must scan the collection again.
 - `allow_overwrite` has no effect on the name check of `rename`. An existing name always gives `NameInUse`.
-- The CLI uses `find_root` in place of its own search. The result is the same.
+- The CLI uses `find_root` in place of its own search. The result is the same. For a path to a file, the CLI supplies
+  the parent directory of the file.
 - `RequestDocument` gets one more function, `rebase`. After a rename, it gives the open document the new path, name, and
   fingerprint. It keeps the unsaved edits (FR-097).
 

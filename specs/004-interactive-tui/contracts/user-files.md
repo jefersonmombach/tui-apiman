@@ -38,7 +38,24 @@ run_size_limit: 209715200
 - Each entry is one line: `<UTC time> <level> <event> <name>=<value> ...`
 - Example: `2026-12-30T10:00:00Z INFO run_finished status=passed steps=12 duration_ms=840`
 - An entry never contains a body, a header value, a variable value, or a URL.
+- The value `error` is the translation key of the error. It is not the translated text.
 - If a write fails, the workspace stops the file log and shows one warning. The log viewer continues to work.
+
+The workspace writes only these events:
+
+| Event | Level | Values |
+|-------|-------|--------|
+| `workspace_started` | Info | `version` |
+| `workspace_stopped` | Info | `reason` |
+| `start_warning` | Warning | `error` |
+| `collection_scanned` | Info | `items`, `duration_ms` |
+| `file_failed` | Error | `operation`, `path`, `error` |
+| `run_finished` | Info | `status`, `steps`, `duration_ms` |
+| `step_failed` | Warning | `request`, `error` |
+| `editor_failed` | Warning | `error` |
+| `clipboard_failed` | Warning | `error` |
+| `git_finished` | Info | `action`, `duration_ms` |
+| `git_failed` | Error | `action`, `error` |
 
 ## Temporary files
 

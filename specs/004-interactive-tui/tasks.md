@@ -76,18 +76,19 @@ order of the plan. Each phase ends with a checkpoint.
   - Follow `FieldCondition.payload_path`, `FieldCondition.values`, `EntryChoice.key`, and `EntryChoice.options` in `data-model.md`.
   - Add `ProtocolExecutor::clear_session` with an empty default.
   - Add neutral values to the constructors in `crates/apiman-proto-http/src/ui.rs` and `crates/apiman-engine/tests/registry.rs`.
-- [ ] T006 [P] Add `field`, `set_field`, and `is_modified` to `crates/apiman-core/src/collection/document.rs` with the signatures of `crate-changes.md` (R5, FR-062).
+- [ ] T006 [P] Add `field`, `saved_field`, `set_field`, and `is_modified` to `crates/apiman-core/src/collection/document.rs` with the signatures of `crate-changes.md` (R5, FR-062, FR-111).
   - A path with the prefix `settings.` starts at the file root. Each other path starts in the section of the protocol.
   - For a list of variants, use the rule of `select_variant` in `crates/apiman-proto-http/src/body.rs`. The value is below the `body` key of the variant.
   - After a change, call `read_model` again. For an error, restore the old tree and the old model.
   - Set `saved_tree` in the same way as `set_model`. The document is not modified when both trees are equal.
-- [ ] T007 [P] Add `find_root` and `environments` to `crates/apiman-core/src/collection/mod.rs` with the rules of `crate-changes.md`. A missing `environments` directory gives an empty list. Use `find_root` in `crates/apiman-cli/src/target.rs` in place of its own search (FR-015, FR-052).
+- [ ] T007 [P] Add `find_root` and `environments` to `crates/apiman-core/src/collection/mod.rs` with the rules of `crate-changes.md`. A missing `environments` directory gives an empty list. Use `find_root` in `crates/apiman-cli/src/target.rs` in place of its own search. For a file, supply its parent directory (FR-015, FR-052).
 - [ ] T008 [P] Add `spans` and `longest_pattern` to `crates/apiman-core/src/redact.rs` with the rules of `crate-changes.md`. Change `text` so that it uses `spans`. Its output must stay the same. Unit tests cover overlap, secrets side by side, bytes that are not UTF-8, and a second call with the same list (R9, FR-088).
 - [ ] T009 Write `crates/apiman-core/tests/fields.rs` with the fixtures in `crates/apiman-core/tests/fixtures/`. Depends on T006. Test these items:
   - Read, change, add, and remove a value in the protocol section, in the header list, and in `settings`
   - A list of body variants with and without a selected variant
   - An invalid value, which gives an error and changes nothing
   - A second change back to the old value, after which `is_modified` is false
+  - `saved_field` before a change, after a change, after a save, and for a new document
   - A save after one change. All other lines of the file stay the same, also unknown fields.
 - [ ] T010 [P] Supply the new descriptor values in `crates/apiman-proto-http/src/ui.rs` with the table of `crate-changes.md`. Extend the unit tests: each condition names an existing choice field, and exactly three fields are secret. Labels, kinds, and order do not change (FR-059, FR-060). Depends on T005.
 - [ ] T011 [P] Implement `clear_session` in `crates/apiman-proto-http/src/executor.rs`. Delete the cookies and the idle connections, but keep the TLS configurations. Add a function to `crates/apiman-proto-http/src/cookies.rs` for this step. Extend `crates/apiman-proto-http/tests/requests.rs`: after the call, the server receives no cookie and sees a new connection (FR-072). Depends on T005.
@@ -138,6 +139,7 @@ terminal.
 - [ ] T019 [P] [US6] Implement the logger in `crates/apiman-tui/src/log.rs` with the "Logs" section of `user-files.md` (R14). Depends on T016 and T017.
   - Follow `LogEntry.time`, `LogEntry.level`, `LogEntry.event`, and `LogEntry.values` in `data-model.md` (FR-091).
   - Keep the last 1000 entries in RAM for the log viewer. Rename the file above 1 MiB (FR-046, FR-090).
+  - Accept only the events of the table in `user-files.md`. `update()` writes an entry only through an effect.
   - Unit tests check the line format, the mode `0600`, the rename step, and a failed write.
 - [ ] T020 [P] [US6] Implement `TerminalGuard`, the panic hook, and `suspend` and `resume` in `crates/apiman-tui/src/terminal.rs` (R4, FR-048). Add `ratatui` and `crossterm` with the features of R2.
   - Use the restore sequence of R4 in one function. The guard and the panic hook both call it. An atomic flag permits only one call.
@@ -145,9 +147,9 @@ terminal.
   - The panic hook restores the terminal and then calls the original hook. It prints a stack trace if the original hook printed none.
   - Do not start mouse capture when `Preferences.mouse` is off. The rule is in `data-model.md` (FR-079).
 - [ ] T021 [US6] Implement `AppState`, `Action`, `Effect`, and `update` in `crates/apiman-tui/src/app/` with the files `mod.rs`, `state.rs`, `action.rs`, and `update.rs` (R3). Depends on T017, T018, and T019.
-  - Follow `AppState.workspace`, `AppState.focus`, `AppState.overlay`, `AppState.status`, `AppState.preferences`, `AppState.revealed`, and `AppState.generation` in `data-model.md`.
+  - Follow `AppState.workspace`, `AppState.focus`, `AppState.overlay`, `AppState.status`, `AppState.preferences`, `AppState.revealed`, and `AppState.generations` in `data-model.md`.
   - Follow `Workspace.collection`, `Workspace.environment`, and `Workspace.session` in `data-model.md`. Later tasks add the other fields.
-  - `update` returns a list of effects and tells if the screen changed. It ignores a message with an old generation number.
+  - `update` returns a list of effects and tells if the screen changed. It ignores a message with an old generation number of the same task type. A unit test starts a search during a run and confirms that the run messages still apply.
   - Implement the actions quit, next panel, previous panel, resize, and close overlay (FR-005).
 - [ ] T022 [US6] Implement the key table in `crates/apiman-tui/src/input/keys.rs` and the event conversion in `crates/apiman-tui/src/input/mod.rs` (R10, FR-027). Depends on T021.
   - One static row has the key, the context, the action, and the key of the help text. Add only the rows of the existing actions.
@@ -173,17 +175,20 @@ terminal.
   - Put `catch_unwind` around the workspace. At the return, set the original panic hook again.
   - A collection error shows `tui.error.no_collection` or the translated scan error in the workspace.
   - Set `RunOptions.temp_dir` to the `tmp` directory of `user-files.md`. Create it before the first run.
+  - Log `workspace_started`, `workspace_stopped`, and one `start_warning` for each item of `Launch.warnings` (FR-046).
 - [ ] T029 [US6] Extend the parser in `crates/apiman-cli/src/args.rs` with the "Commands" and "Flags without a command" sections of `cli-changes.md` (FR-053).
   - Replace `FlagSpec::run_only` with a scope: all commands, run and workspace, only run, or only workspace.
   - Add `--collection` and `Command::Workspace`. Move the shared fields of `RunCommand` to one structure that both commands use.
   - Without the `tui` feature, keep each result and each exit code of feature 003.
+  - Until T030, `crates/apiman-cli/src/app.rs` prints the main help for `Command::Workspace`. All existing tests thus pass.
 - [ ] T030 [US6] Create `crates/apiman-cli/src/workspace.rs`, and connect it in `crates/apiman-cli/src/app.rs` and `src/main.rs` with `#[cfg(feature = "tui")]`. Depends on T028 and T029.
   - Load the preferences first, and then select the locale. Obey the priority order of FR-055 for the locale, the color, and the RAM limit.
   - Share the file checks and the option conversion of `crates/apiman-cli/src/run.rs`. A failed check gives exit code 1.
-  - Find the root with `Collection::find_root`. Without `--collection`, start in the current directory (R16, FR-001, FR-052).
+  - Find the root with `Collection::find_root`. If `--collection` names a file, supply its parent directory. Without `--collection`, start in the current directory (R16, FR-001, FR-052).
   - `TERM=dumb` sets `Launch.allow_color` to false and does not prevent the start.
   - Return the exit codes of "Exit codes of the workspace" in `cli-changes.md`.
-- [ ] T031 [US6] Change `crates/apiman-cli/src/help.rs` with the last rules of "Commands" in `cli-changes.md`. Only a headless build shows `cli.help.notice`. Add the new `cli.help.*` texts to `crates/apiman-core/i18n/en.yml` and to `KEYS` in `crates/apiman-cli/src/locale.rs`. In `crates/apiman-cli/tests/usage.rs`, limit the test of the help without a command to headless builds. Add tests for `--collection`, `run --collection`, and a shared flag without a command (S3, FR-094). Depends on T030.
+  - In `crates/apiman-cli/tests/usage.rs`, limit the test of the help without a command to headless builds (S3). The tests of `--help` and `-h` stay in all builds. This change must be in the same commit, because the old test fails after this task.
+- [ ] T031 [US6] Change `crates/apiman-cli/src/help.rs` with the last rules of "Commands" in `cli-changes.md`. Only a headless build shows `cli.help.notice`. Add the new `cli.help.*` texts to `crates/apiman-core/i18n/en.yml` and to `KEYS` in `crates/apiman-cli/src/locale.rs`. In `crates/apiman-cli/tests/usage.rs`, expect the notice only in headless builds. Add tests for `--collection`, `run --collection`, and a shared flag without a command (FR-094). Depends on T030.
 
 ### Tests for User Story 6
 
@@ -193,8 +198,8 @@ terminal.
   - Use one of the built-in protocol identifiers for the fake protocol. `RequestDocument::save` rejects all other identifiers.
   - Add a counting allocator that counts for each thread. It gives the total bytes and the peak.
 - [ ] T033 [P] [US6] Write `crates/apiman-tui/tests/layout.rs`. Test the four areas at 80 columns and 24 rows, the resize message, and the return to the layout. Test the focus mark and the TLS warning without color. Test long names and wide characters (FR-003, FR-007, FR-051, FR-054, FR-105). Depends on T032.
-- [ ] T034 [P] [US6] Write `crates/apiman-tui/tests/safety.rs`. Use a collection name, an environment name, and an error text with control characters and secrets. Confirm that the screen contains no control character and no secret. Search the log file and the log viewer for the same secrets (SC-007, SC-008, FR-042, FR-044, FR-091). Depends on T032.
-- [ ] T035 [P] [US6] Write `crates/apiman-tui/tests/panic.rs` for Unix only (SC-006). The test starts its own program again in a pseudo-terminal. The child enters the workspace mode and causes a panic on the UI thread or on a second thread. Confirm the terminal mode, the end of the alternate screen, the error text, and the stack trace. Add `rustix` as a Unix development dependency. Depends on T032.
+- [ ] T034 [P] [US6] Write `crates/apiman-tui/tests/safety.rs`. Use a collection name, an environment name, and an error text with control characters and secrets. Confirm that the screen contains no control character and no secret. Confirm that the log file contains entries. Then search the log file and the log viewer for the same secrets (SC-007, SC-008, FR-042, FR-044, FR-091). Depends on T032.
+- [ ] T035 [P] [US6] Write `crates/apiman-tui/tests/panic.rs` for Unix only (SC-006). The test starts its own program again in a pseudo-terminal. The child enters the workspace mode and causes a panic on the UI thread or on a second thread. Confirm the terminal mode, the end of the alternate screen, the error text, and the stack trace. Add `rustix` as a Unix development dependency. Put the pseudo-terminal functions into `crates/apiman-tui/tests/support/mod.rs`, because T082 also uses them. Depends on T032.
 - [ ] T036 [P] [US6] Write `crates/apiman-tui/tests/frames.rs`. Confirm zero frames during 10 seconds without an event, with the paused clock of Tokio. Confirm one frame after several waiting events (SC-013, FR-092). Depends on T032.
 - [ ] T037 [US6] Move the pseudo-terminal code of `crates/apiman-cli/tests/output.rs` to `crates/apiman-cli/tests/support/mod.rs`. Write `crates/apiman-cli/tests/workspace.rs` for Unix only, with `required-features = ["tui", "http"]` in `crates/apiman-cli/Cargo.toml`. Depends on T031. Test these items:
   - `Ctrl+Q` with exit code 0, and each signal of R4 with exit code 1. The terminal mode is the same as before the start (SC-006).
@@ -225,7 +230,7 @@ terminal.
   - Follow the steps of "Rename of a request" and "Rename of a folder" in R6. After a failure, the old item stays complete.
   - A rename that deletes YAML comments gives `CommentLoss` without `allow_comment_loss` (FR-065).
   - `rebase` gives an open document the new path, name, and fingerprint. It keeps the unsaved edits.
-- [ ] T040 [US1] Add `delete_preview` and `delete` to `crates/apiman-core/src/collection/manage.rs`. Follow `DeletePreview.requests` and `DeletePreview.other_files` in `data-model.md`. For a link, delete the link and not its target (FR-098, FR-100). Depends on T038.
+- [ ] T040 [US1] Add `delete_preview` and `delete` to `crates/apiman-core/src/collection/manage.rs`. Follow `DeletePreview.requests` and `DeletePreview.other_files` in `data-model.md`. The sum of both values is the number of files that the delete removes. For a link, delete the link and not its target (FR-098, FR-100). Depends on T038.
 - [ ] T041 [US1] Write `crates/apiman-core/tests/manage.rs`. Depends on T039 and T040. Test these items:
   - Create in the root and in a folder, with `seq`, without `seq`, and with a mixed folder. No other file changes.
   - Names with `/`, reserved Windows names, `folder`, `environments`, an empty name, and Unicode characters
@@ -240,9 +245,9 @@ terminal.
   - Show the marks for folders and errors. An empty collection shows a `tui.notice.*` text.
   - Add the movement keys, `<`, `>`, `Ctrl+T`, and `/`. The find step uses a `TextInput` and the names of the index only.
   - `render` reads only the visible rows.
-- [ ] T044 [P] [US1] Implement the file tasks in `crates/apiman-tui/src/tasks/mod.rs` and `crates/apiman-tui/src/tasks/files.rs`. The tasks open, save, scan, create, rename, and delete with `spawn_blocking`. Each result is one message with its generation number (R3, FR-009). Depends on T039 and T040.
+- [ ] T044 [P] [US1] Implement the file tasks in `crates/apiman-tui/src/tasks/mod.rs` and `crates/apiman-tui/src/tasks/files.rs`. The tasks open, save, scan, create, rename, and delete with `spawn_blocking`. Each result is one message with its task type and generation number. Log `collection_scanned` and `file_failed` (R3, FR-009, FR-046). Depends on T039 and T040.
 - [ ] T045 [US1] Implement the open request in `crates/apiman-tui/src/app/editor.rs` (R5, FR-010, FR-110). Depends on T042, T043, and T044.
-  - Follow `Workspace.open`, `OpenRequest.path`, `OpenRequest.document`, `OpenRequest.modified`, `OpenRequest.tab`, `OpenRequest.field`, `OpenRequest.drafts`, and `OpenRequest.input` in `data-model.md`.
+  - Follow `Workspace.open`, `OpenRequest.path`, `OpenRequest.document`, `OpenRequest.modified`, `OpenRequest.tab`, `OpenRequest.field`, `OpenRequest.list_entry`, `OpenRequest.offset`, `OpenRequest.drafts`, and `OpenRequest.input` in `data-model.md`.
   - Build the tabs and the fields from `ExecutorRegistry::descriptor`. Without a descriptor, show the notice of FR-011.
   - Show a field only when its `FieldCondition` is true. Keep the text of hidden fields in the drafts (FR-060).
   - Write a field with `set_field` when its edit ends. Also write before a save, a Send, and a prompt.
@@ -254,15 +259,18 @@ terminal.
   - The panel title shows the request name and the mark `*` for unsaved edits (FR-013).
 - [ ] T048 [US1] Implement the save steps in `crates/apiman-tui/src/app/save.rs` with "State transitions" of `data-model.md`. Depends on T025 and T046.
   - `WriteConflict` opens the dialog with reload, overwrite, and cancel (FR-064). `CommentLoss` opens the dialog of FR-065.
+  - Before the write, compare each field with the `secret` flag and each header of `Redactor::is_sensitive_header` with `saved_field`. A new or changed value without a variable name stops the save with `tui.error.secret_literal` (FR-111).
   - Each other error keeps the edits and shows the translated text. A deleted file permits a new write.
-  - The prompt for unsaved edits holds one waiting action: a different request, a different collection, or quit (FR-014).
+  - The prompt for unsaved edits holds one waiting action: a different request, a new request, a different collection, or quit (FR-014).
   - After "save", the waiting action continues only when the save succeeds.
 - [ ] T049 [US1] Implement the reload (`Ctrl+R`) and the change of the collection (`Ctrl+O`) in `crates/apiman-tui/src/app/collection.rs`. Depends on T048.
   - A reload keeps the selection, the open folders, and the unsaved edits by relative path (FR-066).
+  - An open request without unsaved edits loads its file again. With unsaved edits, it keeps the old fingerprint, so that a save finds the conflict (FR-064, FR-066).
   - A deleted request file gives a warning, and the edits stay in the editor.
   - A different collection gets a new `GitClient` and clears the session with `RunSession::clear` and `clear_sessions` (FR-072).
 - [ ] T050 [US1] Implement create, rename, and delete in `crates/apiman-tui/src/app/manage.rs` with the tree keys of `workspace-ui.md`. Depends on T048.
   - The name dialog lets the user select one protocol from `ExecutorRegistry::descriptors`. A name error keeps the dialog open (FR-095).
+  - For a new request, show the prompt of T048 before the name dialog. After a cancel, create no file (FR-014).
   - After a create, scan the collection again and open the new request. A rename keeps the unsaved edits with `rebase` (FR-097).
   - The delete dialog shows the counts of `DeletePreview`. It also warns about unsaved edits (FR-098).
 - [ ] T051 [P] [US1] Implement the environment selector (`F4`) in `crates/apiman-tui/src/app/environment.rs` and `crates/apiman-tui/src/render/environment.rs` with `Collection::environments`. A change clears `Workspace.session` and the state of the executors. It also replaces the file of `--env` with a path (FR-015, FR-072). Depends on T045.
@@ -275,12 +283,15 @@ terminal.
   - A request without a descriptor, and a damaged request file (FR-011)
   - One changed value, which changes only its line in the file (SC-015, FR-062)
   - A save of a masked field, after which the file contains no mask marker (FR-063)
+  - A save with a new literal secret in a secret field and in a sensitive header, which gives an error and changes no file (FR-111)
+  - A save of a different value in a file that already contains a literal secret, and a save with `Bearer {{token}}` (FR-111)
   - Each row of "State transitions" in `data-model.md`, also with a failed save
   - A paste of letters in a text field and outside a text field (FR-068)
-  - A reload with unsaved edits, and a deleted request file (FR-066)
+  - A reload with unsaved edits, a reload without edits after a file change, and a deleted request file (FR-066)
+  - The start, after which no request is loaded (SC-001)
   - The selection of one request, after which only this request is loaded (FR-009)
   - A change of the environment, which the status bar shows (FR-004, FR-015)
-- [ ] T054 [P] [US1] Write `crates/apiman-tui/tests/manage.rs`. Test create, rename, and delete with the keys only. Test a name in use, a rename with unsaved edits, the counts in the delete dialog, and cancel in each dialog (FR-095 to FR-099). Depends on T050.
+- [ ] T054 [P] [US1] Write `crates/apiman-tui/tests/manage.rs`. Test create, rename, and delete with the keys only. Test a name in use, a rename with unsaved edits, the counts in the delete dialog, and cancel in each dialog. Test a create with unsaved edits, with each choice of the prompt (FR-014, FR-095 to FR-099). Depends on T050.
 - [ ] T055 [P] [US1] Extend `crates/apiman-tui/tests/safety.rs` with hostile folder names, request names, field values, and a secret field. Test the reveal action, a second key press, and a change of the item (FR-043, FR-089, SC-007, SC-008). Depends on T052.
 - [ ] T056 [P] [US1] Extend `crates/apiman-tui/tests/frames.rs`. Compare the bytes that one frame allocates for a tree with 50 and with 5000 rows. The values must be equal for the same visible rows (FR-022). Depends on T052.
 - [ ] T057 [P] [US1] Extend `crates/apiman-tui/tests/panic.rs` with a descriptor that causes a panic when a request opens. Depends on T052.
@@ -311,14 +322,15 @@ terminal.
   - The thread has its own current-thread runtime. It receives the session for a run and returns it at the end.
   - Its `StepObserver` puts each response into an `Arc` and sends one message for each step. It never blocks.
   - An animation timer runs only during a run. The progress shows the completed count and the total count (FR-019, FR-092).
+  - Log `run_finished` and `step_failed` (FR-046).
 - [ ] T065 [US3] Implement Send (`F5`), run (`F6`), and cancel (`Ctrl+C`) in `crates/apiman-tui/src/app/runs.rs`. Depends on T048 and T064.
   - Follow `Workspace.run`, `RunState.kind`, `RunState.completed`, `RunState.total`, `RunState.cancel`, and `RunState.started` in `data-model.md`.
   - Send supplies the open document as the draft and writes no file (FR-069). A folder run uses the saved files and shows the notice of FR-071.
-  - A second run command shows a notice (FR-073). Create, rename, delete, and an environment change are not permitted during a run (FR-101).
+  - A second run command shows a notice (FR-073). During a run, refuse a create, a rename, a delete, an environment change, a reload, and a different collection with a notice (FR-101).
   - The start of a run deletes all kept responses (FR-077). A cancel keeps the results of the completed steps (FR-020).
   - The exit path of `crates/apiman-tui/src/runtime.rs` cancels the run and drops the store before the terminal returns (SC-014).
 - [ ] T066 [US3] Implement `ResponseView` in `crates/apiman-tui/src/app/response_view.rs` and the panel in `crates/apiman-tui/src/render/response.rs`. Depends on T060, T061, and T065.
-  - Follow `ResponseView.entry`, `ResponseView.tab`, `ResponseView.mode`, `ResponseView.kind`, `ResponseView.index`, `ResponseView.window`, `ResponseView.top`, and `ResponseView.left` in `data-model.md`.
+  - Follow `ResponseView.entry`, `ResponseView.tab`, `ResponseView.mode`, `ResponseView.kind`, `ResponseView.index`, `ResponseView.window`, `ResponseView.top`, `ResponseView.left`, and `ResponseView.selected` in `data-model.md`.
   - Show the request name, the status, the time, the size, the headers, the body, and the assertion results (FR-021, FR-074).
   - Show a notice for a binary body, an empty body, and a removed body (FR-025, FR-108). `v` changes the view (FR-075).
   - Use the redactor of the stored result. The reveal action of T052 also applies to the headers and the body.
@@ -337,6 +349,7 @@ terminal.
   - A run with 100 MiB of data, whose bodies in RAM stay at or below the RAM limit (SC-016)
   - A run above the total limit, with the delete order of FR-108
   - Zero calls of the executor before the first Send (FR-093)
+  - A create, a rename, a delete, an environment change, `Ctrl+R`, and `Ctrl+O` during a run, which each show a notice and change nothing (FR-101)
 - [ ] T070 [P] [US3] Write `crates/apiman-tui/tests/viewer.rs`. Depends on T068. Test these items:
   - The scroll to the end of a body on disk, a very long line, a binary body, and an empty body
   - The formatted view and the raw view, and the search with next and previous
@@ -349,6 +362,8 @@ terminal.
   - Compare the bytes of one frame for a small body and a large body.
   - Measure the time from a key to the frame during a run and during a search. Mark this test with `#[ignore]` (SC-011).
   - Cause a panic in the executor on the engine thread (SC-006).
+  - Cause a panic while the store keeps a body on disk. Confirm zero files in the `tmp` directory (SC-014).
+  - After a run with a failed step, confirm the `step_failed` entry and search the log for secrets (SC-007).
 - [ ] T072 [US3] Extend `crates/apiman-cli/tests/workspace.rs` with the HTTP mock server. Send one request, and close the workspace during a slow request with `Ctrl+Q` and with `SIGTERM`. Confirm the exit code, the terminal mode, and zero temporary files (SC-014). Depends on T058 and T068.
 
 **Checkpoint**: The three P1 stories are complete. This is the MVP of the workspace.
@@ -386,6 +401,8 @@ terminal.
 ### Implementation for User Story 4
 
 - [ ] T079 [P] [US4] Implement `crates/apiman-tui/src/external_editor.rs`, and connect `Ctrl+E` in `crates/apiman-tui/src/runtime.rs` with the steps of R12 (FR-016, FR-017, FR-067). Add `tempfile` to the crate.
+  - Select the field with the "Target" rule of R12. If no field is visible, show `tui.error.editor_no_body`.
+  - Log `editor_failed` after an error (FR-046).
   - Split `VISUAL` or `EDITOR` without a shell. Unit tests cover quotes, spaces, and an empty value.
   - Create the private directory in `tmp` of `user-files.md`. Delete it in all cases, also after a panic or a signal.
   - Drop the `EventStream` before the editor starts. During the edit, handle task messages, but draw no frame.
@@ -395,15 +412,17 @@ terminal.
   - Put the selection into a pure function with the mode, the variables, and the tmux answers. Unit tests check each table row.
   - Write the OSC 52 sequence between two frames. Above 74,994 encoded bytes, copy nothing and show a notice.
   - Keep one `arboard` object until the exit. A native copy accepts at most 32 MiB.
+  - Log `clipboard_failed` after an error, without the text (FR-046).
 - [ ] T081 [US4] Implement the copy actions `y` and `Y` in `crates/apiman-tui/src/app/copy.rs` with the "Copy" section of `workspace-ui.md`. Copy the selected value, a header, the full body, or the visible rows. The status message tells when the text contains a secret, but it never shows the value (FR-031, FR-080). Depends on T080.
 
 ### Tests for User Story 4
 
-- [ ] T082 [P] [US4] Write `crates/apiman-tui/tests/external_editor.rs` with small editor scripts, for Unix only (SC-005). Depends on T079. Test these items:
+- [ ] T082 [P] [US4] Write `crates/apiman-tui/tests/external_editor.rs` with small editor scripts, for Unix only (SC-005). Run the workspace in the pseudo-terminal of T035, and confirm the terminal mode and the screen after each editor exit. Depends on T079. Test these items:
   - Text with CRLF, Unicode characters, no last line end, and an empty text, which all return without a change
   - An editor with an error code, a missing editor, invalid UTF-8, and text above 32 MiB
   - A run that ends during the edit, and `Ctrl+C` in the editor
   - The mode `0600` of the file, and zero files after the edit (SC-014)
+  - The selected text field, the first visible text field, and a request without a text field (FR-016)
 - [ ] T083 [P] [US4] Extend `crates/apiman-tui/tests/safety.rs` and `crates/apiman-tui/tests/keyboard.rs` with the copy actions. Use a fake writer for both clipboard methods. Confirm exactly one write for each copy, the real value, and the mask on the screen (FR-034, FR-080). Confirm that a text above the limit causes a notice and no write (FR-081). Depends on T081.
 
 **Checkpoint**: Large bodies and remote sessions work. The screen still shows only masks.
@@ -424,12 +443,12 @@ terminal.
   - Unstage before the first commit, for a new file, a deleted file, and a renamed file. The working files stay the same.
   - Unstage of a list with a conflicted file, which gives `Conflict` and changes nothing
   - An untracked text file, an empty file, a binary file, and a name with a leading dash
-- [ ] T086 [US5] Implement the Git tasks in `crates/apiman-tui/src/tasks/git.rs` with `spawn_blocking` and one `GitCancel` for each action. After each action, read the status again. After a pull, also scan the collection again (FR-040). Depends on T085.
+- [ ] T086 [US5] Implement the Git tasks in `crates/apiman-tui/src/tasks/git.rs` with `spawn_blocking` and one `GitCancel` for each action. After each action, read the status again. After a pull, also reload the collection with the rules of T049 (FR-040, FR-066). Log `git_finished` and `git_failed` (FR-046). Depends on T085.
 - [ ] T087 [US5] Implement the panel state in `crates/apiman-tui/src/app/git.rs` with the Git keys of `workspace-ui.md`. Depends on T086.
-  - Follow `Workspace.git`, `GitPanelState.availability`, `GitPanelState.status`, `GitPanelState.selected`, `GitPanelState.diff`, `GitPanelState.message`, and `GitPanelState.action` in `data-model.md`.
+  - Follow `Workspace.git`, `GitPanelState.availability`, `GitPanelState.status`, `GitPanelState.selected`, `GitPanelState.diff`, `GitPanelState.list_top`, `GitPanelState.diff_top`, `GitPanelState.message`, and `GitPanelState.action` in `data-model.md`.
   - Show the changes of the full repository. Put files with a conflict in their own group (FR-036, FR-082, FR-083).
   - Stage, unstage, and commit. A failed commit keeps the message (FR-038).
-  - A pull with unsaved edits opens the prompt of T048 first (FR-086). A run and a pull never overlap with a create, a rename, or a delete (FR-101).
+  - A pull with unsaved edits opens the prompt of T048 first (FR-086). Obey each rule of FR-101: refuse a pull during a run. During a pull, refuse a run, a create, a rename, and a delete. During each Git action, refuse a reload and a different collection.
   - Quit during an action opens the dialog with wait, stop, and cancel (FR-085). Add the Git action to the `Ctrl+C` rule of T068.
 - [ ] T088 [US5] Implement `crates/apiman-tui/src/render/git.rs`. The panel replaces the editor and the response viewer (`Ctrl+G`). Depends on T087.
   - Show the branch, the file groups, the diff, the commit message, and the result of the last action (FR-035, FR-037, FR-039).
@@ -442,7 +461,8 @@ terminal.
 - [ ] T089 [US5] Write `crates/apiman-tui/tests/git_panel.rs` with temporary repositories and a local remote. Depends on T088. Test these items:
   - Status, diff, stage, unstage, commit, push, and pull with keys only (SC-002)
   - A key press during a slow push, and the cancel of a push (FR-040)
-  - A pull that changes request files. The selected item stays selected.
+  - A pull that changes request files. The selected item stays selected, and an open request without edits shows the new content (FR-066).
+  - A pull during a run, a run during a pull, and `Ctrl+R` and `Ctrl+O` during a push, which each show a notice (FR-101)
   - A pull with unsaved edits, and a pull that finds a conflict (FR-083, FR-086)
   - A staged file outside the collection, which the panel shows (FR-082)
   - No repository, no `git` program, no remote branch, and an unavailable remote (FR-041)
@@ -512,15 +532,15 @@ Phase 1 --> Phase 2 --> Phase 3 US6 --> Phase 4 US1 --> Phase 5 US3 --> Phase 6 
 - **US3 (P1)**: It needs the open request and the save steps of US1. T059 to T063 need only Phase 2.
 - **US2 (P2)**: It needs US1 and US3, because its tests do their tasks.
 - **US4 (P2)**: It needs US3 for the copy of response text. T083 extends the keyboard test of US2.
-- **US5 (P3)**: It needs US1. T089 and T090 extend the tests of US2. T084 and T085 change only `apiman-core` and can
+- **US5 (P3)**: It needs US1 and US3, because T087 extends the cancel rule of T068. T089 and T090 extend the tests of US2. T084 and T085 change only `apiman-core` and can
   start after Phase 1.
 - **US7 (P3)**: It needs the texts of all other stories. The translations are then done one time.
 
 ### Within Each User Story
 
 - Do the tasks in ID order. A `Depends on` note gives the exact prerequisites.
-- T005, T013, T014, and T015 are the longest chain in Phase 2.
-- T016, T017, T019, T021, T022, T024, T028, T030, T031, and T037 are the longest chain in US6.
+- T013, T014, and T015 are the longest chain in Phase 2.
+- T016, T019, T021, T022, T024, T028, T030, T031, and T037 are the longest chain in US6.
 - T038, T039, T044, T045, T046, T048, T050, and T054 are the longest chain in US1.
 - T059, T063, T064, T065, T066, T068, and T070 are the longest chain in US3.
 
@@ -533,7 +553,7 @@ Phase 1 --> Phase 2 --> Phase 3 US6 --> Phase 4 US1 --> Phase 5 US3 --> Phase 6 
 - US3: T059 and T061. Then T060, T062, and T063. Then T069, T070, and T071.
 - US2: T073 and T074. Then T077 and T078.
 - US4: T079 and T080. Then T082 and T083.
-- US5: T084 and T085 in parallel with Phases 2 to 7
+- US5: T084 and then T085. This chain can run in parallel with Phases 2 to 7.
 - Phase 10: T095, T096, and T097
 - Some `[P]` tasks also change the catalogs, the key table, `Cargo.toml`, `Cargo.lock`, or `src/app/mod.rs`. Merge these
   small changes one at a time.

@@ -27,7 +27,8 @@
 
 ## Keys
 
-The keys in this table work in all contexts, also in a text field.
+The keys in this table work in all contexts, also in a text field. There is one exception: in a multiline text field,
+`Tab` adds a tab character.
 
 | Key | Action |
 |-----|--------|
@@ -78,7 +79,10 @@ These keys work outside a text field:
 | Git | `c` | Edit the commit message. `F10` creates the commit. |
 | Git | `p`, `P` | Pull or push |
 
-- In a multiline text field, `Enter` adds a line, and `Tab` adds a tab character. `Esc` ends the edit.
+- In a multiline text field, `Enter` adds a line. `Esc` ends the edit.
+- `Ctrl+E` opens the selected multiline text field. Without a selected one, it opens the first visible one. If none is
+  visible, a notice appears.
+- An action that FR-101 does not permit shows a notice and changes nothing.
 - A test proves that no context has the same key two times. It also proves that each action has a key.
 
 ## Mouse
@@ -107,6 +111,7 @@ A click outside an open dialog has no effect.
 
 - The delete dialog shows the number of requests and other files. It also warns about unsaved edits.
 - `Esc` always means cancel. After a cancel, nothing changes.
+- For a new request, the dialog for unsaved edits appears before the name dialog.
 
 ## Copy
 

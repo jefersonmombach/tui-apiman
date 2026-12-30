@@ -33,6 +33,7 @@
 
 - Validation passed on the second iteration. The first iteration found four long sentences and two inexact rules.
 - FR-052 to FR-110 are not in the user description. FR-095 to FR-110 come from the clarifications.
+- FR-111 comes from the analysis of the tasks. The same analysis changed FR-014, FR-016, FR-066, FR-094, and FR-101.
 - The user must review FR-052 to FR-094 before the plan.
 - These decisions change visible behavior and need special attention:
   - FR-053: The workspace accepts the network and variable options of the headless run command.

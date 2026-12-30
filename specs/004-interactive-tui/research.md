@@ -107,6 +107,9 @@ These facts come from the code of features 001 to 003:
   with `settings.` starts at the file root. Each other path starts in the section of the protocol. A list of variants
   uses the selected variant.
 - **Check**: `set_field` reads the full model again. For an invalid value, it returns an error and changes nothing.
+- **Literal secrets**: Before a save, the workspace compares each secret field and each sensitive header with
+  `RequestDocument::saved_field`. A new or changed value without a variable name stops the save (FR-111). The rule is
+  the same as the rule of feature 001 for variables with `secret: true`.
 - **Unknown values**: The editor shows a value that no option contains, for example the `file` body type. It keeps this
   value until the user selects a different one.
 - **Body types**: Several fields use `body.data`. The editor keeps the text of each field while the request is open.
@@ -229,6 +232,9 @@ These facts come from the code of features 001 to 003:
   3. Start the editor in a blocking task, and wait for it.
   4. Enter the workspace mode again, create a new `EventStream`, and draw a full frame.
   5. After exit code 0, read the file. Delete the directory in all cases.
+- **Target**: The editor opens the visible field of the type `MultilineText` that has the selection. Without a
+  selection, it opens the first visible field of this type in descriptor order. If none is visible, a notice appears.
+  The workspace thus needs no knowledge of the protocol.
 - **During the edit**: The loop continues to handle task messages, but it draws no frame. A run thus continues.
 - **Signals**: `Ctrl+C` in the editor sends `SIGINT` to all programs of the terminal. The workspace ignores it during
   the edit. `SIGTERM` and `SIGHUP` still close the workspace.
@@ -252,7 +258,7 @@ These facts come from the code of features 001 to 003:
 - **Decision**: A small logger writes to `apiman.log`. Above 1 MiB, it renames the file to `apiman.log.1`. The log
   viewer shows the last 1000 entries from RAM.
 - **Content**: An entry has a time, a level, a fixed English event name, and redacted values. It contains no body, no
-  header value, and no variable value.
+  header value, and no variable value. `user-files.md` lists all events.
 - **Access**: On Unix, the file has the mode `0600`, and the directory has the mode `0700` (FR-090).
 
 ## R15. Git panel
@@ -264,7 +270,7 @@ These facts come from the code of features 001 to 003:
 - **Cancel**: The wait loop of the Git process also checks a cancel flag. It uses the stop step of the timeout, so no
   lock file stays (FR-085).
 - **Refresh**: After each action, the panel reads the status again. After a pull, the workspace also scans the
-  collection again.
+  collection again. An open request without unsaved edits loads its file again.
 
 ## R16. Start
 
@@ -284,6 +290,7 @@ These facts come from the code of features 001 to 003:
 - **Tests**: All catalogs have the same keys and the same argument names. A test also draws each screen in each
   language at 80 columns and 24 rows.
 - **Cost**: The headless program also contains the catalogs, because FR-103 includes its texts.
+  FR-094 permits this exception.
 
 ## R18. Tests
 
@@ -291,7 +298,8 @@ These facts come from the code of features 001 to 003:
   fields proves that the workspace has no knowledge of HTTP.
 - **Terminal tests**: The tests of `apiman-cli` start the real binary in a pseudo-terminal with `rustix`. They check the
   exit, each signal, and temporary files. A panic test in `apiman-tui` starts its own test program in a pseudo-terminal.
-  Its fake protocol causes a panic on each thread, so the release contains no test hook.
+  Its fake protocol causes a panic on each thread, so the release contains no test hook. The test of the external text
+  editor uses the same method.
 - **Memory tests**: A counting allocator compares one frame for small data and large data. It also compares the peak for
   20 MiB and 200 MiB responses.
 - **Time limits**: Tests with a time limit run only in a release build, as in feature 001.

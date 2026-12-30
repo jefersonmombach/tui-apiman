@@ -26,7 +26,7 @@ files.
 | Field | Type | Rule |
 |-------|------|------|
 | `requests` | count | The request files in the item |
-| `other_files` | count | All other files, but not `folder.yml` files |
+| `other_files` | count | All other files, also `folder.yml` files |
 
 ### ResponseBody
 
@@ -56,7 +56,9 @@ A body on disk keeps the path and the length. It keeps no open file. A drop dele
 | `status` | optional message | The last status text and its level |
 | `preferences` | `Preferences` | The values after the priority rule of FR-055 |
 | `revealed` | optional item | The one item whose secrets are visible |
-| `generation` | number | It increases with each new task of a type. |
+| `generations` | one number for each task type | A new task increases only the number of its own type. |
+
+The task types are open, file change, scan, redactor, row index, search, run, and Git.
 
 `Overlay` is one of these values: help, environment selector, preferences, log viewer, name input, path input, or
 confirmation.
@@ -91,6 +93,8 @@ confirmation.
 | `document` | `RequestDocument` | It contains the edits. |
 | `modified` | flag | True when the current document differs from the saved document |
 | `tab`, `field` | positions | They count only the visible fields. |
+| `list_entry` | optional position | The selected entry of a key-value list |
+| `offset` | row | The first visible row of the editor panel |
 | `drafts` | text for each descriptor field | They keep the text of hidden body types. |
 | `input` | optional `TextInput` | Present only in edit mode |
 
@@ -103,7 +107,8 @@ State transitions:
 | Modified | Save succeeds | Saved |
 | Modified | Save finds a changed file | Dialog: reload, overwrite, or cancel |
 | Modified | Save would delete comments | Dialog: continue or cancel |
-| Modified | The user opens a different item or collection, quits, or pulls | Dialog: save, discard, or cancel |
+| Modified | Save finds a new literal secret (FR-111) | No change, and an error with the field name |
+| Modified | The user opens a different item or collection, creates a request, quits, or pulls | Dialog: save, discard, or cancel |
 | Any | Cancel in a dialog | No change |
 
 After "save" in the last dialog, the waiting action continues only when the save succeeds.
@@ -117,7 +122,8 @@ After "save" in the last dialog, the waiting action continues only when the save
 | `Cancelling` | the same fields |
 
 - Only `Idle` permits a new run (FR-073).
-- `Active` and `Cancelling` do not permit create, rename, delete, a pull, or a change of the environment.
+- `Active` and `Cancelling` do not permit create, rename, delete, a pull, or a change of the environment. They also do
+  not permit a reload or a different collection (FR-101).
 - `Cancelling` becomes `Idle` when the engine returns. The results of completed steps stay.
 
 ### ResponseStore
@@ -150,6 +156,7 @@ After "save" in the last dialog, the waiting action continues only when the save
 | `index` | `RowIndex` | The offset of each 256th row, and the row count when it is known |
 | `window` | list of prepared rows | The visible rows and a margin |
 | `top`, `left` | row and column | |
+| `selected` | optional position | The selected row in the `Headers` tab or the `Tests` tab. `y` copies it. |
 | `search` | optional `SearchState` | Text, match positions, count, current match, and progress |
 
 ### GitPanelState
@@ -160,8 +167,12 @@ After "save" in the last dialog, the waiting action continues only when the save
 | `status` | `GitStatus` | The full repository (FR-082) |
 | `selected` | group and path | The groups are conflicted, staged, unstaged, and untracked. |
 | `diff` | optional text with row offsets | At most the output limit of `GitClient` |
+| `list_top`, `diff_top` | rows | The first visible row of the file list and of the diff |
 | `message` | `TextInput` | The commit message. It stays after a failed commit. |
 | `action` | optional active action | At most one (FR-085) |
+
+An active action does not permit a reload or a different collection. An active pull also does not permit a run, a
+create, a rename, or a delete (FR-101).
 
 ### TextInput
 

@@ -44,7 +44,7 @@ cancel)
 - The headless build contains no TUI crate, and its output does not change.
 - The workspace denies `unsafe` code and the `print` macros.
 
-**Scale/Scope**: 110 functional requirements, 7 user stories, and 17 success criteria
+**Scale/Scope**: 111 functional requirements, 7 user stories, and 17 success criteria
 
 No item needs clarification.
 
@@ -61,7 +61,7 @@ No item needs clarification.
 | V. Low RAM use | Pass, with item C1 | See R3, R7, and R8. |
 | VI. Terminal and logs | Pass | See R4, R12, R13, and R14. |
 | VII. OpenCollection and Git | Pass | All writes are atomic. `GitClient` uses only the system program. |
-| VIII. Security and privacy | Pass | See R9. The text path is redaction, sanitization, and then rendering. |
+| VIII. Security and privacy | Pass | See R9. The text path is redaction, sanitization, and then rendering. A save refuses a new literal secret (FR-111). |
 | IX. Network and TLS | Pass | The workspace accepts the network flags of the run command (FR-053). |
 | X. Headless engine and CLI | Pass, with items D5 and D6 | The workspace contains no run logic. |
 | XI. Quality checks | Open item D3 | Developers run all checks locally. |
@@ -103,7 +103,7 @@ crates/
 │   │   ├── redact.rs            # Match positions
 │   │   ├── i18n.rs              # EmbeddedCatalogs
 │   │   ├── collection/mod.rs    # find_root and environments
-│   │   ├── collection/document.rs # field and set_field
+│   │   ├── collection/document.rs # field, saved_field, and set_field
 │   │   ├── collection/manage.rs # Create, rename, and delete
 │   │   └── git/                 # unstage, diff_untracked, and cancellation
 │   └── tests/                   # manage.rs, fields.rs, and more tests in the existing files
@@ -111,7 +111,7 @@ crates/
 │   ├── src/
 │   │   ├── session.rs           # RunSession and StepObserver
 │   │   ├── runner.rs            # run_in_session and redactor
-│   │   └── registry.rs          # kinds and clear_sessions
+│   │   └── registry.rs          # descriptors and clear_sessions
 │   └── tests/session.rs
 ├── apiman-proto-http/src/
 │   ├── ui.rs                    # Secret fields, conditions, and list entries
@@ -191,12 +191,14 @@ The safety path in `text.rs` comes in step 2, before the first untrusted text ap
 - **Real values**: A real secret goes only to the engine, the clipboard, the external text editor, or an explicit
   reveal.
 - **One table**: The key table supplies the input, the help overlay, and the keyboard test.
-- **Current results only**: Each task message has a generation number. The state ignores a message of an older task.
+- **Current results only**: Each task message has a task type and the generation number of that type. The state ignores
+  a message of an older task of the same type. A search thus never stops the messages of a run.
 - **Panics**: No panic message contains data of a user or a server.
 
 ## Specification Updates
 
-The user approved these four items on 2026-12-30. The specification contains the changes.
+The user approved items S1 to S4 on 2026-12-30. Items S5 to S10 come from the analysis of the tasks. The user requested
+these corrections on the same date. The specification contains all changes.
 
 | Item | Earlier text | Change |
 |------|--------------|------------------|
@@ -204,6 +206,12 @@ The user approved these four items on 2026-12-30. The specification contains the
 | S2 | The automatic clipboard mode used the local method outside a remote session. | A tmux session also selects the remote-compatible method. See R11. |
 | S3 | SC-017 required all existing tests to pass. | One test expects the help without a command. It applies only to headless builds now. |
 | S4 | FR-095 always made a new request the last item of its folder. | If a different item has no `seq` value, the new request also gets none. See R6. |
+| S5 | No rule prevented a literal secret in a request file. | FR-111 refuses a save that adds or changes a literal secret. Principle VIII requires this rule. |
+| S6 | FR-094 had no exception. | Headless builds contain the translated texts of the workspace. See R17. |
+| S7 | FR-101 included only create, rename, and delete. | It also includes a pull, a run, an environment change, a reload, and a different collection. |
+| S8 | FR-014 did not include a create. | The prompt for unsaved edits also appears before the create of a request. |
+| S9 | FR-016 did not identify the body. | It selects the text body that opens. See R12. |
+| S10 | FR-066 did not include an open request without edits. | This request shows the new content after a reload. |
 
 ## Risks
 

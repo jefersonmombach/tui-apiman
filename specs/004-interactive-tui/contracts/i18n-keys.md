@@ -36,6 +36,8 @@ The labels of protocol tabs and fields stay in the group of the protocol, for ex
 | `tui.error.editor_not_found` | `program` |
 | `tui.error.editor_failed` | `code` |
 | `tui.error.editor_text` | none |
+| `tui.error.editor_no_body` | none |
+| `tui.error.secret_literal` | `field` |
 | `tui.error.clipboard` | none |
 | `tui.error.clipboard_too_large` | `limit` |
 | `tui.error.clipboard_tmux` | `setting` |
