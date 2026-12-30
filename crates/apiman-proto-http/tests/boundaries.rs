@@ -8,7 +8,6 @@ const PLANNED_NORMAL: &[&str] = &[
     "apiman-core",
     "base64",
     "cookie_store",
-    "http-body-util",
     "hyper",
     "hyper-util",
     "percent-encoding",
@@ -16,13 +15,13 @@ const PLANNED_NORMAL: &[&str] = &[
     "rustls-native-certs",
     "tokio",
     "tokio-rustls",
-    "tower-service",
     "url",
 ];
 
 /// The direct development dependencies of the plan table.
 const PLANNED_DEV: &[&str] = &[
     "apiman-engine",
+    "http-body-util",
     "jsonschema",
     "rcgen",
     "roxmltree",
@@ -56,16 +55,26 @@ fn names(tree: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn direct_dependencies_are_in_the_plan() {
-    let normal = cargo_tree(&["--edges", "normal", "--depth", "1"]);
-    let dev = cargo_tree(&["--edges", "dev", "--depth", "1"]);
-    let allowed: BTreeSet<&str> = PLANNED_NORMAL.iter().chain(PLANNED_DEV).copied().collect();
-    for name in names(&normal).union(&names(&dev)) {
-        assert!(
-            allowed.contains(name.as_str()),
-            "unplanned direct dependency: {name}"
-        );
-    }
+fn direct_dependencies_are_exactly_the_plan() {
+    let normal = names(&cargo_tree(&["--edges", "normal", "--depth", "1"]));
+    let all = names(&cargo_tree(&["--edges", "normal,dev", "--depth", "1"]));
+    let planned_normal: BTreeSet<String> = PLANNED_NORMAL
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+    let planned_all: BTreeSet<String> = PLANNED_NORMAL
+        .iter()
+        .chain(PLANNED_DEV)
+        .map(|name| (*name).to_owned())
+        .collect();
+    assert_eq!(
+        normal, planned_normal,
+        "the normal dependencies differ from the plan"
+    );
+    assert_eq!(
+        all, planned_all,
+        "the direct dependencies differ from the plan"
+    );
 }
 
 #[test]

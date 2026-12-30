@@ -9,7 +9,6 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 apiman-core = { path = "crates/apiman-core" }
-apiman-proto-http = { path = "crates/apiman-proto-http" }
 apiman-engine = { path = "crates/apiman-engine" }
 granit-parser = "3.1"
 tempfile = "3"

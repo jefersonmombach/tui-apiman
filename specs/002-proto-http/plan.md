@@ -19,12 +19,12 @@ certificate itself. It also drives each connection inside the caller future, so 
 
 | Group | Crates |
 |-------|--------|
-| HTTP | `hyper` (`client`, `http1`), `hyper-util` (`client-legacy`, `client-proxy`, `http1`, `tokio`), `http-body-util`, `tower-service` |
+| HTTP | `hyper` (`client`, `http1`), `hyper-util` (`client-proxy`, `http1`, `tokio`) |
 | TLS | `rustls` (`ring`, `std`, `tls12`), `tokio-rustls` (`ring`, `tls12`), `rustls-native-certs` |
 | Data | `url`, `percent-encoding`, `base64`, `cookie_store` without default features |
-| Runtime | `tokio` (`fs`, `io-util`, `macros`, `net`, `rt`, `time`) |
+| Runtime | `tokio` (`fs`, `io-util`, `net`, `time`). The test code adds `rt` as a development feature. |
 | Project | `apiman-core` |
-| Test only | `apiman-engine`, `rcgen`, `tempfile`, `jsonschema`, `serde_json`, `roxmltree`, and the server features of `hyper` |
+| Test only | `apiman-engine`, `http-body-util`, `rcgen`, `tempfile`, `jsonschema`, `serde_json`, `roxmltree`, the server features of `hyper`, and the `rt` feature of `tokio` |
 
 **Storage**: Large responses use temporary files. The cookie jar exists only in RAM.
 
