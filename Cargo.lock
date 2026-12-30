@@ -64,6 +64,7 @@ dependencies = [
  "base64",
  "hyper",
  "percent-encoding",
+ "tempfile",
  "url",
 ]
 
