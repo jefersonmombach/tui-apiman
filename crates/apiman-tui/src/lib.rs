@@ -181,6 +181,15 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
     // already chosen the RAM limit, with the flag before the preference (FR-055).
     options.temp_dir.get_or_insert_with(|| dirs.tmp());
 
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| TuiError::Terminal {
+            detail: error.to_string(),
+        })?;
+    // The signals are registered before the terminal changes, so a signal at any time after the
+    // start closes the workspace with its exit code (R3, FR-048).
+    let signals = runtime.block_on(async { Signals::register() });
     let mut guard =
         TerminalGuard::enter(preferences.mouse).map_err(|error| TuiError::Terminal {
             detail: error.to_string(),
@@ -188,12 +197,6 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
     let mut terminal = TerminalGuard::backend().map_err(|error| TuiError::Terminal {
         detail: error.to_string(),
     })?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| TuiError::Terminal {
-            detail: error.to_string(),
-        })?;
     let (jobs, mut tasks) = mpsc::unbounded_channel();
     let mut cache = LayoutCache::default();
     let summary = runtime
@@ -209,7 +212,7 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
             },
             Inputs::new(EventStream::new()),
             &mut tasks,
-            shutdown_signal(),
+            signals.wait(),
         ))
         .map_err(|error| TuiError::Terminal {
             detail: error.to_string(),
@@ -275,16 +278,36 @@ impl Stream for Inputs {
     }
 }
 
-/// Completes when a signal asks the workspace to close (R3, FR-048).
-async fn shutdown_signal() {
-    #[cfg(unix)]
-    {
+/// The signal streams of the workspace. They are created before the terminal changes.
+#[cfg(unix)]
+struct Signals(
+    Option<(
+        tokio::signal::unix::Signal,
+        tokio::signal::unix::Signal,
+        tokio::signal::unix::Signal,
+    )>,
+);
+
+#[cfg(unix)]
+impl Signals {
+    /// Registers the interrupt, terminate, and hangup signals. It must run in the runtime.
+    fn register() -> Self {
         use tokio::signal::unix::{SignalKind, signal};
-        let (Ok(mut interrupt), Ok(mut terminate), Ok(mut hangup)) = (
+        match (
             signal(SignalKind::interrupt()),
             signal(SignalKind::terminate()),
             signal(SignalKind::hangup()),
-        ) else {
+        ) {
+            (Ok(interrupt), Ok(terminate), Ok(hangup)) => {
+                Self(Some((interrupt, terminate, hangup)))
+            }
+            _ => Self(None),
+        }
+    }
+
+    /// Completes when one of the signals arrives.
+    async fn wait(self) {
+        let Some((mut interrupt, mut terminate, mut hangup)) = self.0 else {
             std::future::pending::<()>().await;
             return;
         };
@@ -294,8 +317,19 @@ async fn shutdown_signal() {
             _ = hangup.recv() => {}
         }
     }
-    #[cfg(not(unix))]
-    {
+}
+
+/// The signal streams of the workspace on other systems: Ctrl+C.
+#[cfg(not(unix))]
+struct Signals;
+
+#[cfg(not(unix))]
+impl Signals {
+    fn register() -> Self {
+        Self
+    }
+
+    async fn wait(self) {
         let _ = tokio::signal::ctrl_c().await;
     }
 }

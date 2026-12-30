@@ -12,7 +12,7 @@ path = "src/main.rs"
 anstyle-query.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]
-rustix = { workspace = true, features = ["fs", "pty"] }
+rustix = { workspace = true, features = ["fs", "pty", "termios"] }
 
 [features]
 default = ["tui", "http"]
@@ -63,3 +63,7 @@ required-features = ["http"]
 [[test]]
 name = "redaction"
 required-features = ["http"]
+
+[[test]]
+name = "workspace"
+required-features = ["tui", "http"]

@@ -103,3 +103,86 @@ fn a_panic_while_a_request_is_drawn_stops_the_drawing() {
     assert!(outcome.is_err(), "the descriptor panic must reach the loop");
     assert!(terminal::panicked(), "the panic flag must be set");
 }
+
+/// The child of the pseudo-terminal test. It runs the workspace with a descriptor that panics,
+/// and it exits with the code of a panic (exit code 1, R4).
+#[cfg(unix)]
+fn child_workspace() -> ! {
+    use apiman_core::collection::{Collection, PathAccess};
+    use apiman_core::git::GitClient;
+    use apiman_core::i18n::I18nCatalog;
+    use apiman_tui::TuiError;
+    use apiman_tui::paths::UserDirs;
+    let root = std::path::PathBuf::from(std::env::var_os("APIMAN_PTY_DIR").unwrap());
+    let collection = Collection::scan(&root, &PathAccess::default());
+    let mut registry = ExecutorRegistry::new();
+    registry
+        .register_with_descriptor(Arc::new(Idle), Arc::new(Broken))
+        .unwrap();
+    let launch = apiman_tui::Launch {
+        registry: Arc::new(registry),
+        catalog: I18nCatalog::english(),
+        collection,
+        collection_path: root.clone(),
+        git: GitClient::new(root),
+        options: apiman_engine::options::RunOptions::default(),
+        preferences: Preferences::default(),
+        dirs: UserDirs::default(),
+        allow_color: false,
+        warnings: Vec::new(),
+    };
+    let code = match apiman_tui::run(launch) {
+        Ok(()) => 0,
+        Err(TuiError::Panicked) => 1,
+        Err(_) => 1,
+    };
+    std::process::exit(code);
+}
+
+/// A panic on the UI thread restores the terminal, writes the error and the stack trace, and
+/// exits with code 1 (SC-006, R4). The test starts its own program again on a pseudo-terminal.
+#[cfg(unix)]
+#[test]
+fn a_panic_on_the_ui_thread_restores_the_terminal_and_exits_with_one() {
+    if std::env::var_os("APIMAN_PTY_CHILD").is_some() {
+        child_workspace();
+    }
+    use std::time::Duration;
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("opencollection.yml"),
+        "info:\n  name: P\n",
+    )
+    .unwrap();
+    std::fs::write(
+        directory.path().join("one.yml"),
+        "info:\n  name: One\n  type: http\n\nhttp:\n  method: GET\n  url: https://p.test\n",
+    )
+    .unwrap();
+    let test_name = "a_panic_on_the_ui_thread_restores_the_terminal_and_exits_with_one";
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", test_name, "--nocapture", "--test-threads=1"])
+        .env("APIMAN_PTY_CHILD", "1")
+        .env("APIMAN_PTY_DIR", directory.path());
+    let mut terminal = support::pty::Terminal::spawn(command);
+    terminal.wait_for_text("Collection", Duration::from_secs(15));
+    // Enter opens the request, and the descriptor panics while the editor is drawn.
+    terminal.type_bytes(b"\r");
+    let status = terminal
+        .wait_for_exit(Duration::from_secs(15))
+        .expect("the program ends after the panic");
+    assert_eq!(status.code(), Some(1));
+    let output = String::from_utf8_lossy(&terminal.read_all()).into_owned();
+    assert!(
+        output.contains("\x1b[?1049l"),
+        "the alternate screen is not left: {output}"
+    );
+    assert!(
+        output.contains("the descriptor failed while the request was drawn"),
+        "the error text is missing: {output}"
+    );
+    assert!(output.contains("panicked"), "{output}");
+    let after = terminal.current_mode();
+    assert_eq!(after.local_modes, terminal.initial_mode.local_modes);
+}

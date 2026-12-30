@@ -5,6 +5,8 @@
 #![allow(dead_code)]
 
 pub mod fake;
+#[cfg(unix)]
+pub mod pty;
 
 use std::cell::Cell;
 use std::collections::VecDeque;

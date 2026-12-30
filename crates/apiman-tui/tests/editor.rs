@@ -569,3 +569,17 @@ fn a_change_of_environment_shows_in_the_status_bar() {
     screen.drive(Vec::new());
     assert!(screen.text().contains("dev"), "{}", screen.text());
 }
+
+#[test]
+fn a_damaged_request_file_reports_the_error_and_opens_nothing() {
+    let (_dir, collection) = collection_with("info: [unclosed\n");
+    let mut state = state_with(collection, fake::registry());
+    open(&mut state, "fake.yml");
+    assert!(state.workspace.as_ref().unwrap().open.is_none());
+    let status = state.status.as_ref().expect("the error is shown");
+    assert!(
+        status.message.key.starts_with("error."),
+        "{}",
+        status.message.key
+    );
+}

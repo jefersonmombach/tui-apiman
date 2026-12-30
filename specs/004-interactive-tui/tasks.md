@@ -199,9 +199,9 @@ terminal.
   - Add a counting allocator that counts for each thread. It gives the total bytes and the peak.
 - [X] T033 [P] [US6] Write `crates/apiman-tui/tests/layout.rs`. Test the four areas at 80 columns and 24 rows, the resize message, and the return to the layout. Test the focus mark and the TLS warning without color. Test long names and wide characters (FR-003, FR-007, FR-051, FR-054, FR-105). Depends on T032.
 - [X] T034 [P] [US6] Write `crates/apiman-tui/tests/safety.rs`. Use a collection name, an environment name, and an error text with control characters and secrets. Confirm that the screen contains no control character and no secret. Confirm that the log file contains entries. Then search the log file and the log viewer for the same secrets (SC-007, SC-008, FR-042, FR-044, FR-091). Depends on T032.
-- [ ] T035 [P] [US6] Write `crates/apiman-tui/tests/panic.rs` for Unix only (SC-006). The test starts its own program again in a pseudo-terminal. The child enters the workspace mode and causes a panic on the UI thread or on a second thread. Confirm the terminal mode, the end of the alternate screen, the error text, and the stack trace. Add `rustix` as a Unix development dependency. Put the pseudo-terminal functions into `crates/apiman-tui/tests/support/mod.rs`, because T082 also uses them. Depends on T032.
+- [X] T035 [P] [US6] Write `crates/apiman-tui/tests/panic.rs` for Unix only (SC-006). The test starts its own program again in a pseudo-terminal. The child enters the workspace mode and causes a panic on the UI thread or on a second thread. Confirm the terminal mode, the end of the alternate screen, the error text, and the stack trace. Add `rustix` as a Unix development dependency. Put the pseudo-terminal functions into `crates/apiman-tui/tests/support/mod.rs`, because T082 also uses them. Depends on T032.
 - [X] T036 [P] [US6] Write `crates/apiman-tui/tests/frames.rs`. Confirm zero frames during 10 seconds without an event, with the paused clock of Tokio. Confirm one frame after several waiting events (SC-013, FR-092). Depends on T032.
-- [ ] T037 [US6] Move the pseudo-terminal code of `crates/apiman-cli/tests/output.rs` to `crates/apiman-cli/tests/support/mod.rs`. Write `crates/apiman-cli/tests/workspace.rs` for Unix only, with `required-features = ["tui", "http"]` in `crates/apiman-cli/Cargo.toml`. Depends on T031. Test these items:
+- [X] T037 [US6] Move the pseudo-terminal code of `crates/apiman-cli/tests/output.rs` to `crates/apiman-cli/tests/support/mod.rs`. Write `crates/apiman-cli/tests/workspace.rs` for Unix only, with `required-features = ["tui", "http"]` in `crates/apiman-cli/Cargo.toml`. Depends on T031. Test these items:
   - `Ctrl+Q` with exit code 0, and each signal of R4 with exit code 1. The terminal mode is the same as before the start (SC-006).
   - Stdin or stdout as a pipe, with a translated error, exit code 1, and no escape codes (FR-058)
   - `TERM=dumb`, `NO_COLOR=1`, and `--no-color`, which open the workspace without color codes
@@ -278,7 +278,7 @@ terminal.
 
 ### Tests for User Story 1
 
-- [ ] T053 [P] [US1] Write `crates/apiman-tui/tests/editor.rs` with the fake protocol. Depends on T049, T051, and T052. Test these items:
+- [X] T053 [P] [US1] Write `crates/apiman-tui/tests/editor.rs` with the fake protocol. Depends on T049, T051, and T052. Test these items:
   - The tabs, the fields, the conditions, and the entry choice of the fake protocol (FR-010, FR-060)
   - A request without a descriptor, and a damaged request file (FR-011)
   - One changed value, which changes only its line in the file (SC-015, FR-062)
@@ -295,7 +295,7 @@ terminal.
 - [X] T055 [P] [US1] Extend `crates/apiman-tui/tests/safety.rs` with hostile folder names, request names, field values, and a secret field. Test the reveal action, a second key press, and a change of the item (FR-043, FR-089, SC-007, SC-008). Depends on T052.
 - [ ] T056 [P] [US1] Extend `crates/apiman-tui/tests/frames.rs`. Compare the bytes that one frame allocates for a tree with 50 and with 5000 rows. The values must be equal for the same visible rows (FR-022). Depends on T052.
 - [X] T057 [P] [US1] Extend `crates/apiman-tui/tests/panic.rs` with a descriptor that causes a panic when a request opens. Depends on T052.
-- [ ] T058 [US1] Extend `crates/apiman-cli/tests/workspace.rs` with a collection of 500 requests. Measure the time from the start to the first frame with the tree. Mark this test with `#[ignore]` (SC-001). Add a test that edits and saves one request with keys. Depends on T037 and T052.
+- [X] T058 [US1] Extend `crates/apiman-cli/tests/workspace.rs` with a collection of 500 requests. Measure the time from the start to the first frame with the tree. Mark this test with `#[ignore]` (SC-001). Add a test that edits and saves one request with keys. Depends on T037 and T052.
 
 **Checkpoint**: Users can manage and edit collections with the keyboard. No network code runs.
 
