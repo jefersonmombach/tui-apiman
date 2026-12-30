@@ -1,0 +1,115 @@
+# Contract: Workspace Screen and Input
+
+**Plan**: [../plan.md](../plan.md) | **Data model**: [../data-model.md](../data-model.md)
+
+## Layout
+
+```text
+┌ Collection ────────┐┌ Get user * ─────────────────────────────────┐
+│ v users            ││ [Request] Params  Headers  Body  Auth       │
+│   > admin          ││ Method   GET                                │
+│   Get user         ││ URL      {{host}}/users/1                   │
+│ ! Damaged          │└─────────────────────────────────────────────┘
+│                    │┌ Response: Get user ─────────────────────────┐
+│                    ││ 200  35 ms  1.2 KiB   [Body] Headers  Tests │
+│                    ││ {                                           │
+│                    ││   "id": 1                                   │
+└────────────────────┘└─────────────────────────────────────────────┘
+ Sample | env: dev | TLS CHECK OFF | Saved           [F5 Send] [F1 Help]
+```
+
+- The minimum size is 60 columns and 16 rows. Below it, only the resize message appears.
+- The Git panel replaces the editor and the response viewer while it is open.
+- After a folder run, a list of results appears in the response panel. The selected result supplies the other tabs.
+- The panel with the focus has a double border and a bold title. The selected row uses reversed text. An error has the
+  mark `!`, and unsaved edits have the mark `*`. These marks also work without color (FR-007, FR-051).
+- A label that is too long ends with `…`. The width comes from `unicode-width`.
+
+## Keys
+
+The keys in this table work in all contexts, also in a text field.
+
+| Key | Action |
+|-----|--------|
+| `F1` | Open the help overlay |
+| `F5`, `Ctrl+Enter` | Send the open request |
+| `F6` | Run the selected folder. Without a folder, run the collection. |
+| `Ctrl+C` | Cancel the active run, search, or Git action |
+| `Ctrl+S` | Save the open request |
+| `Ctrl+E` | Edit the body in the external text editor |
+| `Ctrl+G` | Open or close the Git panel |
+| `Ctrl+R` | Reload the collection |
+| `Ctrl+O` | Open a different collection |
+| `Ctrl+T` | Hide or show the collection tree |
+| `Ctrl+Q` | Quit |
+| `F4` | Select the environment |
+| `F7` | Show or mask the secrets of the current item |
+| `F8` | Open the log viewer |
+| `F9` | Open the preferences |
+| `Tab`, `Shift+Tab` | Next or previous panel. In a dialog or a form, next or previous field. |
+| `Esc` | Close the dialog, or end the edit and keep the text |
+
+These keys work outside a text field:
+
+| Key | Action |
+|-----|--------|
+| `Up` `k`, `Down` `j`, `Left` `h`, `Right` `l` | Move. In the tree, left closes and right opens a folder. |
+| `PageUp`, `PageDown` | Move one page |
+| `Home` `g`, `End` `G` | First or last row |
+| `[`, `]` | Previous or next tab |
+| `Enter` | Open, edit, or press the selected item |
+| `Space` | Enable or disable a list entry, change a toggle, stage, or unstage |
+| `y` | Copy the selected value. In the body, copy the full body. |
+| `?` | Open the help overlay |
+
+| Panel | Key | Action |
+|-------|-----|--------|
+| Tree | `a`, `A` | Create a request or a folder |
+| Tree | `F2`, `d` | Rename or delete |
+| Tree | `<`, `>` | Change the width |
+| Tree | `/` | Find an item by name |
+| Editor | `a`, `d` | Add or remove a list entry |
+| Editor | `u` | Discard the unsaved edits, after a confirmation |
+| Editor | `Backspace` | Clear a choice that has a `clear_path` |
+| Response | `/`, `n`, `N` | Search, next match, or previous match |
+| Response | `v` | Change between the formatted view and the raw view |
+| Response | `r` | Select a result of a folder run |
+| Response | `Y` | Copy the visible rows |
+| Git | `c` | Edit the commit message. `F10` creates the commit. |
+| Git | `p`, `P` | Pull or push |
+
+- In a multiline text field, `Enter` adds a line, and `Tab` adds a tab character. `Esc` ends the edit.
+- A test proves that no context has the same key two times. It also proves that each action has a key.
+
+## Mouse
+
+| Input | Target | Effect |
+|-------|--------|--------|
+| Click | Panel | Moves the focus |
+| Click | Tree request | Selects and opens it |
+| Click | Tree folder | Selects it, and opens or closes it |
+| Click | Tab, button, result, Git file, or list entry | Does the action of the item |
+| Click | Field | Starts the edit |
+| Click | Environment name in the status bar | Opens the environment selector |
+| Wheel | Any scroll area | Moves only this area by 3 rows. The focus stays. |
+
+A click outside an open dialog has no effect.
+
+## Dialogs
+
+| Dialog | Choices | Selected first |
+|--------|---------|----------------|
+| Unsaved edits | Save, discard, cancel | Save |
+| File changed on disk | Reload, overwrite, cancel | Cancel |
+| Save deletes comments | Continue, cancel | Cancel |
+| Delete | Delete, cancel | Cancel |
+| Quit during a Git action | Wait, stop the action, cancel | Wait |
+
+- The delete dialog shows the number of requests and other files. It also warns about unsaved edits.
+- `Esc` always means cancel. After a cancel, nothing changes.
+
+## Copy
+
+- The clipboard receives the real value. The status message tells the user when the text contains a secret (FR-080).
+- `Y` copies the text of the rows without a mask, a line mark, or an escape form.
+- The native clipboard accepts a body of at most 32 MiB. A larger body gives a notice.

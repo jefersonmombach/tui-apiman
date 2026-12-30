@@ -78,6 +78,14 @@ These terms have one meaning in this document:
   The workspace keeps the bodies of all requests until the next run, with a total size limit.
 - Q: Should users be able to keep several requests open at the same time, each with its own unsaved edits? → A: No. The
   workspace has one open request. A switch with unsaved edits asks the user to save, discard, or cancel.
+- Q: Should the workspace start when `TERM` is `dumb`? → A: Yes, without colors. Only a missing interactive terminal
+  prevents the start.
+- Q: Which method does the automatic clipboard mode use in a tmux session? → A: The remote-compatible method. If the
+  tmux settings block it in a local session, the mode uses the local method.
+- Q: Can an existing test change when the start without a command opens the workspace? → A: Yes. The test of the help
+  without a command applies only to headless builds.
+- Q: Where does a new request appear when a different item of the folder has no sequence number? → A: The new request
+  also gets no sequence number. Its file name selects its position. The other files do not change.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -267,8 +275,9 @@ Screen and terminal:
   returns to the normal layout when the window is large enough.
 - **Terminal resized during use**: The workspace draws all panels again for the new size. It keeps the focus, the
   selection, and the edits.
-- **No interactive terminal**: The output is a pipe, or the terminal has no screen control. The application shows a
+- **No interactive terminal**: The input or the output is not a terminal, for example a pipe. The application shows a
   translated error and does not start the workspace.
+- **Terminal type `dumb`**: The workspace starts and uses no colors.
 - **Termination signal or closed terminal**: The application stops the active work, restores the terminal, and deletes
   its temporary files.
 
@@ -522,7 +531,9 @@ Safety, logs, and resources:
 Create, rename, and delete:
 
 - **FR-095**: Users MUST be able to create a request in the collection or in a folder. They MUST be able to select one
-  of the enabled protocols. The new request MUST be the last item of its folder.
+  of the enabled protocols. The new request MUST be the last item of its folder. There is one exception. If a different
+  item of the folder has no sequence number, the new request MUST also have none. Its file name then selects its
+  position. A create MUST NOT change other request files.
 - **FR-096**: Users MUST be able to create a folder in the collection or in a different folder.
 - **FR-097**: Users MUST be able to rename a request or a folder. A rename MUST change the name in the tree and the name
   on disk. It MUST keep all other content and the unsaved edits.
@@ -604,7 +615,8 @@ SC-001 to SC-010 keep the numbers of the user description.
   file that the application wrote before.
 - **SC-016**: After a collection run with 100 MiB of response data, the RAM use for the kept bodies is at or below the
   RAM limit.
-- **SC-017**: All existing tests of features 001 to 003 continue to pass.
+- **SC-017**: All existing tests of features 001 to 003 continue to pass. The test of the help without a command applies
+  only to headless builds.
 
 ## Assumptions
 
@@ -632,7 +644,8 @@ Behavior:
 - The external text editor shows the real body text, because the user starts it with an explicit action.
 - Request fields show variable names and not their values. The user thus sees `{{token}}` and not the secret.
 - The constitution defines the values of the clipboard mode and the standard user directories.
-- The automatic clipboard mode uses the remote-compatible method in a remote session. It uses the local method in all
+- The automatic clipboard mode uses the remote-compatible method in a remote session and in a tmux session. If the tmux
+  settings block this method in a local session, the mode uses the local method. It also uses the local method in all
   other sessions.
 - Some terminals ignore a remote clipboard request and give no answer. The workspace cannot find this failure.
 - The default RAM limit stays 10 MiB (FR-024 of feature 001).
