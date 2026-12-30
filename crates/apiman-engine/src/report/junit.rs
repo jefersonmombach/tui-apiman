@@ -2,7 +2,6 @@
 
 use apiman_core::i18n::I18nCatalog;
 
-use super::json::translate;
 use super::{Message, RunReport, StepResult, StepStatus};
 
 const CANCELLED_KEY: &str = "report.step.cancelled";
@@ -92,7 +91,7 @@ impl RunReport {
     /// The report as JUnit XML, with one test suite for each step.
     pub fn to_junit_xml(&self, catalog: &I18nCatalog) -> String {
         let failure = |error: Option<&Message>| {
-            error.map(|error| ("failure", error.key, translate(error, catalog)))
+            error.map(|error| ("failure", error.key, error.translate(catalog)))
         };
         let mut total = Counts::default();
         let mut suites = String::new();
@@ -117,7 +116,7 @@ impl RunReport {
                 StepStatus::Error => step
                     .error
                     .as_ref()
-                    .map(|error| ("error", error.key, translate(error, catalog))),
+                    .map(|error| ("error", error.key, error.translate(catalog))),
                 StepStatus::Cancelled => skipped(CANCELLED_KEY),
                 StepStatus::Skipped => skipped(SKIPPED_KEY),
                 StepStatus::Passed | StepStatus::Failed => None,

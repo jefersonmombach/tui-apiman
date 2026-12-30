@@ -1,0 +1,106 @@
+//! Help, version, usage errors, and the locale choice (FR-026, FR-027, FR-062, FR-063, FR-092).
+
+mod support;
+
+use support::{apiman, run, text};
+
+#[test]
+fn no_command_and_help_print_the_main_help() {
+    for args in [&[][..], &["--help"], &["-h"]] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(0), "{args:?}");
+        let out = text(&output.stdout);
+        assert!(out.contains("Usage: apiman"), "{out}");
+        assert!(out.contains("no terminal interface"), "{out}");
+        assert!(output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn run_help_prints_the_run_help() {
+    let output = run(&["run", "--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(text(&output.stdout).contains("Usage: apiman run <TARGET>"));
+}
+
+#[test]
+fn version_prints_the_version() {
+    for args in [&["--version"][..], &["-V"]] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            text(&output.stdout),
+            format!("apiman {}\n", env!("CARGO_PKG_VERSION"))
+        );
+    }
+}
+
+#[test]
+fn each_usage_error_exits_with_two_and_writes_to_stderr_only() {
+    let cases: &[&[&str]] = &[
+        &["frob"],
+        &["run"],
+        &["run", "a", "b"],
+        &["run", "--nope", "t"],
+        &["run", "--env"],
+        &["run", "--no-proxy=yes", "t"],
+        &["run", "--timeout", "0", "t"],
+        &["run", "--reporter", "xml", "t"],
+        &["run", "--client-cert", "c.pem", "t"],
+        &["run", "--ignore-default-trust-store", "t"],
+    ];
+    for args in cases {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        let err = text(&output.stderr);
+        assert!(err.starts_with("error: "), "{err}");
+        assert!(err.contains("apiman --help"), "{err}");
+    }
+}
+
+#[test]
+fn secret_values_never_appear_in_usage_errors() {
+    let secret = "s3cr3t-value";
+    for args in [
+        vec!["run", "--var", secret, "t"],
+        vec!["run", "--allow-env", "s3cr3t value", "t"],
+        vec!["run", "--reporter", secret, "t"],
+        vec![secret, "run"],
+        vec!["run", "t", secret],
+    ] {
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(!text(&output.stderr).contains("s3cr3t"), "{args:?}");
+        assert!(!text(&output.stdout).contains("s3cr3t"), "{args:?}");
+    }
+}
+
+#[test]
+fn an_unknown_locale_warns_and_keeps_the_exit_code() {
+    let output = run(&["--locale", "zz", "--version"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(text(&output.stderr).contains("zz"));
+    let quiet = run(&["--locale", "zz", "--quiet", "--version"]);
+    assert!(quiet.stderr.is_empty());
+    let usage = run(&["--locale", "zz", "frob"]);
+    assert_eq!(usage.status.code(), Some(2));
+}
+
+#[test]
+fn the_flag_locale_has_priority_over_the_environment() {
+    let output = apiman()
+        .env("APIMAN_LOCALE", "yy")
+        .args(["--locale", "zz", "--version"])
+        .output()
+        .unwrap();
+    let err = text(&output.stderr);
+    assert!(err.contains("zz") && !err.contains("yy"), "{err}");
+
+    let environment = apiman()
+        .env("APIMAN_LOCALE", "yy")
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(text(&environment.stderr).contains("yy"));
+}

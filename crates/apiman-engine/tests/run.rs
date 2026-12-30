@@ -5,12 +5,16 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use std::fs;
+use std::path::Path;
+
+use apiman_core::i18n::I18nCatalog;
 use apiman_core::protocol::ProtocolKind;
-use apiman_core::request::RequestModel;
+use apiman_core::request::{CallerCertificate, RequestModel};
 use apiman_core::variables::VariableScopes;
 use apiman_engine::error::EngineError;
 use apiman_engine::event::RunEvent;
-use apiman_engine::options::{RunOptions, RunTarget};
+use apiman_engine::options::{RunOptions, RunTarget, TlsOptions};
 use apiman_engine::report::{RunReport, RunStatus, StepStatus};
 use apiman_engine::runner::RunControl;
 
@@ -555,5 +559,193 @@ async fn an_invalid_default_setting_names_its_file() {
             error.args()[0].1.ends_with("opencollection.yml"),
             "{settings}"
         );
+    }
+}
+
+#[tokio::test]
+async fn applies_the_lower_redirect_limit() {
+    let directory = sample_collection();
+    let low = RunOptions {
+        max_redirects: Some(1),
+        ..options()
+    };
+    let (report, sent) = run_all(&directory, vec![reply(200, LOGIN)], &low).await;
+    report.unwrap();
+    assert_eq!(
+        sent[1].options.max_redirects, 1,
+        "the caller value is lower"
+    );
+    assert_eq!(
+        sent[2].options.max_redirects, 1,
+        "the folder value is lower"
+    );
+
+    let high = RunOptions {
+        max_redirects: Some(10),
+        ..options()
+    };
+    let (report, sent) = run_all(&directory, vec![reply(200, LOGIN)], &high).await;
+    report.unwrap();
+    assert_eq!(sent[1].options.max_redirects, 2, "the file value is lower");
+    assert_eq!(
+        sent[2].options.max_redirects, 1,
+        "the folder value is lower"
+    );
+
+    let bare = tempfile::tempdir().unwrap();
+    write(bare.path(), "a.yml", &request("a", 1, ""));
+    write(
+        bare.path(),
+        "b.yml",
+        &request("b", 2, "settings:\n  followRedirects: false\n"),
+    );
+    let caller = RunOptions {
+        max_redirects: Some(7),
+        ..RunOptions::default()
+    };
+    let (report, sent) = run_all(&bare, vec![], &caller).await;
+    report.unwrap();
+    assert_eq!(sent[0].options.max_redirects, 7, "no file value");
+    assert_eq!(sent[1].options.max_redirects, 0, "followRedirects false");
+}
+
+#[tokio::test]
+async fn limits_one_model_with_the_caller_value() {
+    let (runner, sent) = runner([reply(200, "{}")]);
+    let mut model = RequestModel::new("single", ProtocolKind::HTTP);
+    model.options.max_redirects = 9;
+    let options = RunOptions {
+        max_redirects: Some(3),
+        ..RunOptions::default()
+    };
+    runner
+        .run_request(
+            &model,
+            VariableScopes::default(),
+            &options,
+            &RunControl::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sent.lock().unwrap()[0].options.max_redirects, 3);
+}
+
+#[tokio::test]
+async fn turns_off_the_proxy_only_when_the_caller_asks() {
+    let directory = sample_collection();
+    let (_, sent) = run_all(&directory, vec![reply(200, LOGIN)], &options()).await;
+    assert!(sent.iter().all(|request| request.options.use_system_proxy));
+    let off = RunOptions {
+        use_system_proxy: false,
+        ..options()
+    };
+    let (_, sent) = run_all(&directory, vec![reply(200, LOGIN)], &off).await;
+    assert!(sent.iter().all(|request| !request.options.use_system_proxy));
+}
+
+#[tokio::test]
+async fn reads_caller_environment_and_dotenv_files_outside_the_collection() {
+    let directory = sample_collection();
+    let outside = tempfile::tempdir().unwrap();
+    let environment_file = outside.path().join("ci.yml");
+    fs::write(
+        &environment_file,
+        "name: ci\nvariables:\n  - {name: user, value: grace}\n",
+    )
+    .unwrap();
+    let dotenv_file = outside.path().join("ci.env");
+    fs::write(&dotenv_file, "DOTENV_ID=9999\n").unwrap();
+    let caller = RunOptions {
+        // The caller file replaces the environment name.
+        environment: Some("test".into()),
+        environment_file: Some(environment_file),
+        dotenv_file: Some(dotenv_file),
+        ..RunOptions::default()
+    };
+    let (report, sent) = run_all(&directory, vec![reply(200, LOGIN)], &caller).await;
+    let report = report.unwrap();
+    assert_eq!(report.status, RunStatus::Passed, "{report:?}");
+    assert_eq!(
+        text(&sent[0], &["body", "data"]),
+        Some(r#"{"user": "grace"}"#)
+    );
+    // The caller `.env` file replaces the equal name of the collection `.env` file.
+    assert_eq!(text(&sent[1], &["url"]), Some("http://collection/me/9999"));
+    let json = report.to_json(&I18nCatalog::english());
+    assert!(!json.contains("9999") && !json.contains("4242"), "{json}");
+
+    let missing = RunOptions {
+        environment_file: Some(outside.path().join("none.yml")),
+        ..RunOptions::default()
+    };
+    let (report, sent) = run_all(&directory, vec![], &missing).await;
+    assert_eq!(report.unwrap_err().key(), "error.file.not_found");
+    assert!(sent.is_empty());
+
+    let bad = outside.path().join("bad.env");
+    fs::write(&bad, "not valid\n").unwrap();
+    let invalid = RunOptions {
+        dotenv_file: Some(bad),
+        ..RunOptions::default()
+    };
+    let (report, sent) = run_all(&directory, vec![], &invalid).await;
+    assert_eq!(report.unwrap_err().key(), "error.dotenv.syntax");
+    assert!(sent.is_empty());
+}
+
+#[tokio::test]
+async fn caller_certificate_replaces_the_collection_certificates() {
+    let directory = sample_collection();
+    // The unused certificate has an undefined variable. It causes no error.
+    write(
+        directory.path(),
+        "environments/test.yml",
+        "name: test\nvariables:\n  - {name: user, value: ada}\nclientCertificates:\n  - {domain: h, type: pkcs12, pkcs12FilePath: missing.p12, passphrase: \"{{undefined_value}}\"}\n",
+    );
+    let caller = RunOptions {
+        environment: Some("test".into()),
+        tls: TlsOptions {
+            client_certificate: Some(CallerCertificate {
+                certificate: "/keys/client.pem".into(),
+                private_key: "/keys/client.key".into(),
+            }),
+            ..TlsOptions::default()
+        },
+        ..RunOptions::default()
+    };
+    let (report, sent) = run_all(&directory, vec![reply(200, LOGIN)], &caller).await;
+    let report = report.unwrap();
+    assert_eq!(report.status, RunStatus::Passed, "{report:?}");
+    for request in &sent {
+        assert!(request.options.client_certificates.is_empty());
+        let caller = request.options.caller_certificate.as_ref().unwrap();
+        assert_eq!(caller.certificate, Path::new("/keys/client.pem"));
+    }
+}
+
+#[tokio::test]
+async fn skip_all_headers_hides_the_values_of_header_assertions() {
+    let directory = tempfile::tempdir().unwrap();
+    let assertion = "runtime:\n  assertions:\n    - {expression: res.headers.x-id, operator: eq, value: \"s3cret-7\"}\n";
+    write(directory.path(), "a.yml", &request("a", 1, assertion));
+    let response = Reply::Response {
+        status: 200,
+        headers: vec![("X-Id".into(), "other-9".into())],
+        body: Vec::new(),
+    };
+    let options = RunOptions {
+        skip_all_headers: true,
+        ..RunOptions::default()
+    };
+    let (report, _) = run_all(&directory, vec![response], &options).await;
+    let report = report.unwrap();
+    let result = &report.steps[0].assertions[0];
+    assert_eq!(result.expression, "res.headers.x-id");
+    assert!(!result.passed);
+    let catalog = I18nCatalog::english();
+    for text in [report.to_json(&catalog), report.to_junit_xml(&catalog)] {
+        assert!(!text.contains("s3cret-7"), "{text}");
+        assert!(!text.contains("other-9"), "{text}");
+        assert!(text.contains("res.headers.x-id"), "{text}");
     }
 }

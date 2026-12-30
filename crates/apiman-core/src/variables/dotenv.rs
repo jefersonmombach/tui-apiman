@@ -50,6 +50,11 @@ impl DotenvValues {
         self.0.get(name).map(String::as_str)
     }
 
+    /// Adds the values of `other`. The values of `other` replace equal names.
+    pub fn merge(&mut self, other: DotenvValues) {
+        self.0.extend(other.0);
+    }
+
     /// All values.
     pub fn values(&self) -> impl Iterator<Item = &str> {
         self.0.values().map(String::as_str)
@@ -123,20 +128,32 @@ pub fn load_dotenv(
         }
     }
     let path = access.check(root, selected.unwrap_or(Path::new(DEFAULT_FILE)))?;
-    let io_error = |error: io::Error| CoreError::io(&path, &error);
+    read_dotenv(&path)
+}
+
+/// Reads a `.env` file that the caller selects. The file can be outside the collection.
+///
+/// The size limit and the regular-file check apply. The caller grants no path permission.
+pub fn load_dotenv_file(path: &Path) -> Result<DotenvValues, CoreError> {
+    read_dotenv(path)
+}
+
+/// The read steps of both loaders: a regular file, a size limit, and UTF-8 text.
+fn read_dotenv(path: &Path) -> Result<DotenvValues, CoreError> {
+    let io_error = |error: io::Error| CoreError::io(path, &error);
     // A pipe or a device could block the read.
-    if !fs::metadata(&path).map_err(io_error)?.is_file() {
+    if !fs::metadata(path).map_err(io_error)?.is_file() {
         return Err(io_error(io::Error::from(io::ErrorKind::InvalidInput)));
     }
     let mut bytes = Vec::new();
-    File::open(&path)
+    File::open(path)
         .map_err(io_error)?
         .take(MAX_DOTENV_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(io_error)?;
     if bytes.len() as u64 > MAX_DOTENV_FILE_BYTES {
         return Err(CoreError::LimitExceeded {
-            path,
+            path: path.to_path_buf(),
             limit: Limit::FileSize,
         });
     }
@@ -147,11 +164,11 @@ pub fn load_dotenv(
             .count()
             + 1;
         CoreError::DotenvSyntax {
-            path: path.clone(),
+            path: path.to_path_buf(),
             line,
         }
     })?;
-    DotenvValues::parse(text, &path)
+    DotenvValues::parse(text, path)
 }
 
 #[cfg(test)]
@@ -183,6 +200,27 @@ mod tests {
         assert_eq!((get("E"), get("F")), ("", ""));
         assert_eq!(get("exported"), "1");
         assert!(!format!("{values:?}").contains("last"));
+    }
+
+    #[test]
+    fn merge_replaces_equal_names() {
+        let mut values = parse("A=1\nB=2\n").unwrap();
+        values.merge(parse("B=3\nC=4\n").unwrap());
+        assert_eq!(values.get("A"), Some("1"));
+        assert_eq!(values.get("B"), Some("3"));
+        assert_eq!(values.get("C"), Some("4"));
+    }
+
+    #[test]
+    fn loads_a_selected_file_outside_any_collection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ci.env");
+        std::fs::write(&path, "TOKEN=abc\n").unwrap();
+        assert_eq!(load_dotenv_file(&path).unwrap().get("TOKEN"), Some("abc"));
+        let missing = load_dotenv_file(&dir.path().join("none.env")).unwrap_err();
+        assert_eq!(missing.key(), "error.file.not_found");
+        // A directory is not a regular file.
+        assert!(load_dotenv_file(dir.path()).is_err());
     }
 
     #[test]

@@ -70,6 +70,20 @@ pub fn prepare(target: &Path, bytes: &[u8]) -> Result<PreparedWrite, CoreError> 
     })
 }
 
+/// Replaces a file atomically. It keeps the permissions of an existing file.
+///
+/// It does not check the old content. After a failure, the old file is unchanged.
+pub fn replace(target: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+    let prepared = prepare(target, bytes)?;
+    if target.exists() {
+        prepared.share_permissions()?;
+    }
+    let PreparedWrite { file, .. } = prepared;
+    file.persist(target)
+        .map(drop)
+        .map_err(|failure| CoreError::io(target, &failure.error))
+}
+
 /// The bytes of a file, or `None` if it does not exist. It applies the size limit.
 pub(super) fn read_limited(path: &Path) -> Result<Option<Vec<u8>>, CoreError> {
     let io_error = |error: io::Error| CoreError::io(path, &error);
@@ -106,6 +120,17 @@ pub(super) fn to_text(bytes: Vec<u8>, path: &Path) -> Result<String, CoreError> 
 }
 
 impl PreparedWrite {
+    /// Copies the permissions of the existing target to the temporary file.
+    fn share_permissions(&self) -> Result<(), CoreError> {
+        let target = self.target.as_path();
+        let io_error = |error: io::Error| CoreError::io(target, &error);
+        let permissions = fs::metadata(target).map_err(io_error)?.permissions();
+        self.file
+            .as_file()
+            .set_permissions(permissions)
+            .map_err(io_error)
+    }
+
     /// Checks the target and renames the temporary file over it.
     ///
     /// `expected` is the content that the caller loaded. The result identifies the new
@@ -139,12 +164,7 @@ impl PreparedWrite {
             }
         }
         if exists {
-            let io_error = |error: io::Error| CoreError::io(target, &error);
-            let permissions = fs::metadata(target).map_err(io_error)?.permissions();
-            self.file
-                .as_file()
-                .set_permissions(permissions)
-                .map_err(io_error)?;
+            self.share_permissions()?;
         }
         // A new file must not replace a file that appeared after the check.
         let persisted = if expected == Fingerprint::Absent && !options.allow_overwrite {
@@ -157,5 +177,50 @@ impl PreparedWrite {
             Err(failure) if failure.error.kind() == io::ErrorKind::AlreadyExists => Err(conflict()),
             Err(failure) => Err(CoreError::io(target, &failure.error)),
         }
+    }
+}
+
+#[cfg(test)]
+mod replace_tests {
+    use super::*;
+
+    #[test]
+    fn replace_creates_and_overwrites_a_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("report.json");
+        replace(&target, b"first").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"first");
+        replace(&target, b"second").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"second");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_keeps_the_permissions_of_an_existing_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("report.json");
+        fs::write(&target, b"old").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
+        replace(&target, b"new").unwrap();
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640);
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_failed_replace_leaves_the_old_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("report.json");
+        fs::write(&target, b"old").unwrap();
+        // A missing parent directory fails before the old file is touched.
+        let missing = directory.path().join("missing/report.json");
+        assert!(replace(&missing, b"new").is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+        // A directory cannot be replaced by a file.
+        let folder = directory.path().join("folder");
+        fs::create_dir(&folder).unwrap();
+        assert!(replace(&folder, b"new").is_err());
+        assert!(folder.is_dir());
     }
 }

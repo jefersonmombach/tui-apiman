@@ -1,0 +1,62 @@
+[package]
+name = "apiman-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "apiman"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+anstyle-query.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true, features = ["fs", "pty"] }
+
+[features]
+default = ["http"]
+http = ["dep:apiman-proto-http"]
+
+[dependencies]
+apiman-core.workspace = true
+apiman-engine.workspace = true
+apiman-proto-http = { workspace = true, optional = true }
+lexopt.workspace = true
+tokio = { workspace = true, features = ["rt", "signal", "time"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["server"] }
+hyper-util.workspace = true
+rcgen.workspace = true
+roxmltree.workspace = true
+rustls.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio-rustls.workspace = true
+tokio = { workspace = true, features = ["net", "io-util", "rt-multi-thread", "time"] }
+jsonschema.workspace = true
+
+[[test]]
+name = "run"
+required-features = ["http"]
+
+[[test]]
+name = "signals"
+required-features = ["http"]
+
+[[test]]
+name = "output"
+required-features = ["http"]
+
+[[test]]
+name = "network"
+required-features = ["http"]
+
+[[test]]
+name = "redaction"
+required-features = ["http"]

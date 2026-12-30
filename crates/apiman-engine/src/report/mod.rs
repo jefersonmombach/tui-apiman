@@ -7,6 +7,7 @@ pub mod json;
 pub mod junit;
 
 use apiman_core::error::{CoreError, FileWarning, MessageArgs};
+use apiman_core::i18n::I18nCatalog;
 use apiman_core::redact::{REDACTED, Redactor};
 use apiman_core::sanitize::sanitize;
 use serde::Serialize;
@@ -40,6 +41,16 @@ pub struct Message {
 }
 
 impl Message {
+    /// The translated and sanitized text.
+    pub fn translate(&self, catalog: &I18nCatalog) -> String {
+        let args: Vec<(&str, &str)> = self
+            .args
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        sanitize(&catalog.format(self.key, &args)).into_owned()
+    }
+
     pub fn new(key: &'static str, args: MessageArgs) -> Self {
         Self {
             key,

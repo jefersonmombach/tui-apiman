@@ -1,19 +1,8 @@
 //! JSON export.
 
 use apiman_core::i18n::I18nCatalog;
-use apiman_core::sanitize::sanitize;
 
-use super::{Message, RunReport};
-
-/// The translated text of a message.
-pub(super) fn translate(message: &Message, catalog: &I18nCatalog) -> String {
-    let args: Vec<(&str, &str)> = message
-        .args
-        .iter()
-        .map(|(name, value)| (*name, value.as_str()))
-        .collect();
-    sanitize(&catalog.format(message.key, &args)).into_owned()
-}
+use super::RunReport;
 
 impl RunReport {
     /// The report in the format of `run-report.schema.json`.
@@ -28,7 +17,7 @@ impl RunReport {
                 .chain(&mut step.error)
         });
         for message in report.warnings.iter_mut().chain(steps) {
-            message.text = translate(message, catalog);
+            message.text = message.translate(catalog);
         }
         // All map keys are text, so the serialization cannot fail.
         serde_json::to_string_pretty(&report).unwrap_or_default()

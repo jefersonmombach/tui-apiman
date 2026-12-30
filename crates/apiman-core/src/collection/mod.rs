@@ -260,6 +260,21 @@ impl Collection {
         self.add_warnings(warnings.clone());
         Ok((environment, warnings))
     }
+
+    /// Reads an environment file that the caller selects. The file can be outside the collection.
+    ///
+    /// The file gives no permission to `PathAccess`. Its paths still start at the collection
+    /// root and obey the collection rules when the engine uses them.
+    pub fn environment_from_file(
+        &self,
+        path: &Path,
+    ) -> Result<(Environment, Vec<FileWarning>), CoreError> {
+        let bytes = write::read_limited(path)?.ok_or_else(|| CoreError::NotFound {
+            path: path.to_path_buf(),
+        })?;
+        let node = parse(&write::to_text(bytes, path)?, path)?.node;
+        Environment::from_node(&node, path)
+    }
 }
 
 /// The paths outside a collection that the caller permits. It is empty by default.
@@ -318,6 +333,35 @@ mod tests {
 
         access.permit(base.path().join("out.env"));
         assert!(access.check(&root, outside).is_ok());
+    }
+
+    #[test]
+    fn environment_from_file_reads_outside_the_collection() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("collection");
+        fs::create_dir(&root).unwrap();
+        let collection = Collection::scan(&root, &PathAccess::default()).unwrap();
+
+        let outside = base.path().join("ci.yml");
+        fs::write(
+            &outside,
+            "variables:\n  - name: host\n    value: example.test\nclientCertificates:\n  - domain: example.test\n    type: pem\n    certificateFilePath: certs/client.pem\n    privateKeyFilePath: certs/client.key\n",
+        )
+        .unwrap();
+        let (environment, _) = collection.environment_from_file(&outside).unwrap();
+        assert_eq!(environment.variables.len(), 1);
+        assert_eq!(environment.client_certificates.len(), 1);
+        // The paths stay relative. The collection rules apply later.
+        assert!(matches!(
+            &environment.client_certificates[0].files,
+            crate::request::CertificateFiles::Pem { certificate, .. }
+                if certificate == Path::new("certs/client.pem")
+        ));
+
+        let missing = collection
+            .environment_from_file(&base.path().join("none.yml"))
+            .unwrap_err();
+        assert_eq!(missing.key(), "error.file.not_found");
     }
 
     #[cfg(unix)]

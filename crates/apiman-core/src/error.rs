@@ -4,6 +4,8 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::git::GitError;
+
 /// Arguments of a translated message, as name and value pairs.
 pub type MessageArgs = Vec<(&'static str, String)>;
 
@@ -97,6 +99,8 @@ pub enum CoreError {
         key: &'static str,
         args: MessageArgs,
     },
+    /// A Git operation failed.
+    Git(GitError),
 }
 
 impl CoreError {
@@ -126,6 +130,17 @@ impl CoreError {
         "error.variable.limit.expansions",
         "error.variable.limit.depth",
         "error.protocol.invalid_kind",
+        "error.git.program_not_found",
+        "error.git.not_a_repository",
+        "error.git.timeout",
+        "error.git.conflict",
+        "error.git.empty_message",
+        "error.git.nothing_staged",
+        "error.git.detached_head",
+        "error.git.no_upstream",
+        "error.git.output_limit",
+        "error.git.unexpected_output",
+        "error.git.command_failed",
     ];
 
     /// Creates an error from a failed file operation.
@@ -162,6 +177,7 @@ impl CoreError {
             Self::ExpansionLimit { limit, .. } => limit.key(),
             Self::InvalidProtocolKind { .. } => "error.protocol.invalid_kind",
             Self::Protocol { key, .. } => key,
+            Self::Git(error) => error.key(),
         }
     }
 
@@ -201,6 +217,7 @@ impl CoreError {
 
             Self::InvalidProtocolKind { kind } => vec![("kind", kind.clone())],
             Self::Protocol { args, .. } => args.clone(),
+            Self::Git(error) => error.args(),
         }
     }
 }
