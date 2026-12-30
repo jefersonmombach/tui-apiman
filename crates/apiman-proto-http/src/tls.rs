@@ -8,18 +8,21 @@
     expect(dead_code, reason = "the TLS connection step uses these items")
 )]
 
+use std::fmt;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
 use apiman_core::error::CoreError;
+use apiman_core::request::{CertificateFiles, ClientCertificate};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
 
 use crate::error;
+use crate::files::FileScope;
 
 /// The ALPN protocol of the executor. It speaks HTTP/1.1 only.
 const ALPN_HTTP1: &[u8] = b"http/1.1";
@@ -68,6 +71,7 @@ pub fn client_config(
     base: &Path,
     system: &[CertificateDer<'static>],
     host: &str,
+    identity: Option<&ClientIdentity>,
 ) -> Result<Arc<ClientConfig>, CoreError> {
     // The deprecation concerns post-quantum key exchange, which this crate does not use. The
     // constructor is the only public way to build the ring provider.
@@ -94,16 +98,113 @@ pub fn client_config(
     let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
         .map_err(|_| error::tls(host))?;
-    let mut config = if settings.allow_insecure {
+    let config = if settings.allow_insecure {
         builder
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(SkipCertificateCheck { provider }))
-            .with_no_client_auth()
     } else {
-        builder.with_root_certificates(roots).with_no_client_auth()
+        builder.with_root_certificates(roots)
+    };
+    let mut config = match identity {
+        None => config.with_no_client_auth(),
+        Some(identity) => config
+            .with_client_auth_cert(identity.chain.clone(), identity.key.clone_key())
+            .map_err(|_| error::client_certificate(&identity.path))?,
     };
     config.alpn_protocols = vec![ALPN_HTTP1.to_vec()];
     Ok(Arc::new(config))
+}
+
+/// A client certificate and its private key, read from files.
+pub struct ClientIdentity {
+    /// The certificate chain of the PEM file.
+    pub chain: Vec<CertificateDer<'static>>,
+    pub key: PrivateKeyDer<'static>,
+    /// The certificate path as written in the request. It appears in errors.
+    pub path: String,
+}
+
+impl fmt::Debug for ClientIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The private key must never appear in a log or an error.
+        f.debug_struct("ClientIdentity")
+            .field("path", &self.path)
+            .field("key", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// True when a certificate `domain` matches a host name (FR-078).
+///
+/// The comparison ignores case and the port. A leading `*.` matches exactly one label.
+pub fn domain_matches(domain: &str, host: &str) -> bool {
+    let domain = domain.to_ascii_lowercase();
+    let host = host.to_ascii_lowercase();
+    match domain.strip_prefix("*.") {
+        None => domain == host,
+        Some(parent) => host
+            .strip_suffix(parent)
+            .and_then(|label| label.strip_suffix('.'))
+            .is_some_and(|label| !label.is_empty() && !label.contains('.')),
+    }
+}
+
+/// The first certificate whose domain matches the host (FR-078).
+pub fn select_certificate<'a>(
+    certificates: &'a [ClientCertificate],
+    host: &str,
+) -> Option<&'a ClientCertificate> {
+    certificates
+        .iter()
+        .find(|certificate| domain_matches(&certificate.domain, host))
+}
+
+/// Reads the client certificate and key of a selected certificate (FR-042, FR-079).
+///
+/// Both files pass the collection path rule through `scope`. A PKCS#12 file or an encrypted
+/// key gives an error. Call this only for the selected certificate.
+pub fn load_identity(
+    certificate: &ClientCertificate,
+    scope: &FileScope,
+) -> Result<ClientIdentity, CoreError> {
+    let (certificate_path, key_path) = match &certificate.files {
+        CertificateFiles::Pkcs12 { file } => {
+            return Err(error::pkcs12(&file.display().to_string()));
+        }
+        CertificateFiles::Pem {
+            certificate,
+            private_key,
+        } => (certificate.clone(), private_key.clone()),
+    };
+    let certificate_text = certificate_path.display().to_string();
+    let not_valid = || error::client_certificate(&certificate_text);
+    let cert_file = scope.open_upload(&certificate_path)?;
+    let chain_bytes = fs::read(&cert_file.path).map_err(|_| not_valid())?;
+    let chain = CertificateDer::pem_slice_iter(&chain_bytes)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| not_valid())?;
+    if chain.is_empty() {
+        return Err(not_valid());
+    }
+    let key_text = key_path.display().to_string();
+    let key_file = scope.open_upload(&key_path)?;
+    let key_bytes = fs::read(&key_file.path).map_err(|_| error::client_certificate(&key_text))?;
+    if key_bytes
+        .windows(b"ENCRYPTED PRIVATE KEY".len())
+        .any(|window| window == b"ENCRYPTED PRIVATE KEY")
+        || key_bytes
+            .windows(b"Proc-Type".len())
+            .any(|window| window == b"Proc-Type")
+    {
+        return Err(error::encrypted_key(&key_text));
+    }
+    let key = PrivateKeyDer::from_pem_slice(&key_bytes)
+        .map_err(|_| error::client_certificate(&key_text))?;
+    Ok(ClientIdentity {
+        chain,
+        key,
+        path: certificate_text,
+    })
 }
 
 /// Accepts any server certificate, but still checks the handshake signatures.
@@ -187,14 +288,26 @@ mod tests {
     #[test]
     fn no_root_gives_the_trust_error() {
         let base = PathBuf::from(".");
-        let result = client_config(&settings(None, false, false), &base, &[], "example.test");
+        let result = client_config(
+            &settings(None, false, false),
+            &base,
+            &[],
+            "example.test",
+            None,
+        );
         assert_eq!(key_of(result), "error.http.no_trust_store");
     }
 
     #[test]
     fn no_root_is_allowed_with_the_insecure_toggle() {
         let base = PathBuf::from(".");
-        let result = client_config(&settings(None, false, true), &base, &[], "example.test");
+        let result = client_config(
+            &settings(None, false, true),
+            &base,
+            &[],
+            "example.test",
+            None,
+        );
         assert!(result.is_ok());
     }
 
@@ -207,6 +320,7 @@ mod tests {
                 &base,
                 &[],
                 "example.test",
+                None,
             );
             assert_eq!(key_of(result), "error.http.ca_file", "{insecure}");
         }
@@ -221,6 +335,7 @@ mod tests {
             dir.path(),
             &[],
             "example.test",
+            None,
         );
         assert_eq!(key_of(result), "error.http.ca_file");
     }
@@ -229,7 +344,13 @@ mod tests {
     fn a_valid_ca_file_gives_a_configuration() {
         let dir = tempfile::tempdir().unwrap();
         let ca = ca_file(dir.path());
-        let result = client_config(&settings(Some(&ca), false, false), dir.path(), &[], "h");
+        let result = client_config(
+            &settings(Some(&ca), false, false),
+            dir.path(),
+            &[],
+            "h",
+            None,
+        );
         assert!(result.is_ok());
     }
 
@@ -238,9 +359,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ca = ca_file(dir.path());
         let system = read_ca_file(dir.path(), &ca).unwrap();
-        let result = client_config(&settings(None, true, false), dir.path(), &system, "h");
+        let result = client_config(&settings(None, true, false), dir.path(), &system, "h", None);
         assert!(result.is_ok());
-        let off = client_config(&settings(None, false, false), dir.path(), &system, "h");
+        let off = client_config(
+            &settings(None, false, false),
+            dir.path(),
+            &system,
+            "h",
+            None,
+        );
         assert_eq!(key_of(off), "error.http.no_trust_store");
     }
 
@@ -250,12 +377,111 @@ mod tests {
         let _roots = load_system_roots();
     }
 
+    fn client_certificate(dir: &Path, domain: &str) -> ClientCertificate {
+        let key = rcgen::generate_simple_self_signed(vec![domain.to_owned()]).unwrap();
+        fs::write(dir.join("client.pem"), key.cert.pem()).unwrap();
+        fs::write(dir.join("client.key"), key.signing_key.serialize_pem()).unwrap();
+        ClientCertificate {
+            domain: domain.to_owned(),
+            passphrase: None,
+            files: CertificateFiles::Pem {
+                certificate: "client.pem".into(),
+                private_key: "client.key".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn domains_match_by_exact_name_or_one_label_wildcard() {
+        assert!(domain_matches("api.example.com", "API.example.com"));
+        assert!(!domain_matches("api.example.com", "other.example.com"));
+        assert!(domain_matches("*.example.com", "api.example.com"));
+        assert!(!domain_matches("*.example.com", "example.com"));
+        assert!(!domain_matches("*.example.com", "a.b.example.com"));
+        assert!(!domain_matches("*.example.com", "evilexample.com"));
+    }
+
+    #[test]
+    fn the_first_matching_certificate_is_selected() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = client_certificate(dir.path(), "*.example.com");
+        let second = client_certificate(dir.path(), "api.example.com");
+        let list = [first.clone(), second];
+        assert_eq!(select_certificate(&list, "api.example.com"), Some(&list[0]));
+        assert_eq!(select_certificate(&list, "other.test"), None);
+    }
+
+    #[test]
+    fn a_pem_identity_loads_inside_the_collection() {
+        let dir = tempfile::tempdir().unwrap();
+        let certificate = client_certificate(dir.path(), "localhost");
+        let scope = FileScope::new(Some(dir.path()), &[]);
+        let identity = load_identity(&certificate, &scope).unwrap();
+        assert_eq!(identity.chain.len(), 1);
+        let ca = settings(None, false, true);
+        let config = client_config(&ca, dir.path(), &[], "localhost", Some(&identity));
+        assert!(config.is_ok());
+    }
+
+    #[test]
+    fn pkcs12_and_encrypted_keys_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkcs12 = ClientCertificate {
+            domain: "localhost".to_owned(),
+            passphrase: None,
+            files: CertificateFiles::Pkcs12 {
+                file: "client.p12".into(),
+            },
+        };
+        let scope = FileScope::new(Some(dir.path()), &[]);
+        assert_eq!(
+            load_identity(&pkcs12, &scope).unwrap_err().key(),
+            "error.http.pkcs12"
+        );
+
+        let mut certificate = client_certificate(dir.path(), "localhost");
+        fs::write(
+            dir.path().join("client.key"),
+            "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----\n",
+        )
+        .unwrap();
+        certificate.passphrase = Some("secret".to_owned());
+        assert_eq!(
+            load_identity(&certificate, &scope).unwrap_err().key(),
+            "error.http.encrypted_key"
+        );
+    }
+
+    #[test]
+    fn a_certificate_outside_the_collection_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let collection = dir.path().join("collection");
+        fs::create_dir(&collection).unwrap();
+        let certificate = client_certificate(dir.path(), "localhost");
+        let mut outside = certificate;
+        outside.files = CertificateFiles::Pem {
+            certificate: dir.path().join("client.pem"),
+            private_key: dir.path().join("client.key"),
+        };
+        let scope = FileScope::new(Some(&collection), &[]);
+        assert_eq!(
+            load_identity(&outside, &scope).unwrap_err().key(),
+            "error.file.outside_collection"
+        );
+    }
+
     #[test]
     fn the_configuration_speaks_http_one_only() {
         let dir = tempfile::tempdir().unwrap();
         let ca = ca_file(dir.path());
-        let config =
-            client_config(&settings(Some(&ca), false, false), dir.path(), &[], "h").unwrap();
+        let config = client_config(
+            &settings(Some(&ca), false, false),
+            dir.path(),
+            &[],
+            "h",
+            None,
+        )
+        .unwrap();
         assert_eq!(config.alpn_protocols, [ALPN_HTTP1.to_vec()]);
     }
 }
