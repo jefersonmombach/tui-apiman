@@ -1,0 +1,38 @@
+info:
+  name: Login
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{host}}/login"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{"user": "ci"}'
+
+runtime:
+  actions:
+    - type: set-variable
+      phase: after-response
+      selector:
+        expression: res.body.token
+        method: jsonq
+      variable:
+        name: token
+        scope: runtime
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+    - expression: res.headers.content-type
+      operator: eq
+      value: application/json
+    - expression: res.body.token
+      operator: neq
+      value: none
+    - expression: res.responseTime
+      operator: lt
+      value: "5000"

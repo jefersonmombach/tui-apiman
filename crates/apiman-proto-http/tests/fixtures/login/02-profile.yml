@@ -1,0 +1,26 @@
+info:
+  name: Profile
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{host}}/profile"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+    - expression: res.headers.x-trace
+      operator: eq
+      value: t-1
+    - expression: res.body
+      operator: eq
+      value: profile for ci
+    - expression: res.responseTime
+      operator: lt
+      value: "5000"
