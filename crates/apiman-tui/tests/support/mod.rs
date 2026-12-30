@@ -5,6 +5,15 @@
 #![allow(dead_code)]
 
 pub mod fake;
+
+/// Counts the allocations that a closure makes on this thread, with the crate `allocation-counter`.
+/// That crate holds the `unsafe` code of the counting allocator; this module has none. Only the
+/// allocations of the current thread are counted, so the measurement is not disturbed by others.
+pub fn allocations<T>(closure: impl FnOnce() -> T) -> (T, u64) {
+    let mut value = None;
+    let info = allocation_counter::measure(|| value = Some(closure()));
+    (value.unwrap(), info.count_total)
+}
 #[cfg(unix)]
 pub mod pty;
 

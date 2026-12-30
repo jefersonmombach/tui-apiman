@@ -89,3 +89,68 @@ fn the_visible_rows_draw_the_same_for_fifty_and_five_thousand_rows() {
     assert!(small.contains("R0"), "{small}");
     assert_eq!(small, large, "the frames differ for the same visible rows");
 }
+
+/// The allocations that one frame makes, for a tree of the given number of requests. The first frame
+/// fills the caches, so the second one is measured.
+fn allocations_of_one_frame(count: usize) -> u64 {
+    use apiman_core::collection::{Collection, PathAccess};
+    use apiman_core::i18n::I18nCatalog;
+    use apiman_tui::app::Workspace;
+    use apiman_tui::render::layout::LayoutCache;
+    use apiman_tui::render::theme::Theme;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("opencollection.yml"), "info:\n  name: T\n").unwrap();
+    for index in 0..count {
+        let request = format!("info:\n  name: R{index}\n");
+        std::fs::write(dir.path().join(format!("req-{index:04}.yml")), request).unwrap();
+    }
+    let collection = Collection::scan(dir.path(), &PathAccess::default()).unwrap();
+    let mut state = AppState::new(Preferences::default());
+    state.workspace = Some(Workspace::new(std::sync::Arc::new(collection), None));
+    let catalog = I18nCatalog::english();
+    let theme = Theme { color: false };
+    let mut cache = LayoutCache::default();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let draw = |terminal: &mut Terminal<TestBackend>, cache: &mut LayoutCache| {
+        terminal
+            .draw(|frame| apiman_tui::render::draw(frame, &state, &catalog, &theme, cache))
+            .unwrap();
+    };
+    draw(&mut terminal, &mut cache);
+    let ((), count) = support::allocations(|| draw(&mut terminal, &mut cache));
+    count
+}
+
+#[test]
+fn the_visible_rows_make_the_same_allocations_for_fifty_and_five_thousand_rows() {
+    let small = allocations_of_one_frame(50);
+    let large = allocations_of_one_frame(5000);
+    // A zero would make the equality trivial, so the counter must have seen the frame.
+    assert!(small > 0, "the counter saw no allocation");
+    assert_eq!(
+        small, large,
+        "the frames make different allocations for the same visible rows"
+    );
+}
+
+#[test]
+fn the_counter_counts_the_allocations_of_its_own_thread_only() {
+    // One box is one allocation on this thread.
+    let ((), own) = support::allocations(|| {
+        std::hint::black_box(Box::new(1u8));
+    });
+    assert_eq!(own, 1);
+    // A second thread makes a thousand allocations, and this thread's count stays small.
+    let ((), other) = support::allocations(|| {
+        std::thread::spawn(|| {
+            let boxes: Vec<Box<u32>> = (0..1000u32).map(Box::new).collect();
+            std::hint::black_box(boxes);
+        })
+        .join()
+        .unwrap();
+    });
+    assert!(other < 100, "the other thread was counted: {other}");
+}

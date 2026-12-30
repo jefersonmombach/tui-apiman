@@ -1,7 +1,9 @@
-//! A fake protocol for the tests of the editor. It has a descriptor with unusual fields, and an
-//! executor that never runs a request. Its identifier is not a built-in protocol.
+//! A fake protocol for the tests. It has a descriptor with unusual fields, and an executor that
+//! answers by the `mode` field: `fast`, `slow`, `large`, or `binary`. Its identifier is a built-in
+//! protocol identifier, because `RequestDocument::save` rejects the others.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use apiman_core::error::CoreError;
 use apiman_core::protocol::{
@@ -9,7 +11,7 @@ use apiman_core::protocol::{
     FieldKind, ProtocolExecutor, ProtocolKind, ProtocolUiDescriptor, TabDescriptor,
 };
 use apiman_core::request::RequestModel;
-use apiman_core::response::ResponseModel;
+use apiman_core::response::{DEFAULT_RAM_LIMIT, ResponseBodyWriter, ResponseModel};
 use apiman_engine::registry::ExecutorRegistry;
 
 pub fn kind() -> ProtocolKind {
@@ -144,13 +146,49 @@ impl ProtocolExecutor for Executor {
 
     fn execute<'a>(
         &'a self,
-        _request: &'a RequestModel,
+        request: &'a RequestModel,
         _context: &'a ExecutionContext,
     ) -> BoxFuture<'a, Result<ResponseModel, CoreError>> {
-        Box::pin(std::future::ready(Err(CoreError::Protocol {
-            key: "error.fake.not_run",
-            args: Vec::new(),
-        })))
+        let mode = request
+            .payload
+            .get("mode")
+            .and_then(|node| node.as_str())
+            .unwrap_or("fast")
+            .to_owned();
+        Box::pin(async move { respond(&mode).await })
+    }
+}
+
+/// The response of one mode. `slow` waits until the test cancels it, and `large` writes more than
+/// the RAM limit, so the body goes to a file.
+async fn respond(mode: &str) -> Result<ResponseModel, CoreError> {
+    let headers = vec![("content-type".to_owned(), "text/plain".to_owned())];
+    let elapsed = Duration::from_millis(1);
+    match mode {
+        "slow" => {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            Err(CoreError::Protocol {
+                key: "error.fake.not_run",
+                args: Vec::new(),
+            })
+        }
+        "large" => {
+            let mut writer = ResponseBodyWriter::new(1024, None);
+            for _ in 0..16 {
+                writer.write_chunk(&[b'x'; 1024])?;
+            }
+            Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
+        }
+        "binary" => {
+            let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
+            writer.write_chunk(&[0, 1, 2, 0xff])?;
+            Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
+        }
+        _ => {
+            let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
+            writer.write_chunk(b"ok")?;
+            Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
+        }
     }
 }
 

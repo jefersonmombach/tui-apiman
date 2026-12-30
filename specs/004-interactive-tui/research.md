@@ -300,6 +300,9 @@ These facts come from the code of features 001 to 003:
   exit, each signal, and temporary files. A panic test in `apiman-tui` starts its own test program in a pseudo-terminal.
   Its fake protocol causes a panic on each thread, so the release contains no test hook. The test of the external text
   editor uses the same method.
-- **Memory tests**: A counting allocator compares one frame for small data and large data. It also compares the peak for
-  20 MiB and 200 MiB responses.
+- **Memory tests**: A counting allocator compares the number of allocations that one frame makes for small data and large
+  data. It also compares the peak bytes (`bytes_max`) for 20 MiB and 200 MiB responses. The allocator is the crate
+  `allocation-counter`, which counts the allocations of each thread. Change of 2026-12-30: the first choice, `stats_alloc`,
+  counted bytes of the whole process; it was replaced because the counts must be per thread, and the `unsafe` code stays in
+  the crate, not in this workspace.
 - **Time limits**: Tests with a time limit run only in a release build, as in feature 001.

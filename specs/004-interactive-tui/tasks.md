@@ -45,7 +45,7 @@ order of the plan. Each phase ends with a checkpoint.
   T091 adds the two other catalogs, and all later keys go into all three catalogs.
 - A task that adds an action also adds its row to the key table and its `tui.action.*` text.
 - A widget receives untrusted text only from `crates/apiman-tui/src/text.rs` (FR-044).
-- Do not use `unsafe` code or the `print` macros. The counting allocator of the tests is the only exception.
+- Do not use `unsafe` code or the `print` macros. The counting allocator of the tests, from the crate `allocation-counter`, is the only exception. The crate holds the `unsafe` code; this workspace has none.
 - Do not change the output or the exit codes of `apiman run` (FR-002).
 - Mark a test with a time limit with `#[ignore]`. The command `cargo test --release --workspace -- --ignored` runs it.
 - If a task changes a contract, update the contract in the same commit.
@@ -192,11 +192,11 @@ terminal.
 
 ### Tests for User Story 6
 
-- [ ] T032 [US6] Create `crates/apiman-tui/tests/support/mod.rs` (R18). Depends on T028.
+- [X] T032 [US6] Create `crates/apiman-tui/tests/support/mod.rs` (R18). Depends on T028.
   - Add a harness that sends events to the loop of T024 with a `TestBackend`. It returns the screen text, the styles, and the number of frames.
   - Add a fake protocol with unusual fields, conditions, a secret field, and an entry choice. Its executor gives fast, slow, large, and binary responses.
   - Use one of the built-in protocol identifiers for the fake protocol. `RequestDocument::save` rejects all other identifiers.
-  - Add a counting allocator that counts for each thread. It gives the total bytes and the peak.
+  - Add a counting allocator that counts the allocations of each thread, with the crate `allocation-counter`. It gives the total number of allocations and the largest number held at one time. Change of 2026-12-30: the first plan counted bytes with `stats_alloc`, but that crate counts the whole process, not one thread, so the count changed to allocations per thread. Bytes stay available from the same crate (`bytes_max`) for the peak of the large responses in US3.
 - [X] T033 [P] [US6] Write `crates/apiman-tui/tests/layout.rs`. Test the four areas at 80 columns and 24 rows, the resize message, and the return to the layout. Test the focus mark and the TLS warning without color. Test long names and wide characters (FR-003, FR-007, FR-051, FR-054, FR-105). Depends on T032.
 - [X] T034 [P] [US6] Write `crates/apiman-tui/tests/safety.rs`. Use a collection name, an environment name, and an error text with control characters and secrets. Confirm that the screen contains no control character and no secret. Confirm that the log file contains entries. Then search the log file and the log viewer for the same secrets (SC-007, SC-008, FR-042, FR-044, FR-091). Depends on T032.
 - [X] T035 [P] [US6] Write `crates/apiman-tui/tests/panic.rs` for Unix only (SC-006). The test starts its own program again in a pseudo-terminal. The child enters the workspace mode and causes a panic on the UI thread or on a second thread. Confirm the terminal mode, the end of the alternate screen, the error text, and the stack trace. Add `rustix` as a Unix development dependency. Put the pseudo-terminal functions into `crates/apiman-tui/tests/support/mod.rs`, because T082 also uses them. Depends on T032.
@@ -293,7 +293,7 @@ terminal.
   - A change of the environment, which the status bar shows (FR-004, FR-015)
 - [X] T054 [P] [US1] Write `crates/apiman-tui/tests/manage.rs`. Test create, rename, and delete with the keys only. Test a name in use, a rename with unsaved edits, the counts in the delete dialog, and cancel in each dialog. Test a create with unsaved edits, with each choice of the prompt (FR-014, FR-095 to FR-099). Depends on T050.
 - [X] T055 [P] [US1] Extend `crates/apiman-tui/tests/safety.rs` with hostile folder names, request names, field values, and a secret field. Test the reveal action, a second key press, and a change of the item (FR-043, FR-089, SC-007, SC-008). Depends on T052.
-- [ ] T056 [P] [US1] Extend `crates/apiman-tui/tests/frames.rs`. Compare the bytes that one frame allocates for a tree with 50 and with 5000 rows. The values must be equal for the same visible rows (FR-022). Depends on T052.
+- [X] T056 [P] [US1] Extend `crates/apiman-tui/tests/frames.rs`. Compare the number of allocations that one frame makes for a tree with 50 and with 5000 rows. Change of 2026-12-30: this was counted in bytes; it is now counted in allocations, as in T032. The values must be equal for the same visible rows (FR-022). Depends on T052.
 - [X] T057 [P] [US1] Extend `crates/apiman-tui/tests/panic.rs` with a descriptor that causes a panic when a request opens. Depends on T052.
 - [X] T058 [US1] Extend `crates/apiman-cli/tests/workspace.rs` with a collection of 500 requests. Measure the time from the start to the first frame with the tree. Mark this test with `#[ignore]` (SC-001). Add a test that edits and saves one request with keys. Depends on T037 and T052.
 
