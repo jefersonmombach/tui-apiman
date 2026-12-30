@@ -40,8 +40,10 @@ The checked form of one `RequestModel`. The executor creates it before it opens 
 `RequestHeader` contains a name, a value, and an origin rule. The rule is "all origins" or "first origin only". These
 headers go only to the first origin:
 
-- `Authorization`, `Proxy-Authorization`, `Cookie`, `X-API-Key`, `Api-Key`, and `Host`
+- `Authorization`, `Cookie`, `X-API-Key`, `Api-Key`, and `Host`
 - The header of the `apikey` authentication, whatever its name
+
+The list never contains a caller `Proxy-Authorization`, `Content-Length`, or `Transfer-Encoding` header (FR-080, FR-094).
 
 ### BodyPlan
 
@@ -53,6 +55,7 @@ headers go only to the first origin:
 | `Multipart` | boundary and list of parts | The sum of all parts and separators |
 
 Each multipart part contains text or an `UploadFile`. `UploadFile` contains the resolved path and the size.
+The executor opens each file one time before the connect step, to prove that it is readable (FR-028).
 
 ### SettingsKey
 

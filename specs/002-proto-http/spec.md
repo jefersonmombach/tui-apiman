@@ -205,6 +205,8 @@ Requests:
   the caller permits the path.
 - **Authentication and a caller header with the same name**: `HttpExecutor` sends only the authentication value.
 - **Caller `User-Agent` header**: `HttpExecutor` sends only the caller value.
+- **URL with a user name or password**: `HttpExecutor` returns a `CoreError` and sends no request.
+- **Caller `Proxy-Authorization` header**: `HttpExecutor` does not send the header.
 - **`bearer` authentication without a token**: `HttpExecutor` returns a `CoreError` and sends no request.
 
 Responses:
@@ -232,7 +234,11 @@ TLS, limits, and cancellation:
 
 - **Custom CA without the default trust store**: `HttpExecutor` rejects a server certificate that only the
   default trust store accepts.
-- **No default trust store and no custom CA**: `HttpExecutor` returns a TLS configuration `CoreError`.
+- **No default trust store and no custom CA**: `HttpExecutor` returns a TLS configuration `CoreError`. The result is the
+  same when the default trust store is empty.
+- **No trust store with the insecure TLS toggle**: `HttpExecutor` connects, because it does not verify the certificate.
+- **Invalid CA file with the insecure TLS toggle**: `HttpExecutor` returns a `CoreError` for an HTTPS target.
+- **Invalid CA file for an HTTP target**: `HttpExecutor` sends the request and does not read the CA file.
 - **No client certificate matches the host**: `HttpExecutor` connects without a client certificate.
 - **Request above the timeout limit**: `HttpExecutor` stops the transfer and returns a timeout `CoreError`.
 - **Caller cancels a slow upload or download**: The dropped future releases the socket and the temporary file.
@@ -246,7 +252,8 @@ FR-001 to FR-060 keep the numbers of the user description.
 #### Crate Structure and Dependencies
 
 - **FR-001**: The root `Cargo.toml` file MUST include `crates/apiman-proto-http` as a workspace member.
-- **FR-002**: The normal dependencies MUST contain only `apiman-core` and minimal pure-Rust network crates.
+- **FR-002**: The normal dependencies MUST contain only `apiman-core` and minimal network crates. These crates MUST be
+  pure Rust, except the cryptography provider of `rustls`.
 - **FR-003**: The normal dependencies MUST NOT contain `apiman-engine`, TUI crates, or other protocol crates.
 - **FR-004**: Only the dev-dependencies can contain `apiman-engine` and a local mock server.
 - **FR-005**: The crate MUST use `rustls` for TLS. It MUST NOT link OpenSSL or any other C TLS library.
@@ -262,8 +269,8 @@ FR-001 to FR-060 keep the numbers of the user description.
   `ExecutorRegistry`.
 - **FR-011**: `HttpUiDescriptor` MUST implement `ProtocolUiDescriptor` for `ProtocolKind::HTTP`. It MUST NOT
   contain terminal rendering code.
-- **FR-012**: `HttpUiDescriptor` MUST supply i18n keys for the method, URL, parameters, headers, body, and
-  options.
+- **FR-012**: `HttpUiDescriptor` MUST supply i18n keys for the method, URL, parameters, headers, body,
+  authentication, and options.
 - **FR-013**: `HttpUiDescriptor` MUST supply editor hints for JSON, XML, and plain text bodies.
 - **FR-014**: `HttpExecutor` MUST return a structured `CoreError` for a request with another `ProtocolKind`.
 
@@ -320,8 +327,9 @@ FR-001 to FR-060 keep the numbers of the user description.
 - **FR-041**: `HttpExecutor` MUST trust only the custom CA when `RequestOptions` turns off the default trust
   store.
 - **FR-042**: `HttpExecutor` MUST support mTLS with a certificate file and a private key file in PEM format.
-- **FR-043**: `HttpExecutor` MUST return a structured `CoreError` when a CA file or an mTLS file is missing or
-  invalid.
+- **FR-043**: For an HTTPS target, `HttpExecutor` MUST return a structured `CoreError` when a CA file or an mTLS file is
+  missing or invalid. An mTLS file counts only when its `domain` matches the host. An HTTP target uses none of these
+  files.
 - **FR-044**: `HttpExecutor` MUST obey the `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` variables by
   default.
 - **FR-045**: `HttpExecutor` MUST ignore all proxy settings when `RequestOptions` turns off proxy use.
@@ -335,8 +343,9 @@ FR-001 to FR-060 keep the numbers of the user description.
 - **FR-050**: `HttpExecutor` MUST enforce the redirect limit of `RequestOptions`. It MUST NOT follow redirects
   when the limit is 0.
 - **FR-051**: `HttpExecutor` MUST remove the `Authorization`, `Proxy-Authorization`, and `Cookie` headers of the
-  request on a cross-origin redirect.
-- **FR-052**: `HttpExecutor` MUST use one connection pool again for requests with identical client settings.
+  request on a cross-origin redirect. FR-076 and FR-088 add more headers.
+- **FR-052**: `HttpExecutor` MUST have one connection pool. It MUST use an open connection again for sequential requests
+  with the same origin and identical client settings.
 
 #### Error Mapping and Security Rules
 
@@ -347,7 +356,7 @@ FR-001 to FR-060 keep the numbers of the user description.
   - URL, header, and file failures
 - **FR-054**: Each returned error MUST have an i18n key. The key MUST identify the failure type.
 - **FR-055**: Error text MUST NOT contain literal `Authorization`, `Proxy-Authorization`, `Cookie`, or
-  `Set-Cookie` values.
+  `Set-Cookie` values. FR-081 and FR-089 add more values.
 - **FR-056**: Error text and diagnostic logs MUST NOT contain the query string of a URL. This rule protects
   secret query values that the crate cannot identify.
 - **FR-057**: The crate MUST NOT write to stdout or stderr.
@@ -408,10 +417,10 @@ Redirects, TLS, and proxies:
   - A leading `*.` matches exactly one label. `*.example.com` matches `api.example.com`. It does not match
     `example.com` or `a.b.example.com`.
   - The first matching certificate in the list applies.
-- **FR-079**: `HttpExecutor` MUST return a `CoreError` for a PKCS#12 certificate or an encrypted private key. It
-  MUST NOT ignore the certificate silently.
-- **FR-080**: `HttpExecutor` MUST NOT send `Proxy-Authorization` values to the target server through an HTTPS
-  tunnel.
+- **FR-079**: `HttpExecutor` MUST return a `CoreError` when the certificate for the host uses PKCS#12 or an encrypted
+  private key. FR-078 selects that certificate. `HttpExecutor` MUST NOT connect without the certificate.
+- **FR-080**: `HttpExecutor` MUST NOT send a `Proxy-Authorization` header to a target server. It MUST ignore a caller
+  header with that name. The proxy credentials MUST come only from the proxy variables.
 - **FR-081**: Error text MUST NOT contain a user name or password from a target URL or a proxy URL.
 - **FR-082**: When `RequestOptions` has no timeout, `HttpExecutor` MUST use a timeout of 30 seconds.
 
@@ -438,13 +447,26 @@ Default headers:
   - The request body
   - The authentication section and the cookie jar
 
+Strict input rules:
+
+- **FR-092**: `HttpExecutor` MUST return a `CoreError` for a target URL with a user name or password. It MUST NOT send
+  that request. It MUST ignore a user name or password in a redirect URL.
+- **FR-093**: `HttpExecutor` MUST return a `CoreError` for a path parameter with the value `.` or `..`. These values
+  would change the target path.
+- **FR-094**: `HttpExecutor` MUST ignore the caller headers `Content-Length` and `Transfer-Encoding`. It MUST calculate
+  the body length itself.
+- **FR-095**: `HttpExecutor` MUST add the stored cookies to a caller `Cookie` header. If a name occurs in both, it MUST
+  send only the caller value.
+- **FR-096**: When proxy use is on, `HttpExecutor` MUST return a `CoreError` for an invalid proxy variable. The same rule
+  applies to a SOCKS proxy and an `https://` proxy. It MUST NOT connect directly instead.
+
 ### Key Entities
 
-- **HttpExecutor**: The component that runs one HTTP request. It owns the connection pools and one cookie jar.
+- **HttpExecutor**: The component that runs one HTTP request. It owns one connection pool and one cookie jar.
 - **HttpUiDescriptor**: The metadata that a future interface uses to show an HTTP request editor.
 - **HTTP payload**: The `http` section of a request file. It contains the method, URL, parameters, body, and
   authentication.
-- **Client settings**: The TLS, mTLS, and proxy values that select one connection pool.
+- **Client settings**: The TLS, mTLS, and proxy values that select a connection in the pool.
 - **Cookie jar**: The stored cookies of one `HttpExecutor` instance. It exists only in RAM.
 - **Permitted paths**: The files and directories outside the collection that the caller permits. Without a collection,
   they are the only readable upload files and mTLS files.
@@ -522,7 +544,8 @@ TLS and proxies:
   The plan selects the provider and records the reason.
 - On Linux, the trust store crate uses `openssl-probe` to find certificate paths. That crate links no C library.
 - `HttpExecutor` also reads the lowercase proxy variables, because many Linux tools use them.
-- `HttpExecutor` supports HTTP proxies. A SOCKS proxy URL gives a structured `CoreError`.
+- `HttpExecutor` supports HTTP proxies. A SOCKS proxy or an `https://` proxy gives a structured
+  `CoreError` (FR-096).
 
 Tests:
 

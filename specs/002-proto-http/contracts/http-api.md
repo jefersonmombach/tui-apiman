@@ -59,21 +59,44 @@ impl ProtocolUiDescriptor for HttpUiDescriptor { /* kind() is ProtocolKind::HTTP
 
 `label_key()` returns `ui.http.label`. The tabs have this order:
 
-| Tab | Label key | Fields and payload paths | Kind | Editor |
-|-----|-----------|--------------------------|------|--------|
-| `request` | `ui.http.tab.request` | `method` | Choice of the seven standard methods | `text` |
-| | | `url` | Text | `text` |
-| `params` | `ui.http.tab.params` | `params` | Key-value list | `text` |
-| `headers` | `ui.http.tab.headers` | `headers` | Key-value list | `text` |
-| `body` | `ui.http.tab.body` | `body.type` | Choice of the body types | `text` |
-| | | `body.data` for JSON | Multiline text | `json` |
-| | | `body.data` for XML | Multiline text | `xml` |
-| | | `body.data` for plain text | Multiline text | `text` |
-| `auth` | `ui.http.tab.auth` | `auth.type` | Choice of the three types | `text` |
-| `options` | `ui.http.tab.options` | `settings.timeout`, `settings.maxRedirects` | Text | `text` |
-| | | `settings.followRedirects` | Toggle | `text` |
+| Tab | Tab label key |
+|-----|---------------|
+| `request` | `ui.http.tab.request` |
+| `params` | `ui.http.tab.params` |
+| `headers` | `ui.http.tab.headers` |
+| `body` | `ui.http.tab.body` |
+| `auth` | `ui.http.tab.auth` |
+| `options` | `ui.http.tab.options` |
 
-- Each field has the label key `ui.http.field.<name>`.
+The fields have this order. Each field label key is `ui.http.field.` and the name in the table:
+
+| Tab | Payload path | Name | Kind | Editor |
+|-----|--------------|------|------|--------|
+| `request` | `method` | `method` | Choice of the seven standard methods | `text` |
+| `request` | `url` | `url` | Text | `text` |
+| `params` | `params` | `params` | Key-value list | `text` |
+| `headers` | `headers` | `headers` | Key-value list | `text` |
+| `body` | `body.type` | `body_type` | Choice of the body types | `text` |
+| `body` | `body.data` | `body_json` | Multiline text | `json` |
+| `body` | `body.data` | `body_xml` | Multiline text | `xml` |
+| `body` | `body.data` | `body_text` | Multiline text | `text` |
+| `body` | `body.data` | `body_form` | Key-value list | `text` |
+| `body` | `body.data` | `body_multipart` | Key-value list | `text` |
+| `auth` | `auth.type` | `auth_type` | Choice of the three types | `text` |
+| `auth` | `auth.username` | `auth_username` | Text | `text` |
+| `auth` | `auth.password` | `auth_password` | Text | `text` |
+| `auth` | `auth.token` | `auth_token` | Text | `text` |
+| `auth` | `auth.key` | `auth_key` | Text | `text` |
+| `auth` | `auth.value` | `auth_value` | Text | `text` |
+| `auth` | `auth.placement` | `auth_placement` | Choice of `header` and `query` | `text` |
+| `options` | `settings.timeout` | `timeout` | Text | `text` |
+| `options` | `settings.maxRedirects` | `max_redirects` | Text | `text` |
+| `options` | `settings.followRedirects` | `follow_redirects` | Toggle | `text` |
+
+- The `sparql` body type uses the `body_text` field.
+- `FieldKind` of `apiman-core` has no kind for a file list. The descriptor thus has no field for the `file` body type.
+- For the same reason, `body_multipart` describes only the name and the value of each part.
+- The TUI feature can add a new field kind. Until then, users edit these values in the request file.
 - `headers` is the field of `RequestModel`. The `settings` paths start at the root of the request file.
 - The descriptor does not contain the TLS options. No collection file can contain them.
 

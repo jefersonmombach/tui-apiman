@@ -30,7 +30,7 @@ The server receives no request for these errors.
 
 | Key | Arguments | Cause |
 |-----|-----------|-------|
-| `error.http.no_trust_store` | none | The default store is off, and no custom CA exists. |
+| `error.http.no_trust_store` | none | The root list is empty, and the insecure TLS toggle is off. |
 | `error.http.ca_file` | `path` | The CA file contains no valid certificate. |
 | `error.http.client_certificate` | `path` | The certificate or the key is not valid. |
 | `error.http.encrypted_key` | `path` | The private key is encrypted. |

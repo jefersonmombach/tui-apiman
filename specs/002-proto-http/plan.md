@@ -44,7 +44,7 @@ certificate itself. It also drives each connection inside the caller future, so 
 - The crate does not write to stdout or stderr.
 - The tests use no internet access.
 
-**Scale/Scope**: 91 functional requirements, 6 user stories, and 16 success criteria
+**Scale/Scope**: 96 functional requirements, 6 user stories, and 16 success criteria
 
 No item needs clarification.
 

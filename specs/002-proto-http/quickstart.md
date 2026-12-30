@@ -7,6 +7,7 @@ Use this guide after implementation. It proves that the feature works from end t
 ## Prerequisites
 
 - Rust 1.88 or later with `rustfmt` and `clippy`
+- The Rust 1.88 toolchain, to check the minimum version
 - A C compiler, because `ring` contains C and assembly code
 - A copy of this repository
 

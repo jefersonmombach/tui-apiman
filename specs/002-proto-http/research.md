@@ -76,7 +76,10 @@ Windows.
   store, the custom CA, or both (FR-040, FR-041).
 - **Rules**:
   - The executor loads the store at the first HTTPS request. An HTTP request does not load it.
-  - The executor ignores a system certificate that it cannot read. An empty root list gives a `CoreError`.
+  - The executor ignores a system certificate that it cannot read. An empty root list gives a `CoreError`, unless the
+    insecure toggle is on.
+  - The executor reads the CA file only for an HTTPS target. An invalid CA file gives a `CoreError`, also with the
+    insecure toggle.
   - The insecure toggle replaces only the certificate check. The TLS signature check stays active.
 - **Effect**: On Linux, this crate uses `openssl-probe`. That crate only finds certificate paths. It contains no
   OpenSSL code, and it links no C library. SC-004 permits it.
@@ -92,7 +95,7 @@ Windows.
   and the modification time of each file. A new certificate file thus creates a new configuration.
 - **Rules**:
   - The executor keeps at most 8 TLS configurations. It discards the oldest one.
-  - A PKCS#12 file or an encrypted key gives a `CoreError` only when its `domain` matches the host.
+  - A PKCS#12 file or an encrypted key gives a `CoreError` only when its `domain` matches the host (FR-079).
   - The executor checks the certificate files before it connects.
 
 ## R6. Proxies
@@ -103,8 +106,9 @@ Windows.
   `HTTP_PROXY` in a CGI process, because a client can set that variable there.
 - **Rules**:
   - An HTTP target uses the absolute URL form. An HTTPS target uses a `CONNECT` tunnel.
-  - `Proxy-Authorization` goes only to the proxy (FR-080).
-  - An invalid proxy variable gives a `CoreError`. The executor does not connect directly without a warning.
+  - `Proxy-Authorization` goes only to the proxy. The executor ignores a caller header with that name (FR-080).
+  - An invalid proxy variable gives a `CoreError`. The executor does not connect directly (FR-096).
+  - The matcher silently ignores an invalid value. The executor thus checks the raw values before it creates the matcher.
   - A SOCKS proxy or an `https://` proxy gives a `CoreError`.
 - **Tests**: `std::env::set_var` is unsafe in edition 2024. The proxy tests thus start a child process with the
   variables.
@@ -129,8 +133,8 @@ Windows.
   - The executor compares decoded names and values to find duplicate query parameters (FR-065).
   - The parser removes the path segments `.` and `..`. A path parameter with one of these values gives a `CoreError`,
     because it would change the target path.
-  - A user name or password in the target URL gives a `CoreError`. FR-091 does not permit an `Authorization` header
-    from the URL, and silent removal would hide the problem.
+  - A user name or password in the target URL gives a `CoreError` (FR-092). FR-091 does not permit an
+    `Authorization` header from the URL, and silent removal would hide the problem.
   - The executor ignores a user name or password in a redirect URL.
 
 ## R9. Files

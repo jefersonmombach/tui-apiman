@@ -56,6 +56,9 @@ The replacement uses a full path segment. `/users/:id` matches `id`. `/users/x:i
 
 The rules apply to upload files and mTLS files. They do not apply to the CA path (FR-071).
 
+The executor accepts only regular files. It opens each file for reading before the connect step. A file that it cannot
+open gives an error, and the server receives no request (FR-028).
+
 ## Authentication
 
 | `type` | Fields | Result |
@@ -66,6 +69,8 @@ The rules apply to upload files and mTLS files. They do not apply to the CA path
 
 - A missing `basic` field means empty text.
 - An empty `token` or `key` gives `error.http.auth_field_missing`. A missing `value` means empty text.
+- A missing `placement` means `header`. A value other than `header` or `query` gives `error.http.invalid_field`.
+- A header `key` that step 2 of the header rules removes also gives `error.http.invalid_field`.
 - Every other type gives `error.http.unsupported_auth`. The text `inherit` also gives this error, because the engine
   replaces it before the call.
 
@@ -74,9 +79,11 @@ The rules apply to upload files and mTLS files. They do not apply to the CA path
 The executor makes the request headers in this sequence:
 
 1. Take all enabled caller headers. Keep repeated names.
-2. Remove `Content-Length` and `Transfer-Encoding`.
+2. Remove `Content-Length`, `Transfer-Encoding`, and `Proxy-Authorization`.
 3. Replace the caller header that has the name of the authentication header.
 4. Add `Content-Type` when the body needs it and the caller has none.
 5. Add `User-Agent: tui-apiman/<version>` when the caller has none.
 6. Add the stored cookies when the cookie jar is on.
-7. Add `Host`, the body length, and the proxy headers when they are necessary.
+7. Add the body length, and add `Host` when the caller has none. The `hyper` connection does not add `Host`.
+8. Add `Proxy-Authorization` from the proxy variable only to a request that the proxy reads. This request is a `CONNECT`
+   request or a request with the absolute URL form.
