@@ -1,0 +1,6 @@
+opencollection: 1.0.0
+
+info:
+  name: Login
+  summary: Logs in, then sends the token with bearer authentication.
+  version: "1.0"
