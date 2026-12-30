@@ -44,12 +44,16 @@ fn replace_path_parameters(raw: &str, path: &[Pair]) -> Result<String, CoreError
     let Some(after_scheme) = raw.find("://").map(|index| index + 3) else {
         return Ok(raw.to_owned());
     };
+    // The authority ends at the first '/', '?' or '#'. Only a '/' there starts a path.
     let Some(path_start) = raw[after_scheme..]
-        .find('/')
+        .find(['/', '?', '#'])
         .map(|index| after_scheme + index)
     else {
         return Ok(raw.to_owned());
     };
+    if !raw[path_start..].starts_with('/') {
+        return Ok(raw.to_owned());
+    }
     let path_end = raw[path_start..]
         .find(['?', '#'])
         .map_or(raw.len(), |index| path_start + index);
@@ -205,6 +209,13 @@ mod tests {
         assert_eq!(url.as_str(), "http://example.test/users/a%20b%2Fc");
         let url = build_url("http://example.test/users/x:id", &path, &[]).unwrap();
         assert_eq!(url.as_str(), "http://example.test/users/x:id");
+    }
+
+    #[test]
+    fn a_colon_name_in_the_query_is_not_a_path_parameter() {
+        let path = [pair("id", "7")];
+        let url = build_url("https://api.test?next=/:id", &path, &[]).unwrap();
+        assert_eq!(url.as_str(), "https://api.test/?next=/:id");
     }
 
     #[test]

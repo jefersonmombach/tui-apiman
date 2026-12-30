@@ -269,6 +269,9 @@ fn multipart_body(
         match kind.as_str() {
             "text" => {
                 let content_type = optional_text(entry, "contentType")?;
+                if let Some(text) = &content_type {
+                    crate::payload::header_value(text)?;
+                }
                 for value in values {
                     parts.push(Part::Text {
                         name: name.clone(),
@@ -280,6 +283,7 @@ fn multipart_body(
             "file" => {
                 let content_type = optional_text(entry, "contentType")?
                     .unwrap_or_else(|| DEFAULT_FILE_TYPE.to_owned());
+                crate::payload::header_value(&content_type)?;
                 for value in values {
                     let file = scope.open_upload(&PathBuf::from(value))?;
                     parts.push(Part::File {

@@ -322,3 +322,21 @@ async fn tokio_timeout<T>(future: impl std::future::Future<Output = T>) -> T {
         .await
         .expect("the request did not finish in time")
 }
+
+#[test]
+fn a_multipart_content_type_with_a_line_break_is_an_error() {
+    block_on(async {
+        let mock = start(|_| Canned::new(200, "ok")).await;
+        let executor = HttpExecutor::new();
+        let text = format!(
+            "method: POST\nurl: \"{}\"\nbody:\n  type: multipart-form\n  data:\n    - name: field\n      type: text\n      value: hello\n      contentType: \"text/plain\\r\\n\\r\\n--injected\"\n",
+            mock.url("/upload")
+        );
+        let result = send(&executor, &request(&text))
+            .await
+            .map(|response| response.status)
+            .map_err(|error| error.key().to_owned());
+        assert_eq!(result, Err("error.http.invalid_header_value".to_owned()));
+        assert!(mock.requests().is_empty(), "nothing is sent");
+    });
+}

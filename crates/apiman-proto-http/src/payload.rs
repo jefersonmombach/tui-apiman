@@ -236,7 +236,7 @@ fn final_headers(
         .collect())
 }
 
-fn header_value(text: &str) -> Result<HeaderValue, CoreError> {
+pub(crate) fn header_value(text: &str) -> Result<HeaderValue, CoreError> {
     HeaderValue::from_str(text).map_err(|_| error::invalid_header_value("Content-Type"))
 }
 

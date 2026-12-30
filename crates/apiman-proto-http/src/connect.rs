@@ -228,11 +228,16 @@ impl ProxyEnvironment {
     }
 }
 
-/// The first variable of the names that is set.
+/// The first variable of the names that has a non-empty value.
 fn first_env(names: &[&str]) -> String {
+    first_set(names, |name| std::env::var(name).ok())
+}
+
+/// The first value that `lookup` finds for the names, skipping the empty ones.
+fn first_set(names: &[&str], lookup: impl Fn(&str) -> Option<String>) -> String {
     names
         .iter()
-        .find_map(|name| std::env::var(name).ok())
+        .find_map(|name| lookup(name).filter(|value| !value.is_empty()))
         .unwrap_or_default()
 }
 
@@ -310,6 +315,21 @@ mod tests {
             .build()
             .unwrap()
             .block_on(future)
+    }
+
+    #[test]
+    fn an_empty_proxy_variable_is_unset() {
+        let values = [("HTTP_PROXY", ""), ("http_proxy", "http://proxy:3128")];
+        let lookup = |name: &str| {
+            values
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        };
+        assert_eq!(
+            first_set(&["HTTP_PROXY", "http_proxy"], lookup),
+            "http://proxy:3128"
+        );
     }
 
     #[test]
