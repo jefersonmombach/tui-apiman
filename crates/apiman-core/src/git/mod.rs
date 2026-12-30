@@ -15,6 +15,7 @@ mod error;
 mod process;
 mod status;
 
+use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,6 +25,9 @@ use crate::error::CoreError;
 
 pub use error::GitError;
 pub use status::{ChangeKind, GitChange, GitStatus};
+
+/// The `ssh` command of a remote operation that cannot ask the user (R2).
+const BATCH_SSH: &[(&str, &str)] = &[("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")];
 
 /// The time limit of each subprocess.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -196,7 +200,8 @@ impl GitClient {
         let mut args = words(&["push", "--"]);
         args.push(OsString::from(upstream.remote));
         args.push(OsString::from(format!("HEAD:{}", upstream.merge)));
-        self.checked(&root, "push", args, &[])?;
+        let env = self.ssh_env(&root)?;
+        self.checked(&root, "push", args, env)?;
         Ok(())
     }
 
@@ -213,7 +218,8 @@ impl GitClient {
         if !upstream.has_pull_setting {
             args.push(OsString::from("--no-rebase"));
         }
-        let finished = self.run(&root, "pull", args, &[])?;
+        let env = self.ssh_env(&root)?;
+        let finished = self.run(&root, "pull", args, env)?;
         if finished.code == Some(0) {
             return Ok(());
         }
@@ -381,6 +387,28 @@ impl GitClient {
             _ => Err(CoreError::Git(GitError::NoUpstream {
                 branch: branch.to_owned(),
             })),
+        }
+    }
+
+    /// The variables for a remote command. The `ssh` program waits for a passphrase or a host key
+    /// answer on the terminal. The process group of `git` cannot read the terminal, so `git`
+    /// would wait until the timeout. Batch mode fails at once instead (R2). A user setting for
+    /// `ssh` stays in charge: the variable is set only when the user sets neither
+    /// `GIT_SSH_COMMAND`, `GIT_SSH`, nor `core.sshCommand` (FR-019).
+    fn ssh_env(&self, cwd: &Path) -> Result<&'static [(&'static str, &'static str)], CoreError> {
+        if env::var_os("GIT_SSH_COMMAND").is_some() || env::var_os("GIT_SSH").is_some() {
+            return Ok(&[]);
+        }
+        let finished = self.run(
+            cwd,
+            "config",
+            words(&["config", "--get", "core.sshCommand"]),
+            &[],
+        )?;
+        match finished.code {
+            Some(0) => Ok(&[]),
+            Some(1) => Ok(BATCH_SSH),
+            _ => Err(failure("config", &finished)),
         }
     }
 

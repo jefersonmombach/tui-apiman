@@ -139,8 +139,8 @@ pub fn run(spawn: Spawn<'_>) -> Result<Finished, CoreError> {
     };
 
     let deadline = Instant::now() + STREAM_GRACE;
-    let (stdout, stdout_exceeded) = receive(&stdout, deadline);
-    let (stderr, stderr_exceeded) = receive(&stderr, deadline);
+    let (stdout, stdout_exceeded) = receive(command_name, &stdout, deadline)?;
+    let (stderr, stderr_exceeded) = receive(command_name, &stderr, deadline)?;
     if stdout_exceeded || stderr_exceeded {
         return Err(CoreError::Git(GitError::OutputLimit {
             command: command_name,
@@ -189,11 +189,22 @@ fn read_stream<R: Read + Send + 'static>(
     receiver
 }
 
-/// Waits for a stream until the deadline. A stream that is still open gives no bytes.
-fn receive(stream: &Receiver<(Vec<u8>, bool)>, deadline: Instant) -> (Vec<u8>, bool) {
+/// Waits for a stream until the deadline. A stream that is still open is an error. An empty
+/// result would look like a successful command with no output, for example an empty diff.
+fn receive(
+    command: &'static str,
+    stream: &Receiver<(Vec<u8>, bool)>,
+    deadline: Instant,
+) -> Result<(Vec<u8>, bool), CoreError> {
     stream
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .unwrap_or_default()
+        .map_err(|_| {
+            CoreError::Git(GitError::CommandFailed {
+                command,
+                code: None,
+                detail: "an output stream stayed open after the command ended".to_owned(),
+            })
+        })
 }
 
 /// Stops the process and its group after a timeout.
@@ -231,4 +242,20 @@ fn stop(child: &mut Child) {
         let _ = child.kill();
     }
     let _ = child.wait();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stream_that_stays_open_is_an_error_not_an_empty_output() {
+        // The sender stays alive, so the stream never ends.
+        let (_sender, receiver) = mpsc::channel::<(Vec<u8>, bool)>();
+        let result = receive("diff", &receiver, Instant::now());
+        assert!(matches!(
+            result,
+            Err(CoreError::Git(GitError::CommandFailed { .. }))
+        ));
+    }
 }

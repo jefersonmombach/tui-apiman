@@ -129,17 +129,26 @@ fn mask(text: &str) -> String {
 fn mask_token(token: &str) -> String {
     if let Some(scheme_end) = token.find("://") {
         let (head, rest) = token.split_at(scheme_end + 3);
-        let (authority_and_path, query) = match rest.find('?') {
-            Some(index) => (&rest[..index], Some(&rest[index + 1..])),
-            None => (rest, None),
-        };
+        // A `?` before the last `@` is ambiguous. It can be a password character or the start of
+        // a query. The rest of the URL is masked then, so that no user information stays.
+        let ambiguous = matches!(
+            (rest.find('?'), rest.rfind('@')),
+            (Some(question), Some(at)) if question < at
+        );
+        if ambiguous {
+            return format!("{head}{MASK}");
+        }
         // The last `@` ends the user information, even when the password contains `@` or `/`.
-        let authority = match authority_and_path.rfind('@') {
-            Some(at) => format!("{MASK}{}", &authority_and_path[at..]),
-            None => authority_and_path.to_owned(),
+        let tail = match rest.rfind('@') {
+            Some(at) => format!("{MASK}{}", &rest[at..]),
+            None => rest.to_owned(),
         };
-        let query = query.map_or_else(String::new, |_| format!("?{MASK}"));
-        return format!("{head}{authority}{query}");
+        // The first `?` after the user information starts the query, and the query is masked.
+        let tail = match tail.find('?') {
+            Some(question) => format!("{}?{MASK}", &tail[..question]),
+            None => tail,
+        };
+        return format!("{head}{tail}");
     }
     match token.rfind('@') {
         Some(at) if token[at + 1..].contains(':') => format!("{MASK}{}", &token[at..]),
@@ -172,6 +181,21 @@ mod tests {
         let masked = detail("ssh: Could not resolve secretuser@host.test:repo.git");
         assert!(!masked.contains("secretuser"), "{masked}");
         assert!(masked.contains("***@host.test:repo.git"), "{masked}");
+    }
+
+    #[test]
+    fn a_question_mark_in_a_password_hides_the_user_name_and_the_password() {
+        let masked = detail("fatal: https://user:pa?ss@host.test/repo.git denied");
+        assert!(!masked.contains("user"), "{masked}");
+        assert!(!masked.contains("pa?ss"), "{masked}");
+        assert!(!masked.contains("ss@"), "{masked}");
+    }
+
+    #[test]
+    fn a_question_mark_in_a_password_with_a_query_hides_the_user_name() {
+        let masked = detail("https://user:pa?ss@host.test/repo.git?token=abc");
+        assert!(!masked.contains("user"), "{masked}");
+        assert!(!masked.contains("abc"), "{masked}");
     }
 
     #[test]
