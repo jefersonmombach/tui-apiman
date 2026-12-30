@@ -162,11 +162,11 @@ User Stories 3 and 4 do not depend on each other. Both need step 2. User Story 5
 
 ## Complexity Tracking
 
-A project maintainer must approve these items before implementation starts. **Approval: pending.**
+A project maintainer approved these items on 2026-12-30.
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |-----------|------------|-------------------------------------|
-| **C1**: `ring` contains C and assembly code. | `rustls` needs a cryptography provider. | The pure-Rust provider is only a pre-release. See [R3](./research.md#r3-cryptography-provider). |
+| **C1**: `ring` contains C and assembly code. | `rustls` needs a cryptography provider. | `graviola` needs no C compiler, but it does not support older processors. `rustls-rustcrypto` is only a pre-release. See [R3](./research.md#r3-cryptography-provider). |
 | **D1**: `default-members` does not contain only `apiman-cli`. | The `apiman-cli` crate does not exist yet. | An empty CLI crate is out of scope. The CLI feature adds this setting. |
 | **D3**: No CI workflow runs the checks. | The specification excludes CI files. Feature 001 planned a CI feature before this feature, but it does not exist. | [quickstart.md](./quickstart.md) gives the local commands. The CI feature must come before the CLI feature. |
 

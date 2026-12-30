@@ -58,10 +58,16 @@ Windows.
 - **Decision**: Use `rustls` 0.23 with the `ring` provider. Pass the provider explicitly to each configuration.
 - **Rationale**: `ring` is stable and small. An explicit provider does not change the global state of the
   application.
-- **Effect**: `ring` contains C and assembly code. A build from source needs a C compiler.
+- **Effect**: `ring` contains C and assembly code. A build from source needs a C compiler. A user of a release archive
+  does not need one.
 - **Alternatives considered**:
   - `aws-lc-rs` also contains C code, and it is larger.
-  - `rustls-rustcrypto` is pure Rust, but it has only a pre-release.
+  - `graviola` 0.4 needs no C compiler. It has these disadvantages:
+    - It fully supports only `x86_64` and `aarch64`.
+    - It needs processor features such as AVX2 and ADX. Without them, it panics.
+    - It needs Rust 1.89, and its authors call the project very new.
+  - `rustls-rustcrypto` needs no C compiler, but it has only a pre-release. Its authors do not permit production use.
+- **Later change**: Only `tls.rs` uses the provider, so a later feature can replace it.
 
 ## R4. Trust store
 
