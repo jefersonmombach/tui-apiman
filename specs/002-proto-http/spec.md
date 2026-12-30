@@ -458,7 +458,7 @@ Default headers:
 - **SC-002**: `cargo clippy --all-targets -- -D warnings` passes with zero warnings for every workspace crate.
 - **SC-003**: `cargo test -p apiman-proto-http` passes with zero failed tests and zero internet access.
 - **SC-004**: `cargo tree -p apiman-proto-http -e normal` shows zero OpenSSL, TUI, engine, or other protocol
-  crates.
+  crates. The `openssl-probe` crate is permitted, because it contains no OpenSSL code.
 - **SC-005**: Mock server tests cover all seven standard HTTP methods and one or more custom methods.
 - **SC-006**: Mock server tests cover raw, JSON, form-urlencoded, and streamed multipart payloads.
 - **SC-007**: Automated tests prove the disk write above the RAM limit. They also prove temporary file deletion
@@ -520,6 +520,7 @@ TLS and proxies:
   CAs there.
 - `rustls` needs a cryptography provider. A provider is not a TLS library, and it can contain C or assembly code.
   The plan selects the provider and records the reason.
+- On Linux, the trust store crate uses `openssl-probe` to find certificate paths. That crate links no C library.
 - `HttpExecutor` also reads the lowercase proxy variables, because many Linux tools use them.
 - `HttpExecutor` supports HTTP proxies. A SOCKS proxy URL gives a structured `CoreError`.
 
