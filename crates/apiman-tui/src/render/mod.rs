@@ -3,6 +3,7 @@
 
 pub mod dialog;
 pub mod editor;
+pub mod environment;
 pub mod help;
 pub mod layout;
 pub mod log_viewer;
@@ -133,11 +134,81 @@ fn draw_overlay(
         Some(Overlay::Help) => help::draw(frame, area, catalog, theme, cache),
         Some(Overlay::PathInput) => {
             if let Some(input) = &state.path_input {
-                prompt::draw(frame, area, input, &state.redactor, catalog, theme, cache);
+                let title = catalog.get("tui.prompt.collection.title");
+                let hint = catalog.get("tui.prompt.collection.text");
+                prompt::draw(
+                    frame,
+                    area,
+                    title,
+                    hint,
+                    input,
+                    &state.redactor,
+                    theme,
+                    cache,
+                );
             }
         }
-        Some(Overlay::EnvironmentSelector | Overlay::NameInput) | None => {}
+        Some(Overlay::NameInput) => {
+            if let Some(draft) = &state.name_draft {
+                let (title, hint) = name_texts(state, draft, catalog);
+                prompt::draw(
+                    frame,
+                    area,
+                    &title,
+                    &hint,
+                    &draft.input,
+                    &state.redactor,
+                    theme,
+                    cache,
+                );
+            }
+        }
+        Some(Overlay::EnvironmentSelector) => {
+            let current = state
+                .workspace
+                .as_ref()
+                .and_then(|w| w.environment.as_deref());
+            environment::draw(
+                frame,
+                area,
+                &state.environment_choices,
+                state.environment_cursor,
+                current,
+                &state.redactor,
+                catalog,
+                theme,
+                cache,
+            );
+        }
+        None => {}
     }
+}
+
+/// The title and the hint of the name prompt. A new request also names its protocol.
+fn name_texts(
+    state: &AppState,
+    draft: &crate::app::manage::NameDraft,
+    catalog: &I18nCatalog,
+) -> (String, String) {
+    use crate::app::manage::NameAction;
+    let title_key = match draft.action {
+        NameAction::NewRequest => "tui.prompt.new_request.title",
+        NameAction::NewFolder => "tui.prompt.new_folder.title",
+        NameAction::Rename { .. } => "tui.prompt.rename.title",
+    };
+    let hint = catalog.get("tui.prompt.name.text");
+    let hint = match draft.action {
+        NameAction::NewRequest => {
+            let label = state
+                .registry
+                .descriptors()
+                .get(draft.protocol)
+                .map_or("", |descriptor| catalog.get(descriptor.label_key()));
+            format!("{}: {label}. {hint}", catalog.get("tui.label.protocol"))
+        }
+        _ => hint.to_owned(),
+    };
+    (catalog.get(title_key).to_owned(), hint)
 }
 
 #[cfg(test)]

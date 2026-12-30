@@ -79,6 +79,8 @@ pub fn action_for(input: &Input, state: &AppState) -> Option<Action> {
         Some(Overlay::Preferences) => &[Context::Form, Context::Global],
         // The prompt for a folder is a text field, so its keys edit the text.
         Some(Overlay::PathInput) => &[Context::TextField, Context::Global],
+        // The name prompt edits its text first, then the protocol choice of the dialog.
+        Some(Overlay::NameInput) => &[Context::TextField, Context::Dialog, Context::Global],
         Some(_) => &[Context::Dialog, Context::Global],
         None if typing => &[Context::TextField, Context::Global],
         None => &[focus, Context::Outside, Context::Global],
@@ -254,6 +256,8 @@ fn log_task(state: &mut AppState, catalog: &I18nCatalog, action: &Action) {
         )),
         TaskEvent::Completed(_)
         | TaskEvent::Opened { .. }
+        | TaskEvent::Renamed { .. }
+        | TaskEvent::Environments { .. }
         | TaskEvent::Saved { .. }
         | TaskEvent::SaveFailed(_) => None,
     };

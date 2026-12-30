@@ -36,8 +36,12 @@ pub fn draw(
         ratatui::layout::Constraint::Length(1),
     ])
     .areas(inner);
-    let body = text::sanitize(catalog.get(dialog.kind.text_key()));
-    frame.render_widget(Paragraph::new(body).wrap(Wrap { trim: true }), text_area);
+    let mut content = text::sanitize(catalog.get(dialog.kind.text_key()));
+    for message in &dialog.detail {
+        content.push('\n');
+        content.push_str(&text::sanitize(&message.translate(catalog)));
+    }
+    frame.render_widget(Paragraph::new(content).wrap(Wrap { trim: true }), text_area);
 
     let mut spans = Vec::new();
     for (index, choice) in dialog.kind.choices().iter().enumerate() {

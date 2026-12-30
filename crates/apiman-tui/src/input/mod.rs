@@ -125,6 +125,12 @@ impl Command {
             Self::Save => Action::Save,
             Self::Reload => Action::Reload,
             Self::OpenCollection => Action::OpenCollection,
+            Self::NewRequest => Action::NewRequest,
+            Self::NewFolder => Action::NewFolder,
+            Self::RenameItem => Action::RenameItem,
+            Self::DeleteItem => Action::DeleteItem,
+            Self::Environment => Action::OpenEnvironment,
+            Self::Reveal => Action::Reveal,
         }
     }
 }

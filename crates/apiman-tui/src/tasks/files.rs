@@ -1,18 +1,19 @@
 //! The file jobs (R3, FR-009, FR-046). Each job scans, applies one change, and scans again. The
 //! blocking pool runs the work, so the event loop keeps drawing.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use apiman_core::collection::{Collection, IndexItem, ItemId, RequestDocument, WriteOptions};
+use apiman_core::collection::{
+    Collection, IndexItem, ItemId, ItemKind, RequestDocument, WriteOptions, file_stem,
+};
 use apiman_core::error::CoreError;
 use apiman_engine::report::Message;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::{FileJob, OpenJob, Operation, SaveRequest};
 use crate::app::{Action, SaveFailure, TaskEvent, TaskKind};
-use std::path::PathBuf;
 
 /// Starts a job on the blocking pool. Its result is sent back as an `Action::Task`.
 pub fn spawn(jobs: &UnboundedSender<Action>, job: FileJob) {
@@ -107,8 +108,24 @@ pub fn execute_save(
 /// Runs a job and returns its event. The work does no output and no update of the state.
 pub fn execute(job: &FileJob) -> TaskEvent {
     let started = Instant::now();
+    if let Operation::ListEnvironments = job.operation {
+        return match Collection::scan(&job.root, &job.access).and_then(|c| c.environments()) {
+            Ok(names) => TaskEvent::Environments { names },
+            Err(error) => TaskEvent::Failed {
+                operation: "environments",
+                message: Message::new(error.key(), error.args()),
+            },
+        };
+    }
     match run(job) {
-        Ok(collection) => TaskEvent::Scanned {
+        Ok((collection, Some(to))) => match &job.operation {
+            Operation::Rename { path, .. } => renamed(collection, path.clone(), to),
+            _ => TaskEvent::Scanned {
+                collection: Arc::new(collection),
+                duration_ms: started.elapsed().as_millis(),
+            },
+        },
+        Ok((collection, None)) => TaskEvent::Scanned {
             collection: Arc::new(collection),
             duration_ms: started.elapsed().as_millis(),
         },
@@ -119,22 +136,73 @@ pub fn execute(job: &FileJob) -> TaskEvent {
     }
 }
 
-fn run(job: &FileJob) -> Result<Collection, CoreError> {
+/// Runs the job. A rename also gives the path of the item after the rename.
+fn run(job: &FileJob) -> Result<(Collection, Option<PathBuf>), CoreError> {
     if let Operation::ChangeCollection { path } = &job.operation {
         // A change reads another folder, so the old root is not used.
-        return Collection::scan(path, &job.access);
+        return Ok((Collection::scan(path, &job.access)?, None));
     }
     let before = Collection::scan(&job.root, &job.access)?;
+    let to = match &job.operation {
+        Operation::Rename { path, name, .. } => {
+            let kind = item_at(before.items(), path)
+                .map(|item| item.kind)
+                .ok_or_else(|| CoreError::NotFound { path: path.clone() })?;
+            let stem = file_stem(name)?;
+            let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
+            Some(match kind {
+                ItemKind::Request => parent.join(format!("{stem}.yml")),
+                _ => parent.join(stem),
+            })
+        }
+        _ => None,
+    };
     apply(&before, &job.operation)?;
-    match job.operation {
-        Operation::Scan => Ok(before),
-        _ => Collection::scan(&job.root, &job.access),
+    let after = match job.operation {
+        Operation::Scan => before,
+        _ => Collection::scan(&job.root, &job.access)?,
+    };
+    Ok((after, to))
+}
+
+/// The event of a rename. A request comes with its fresh document, so an open edit can be moved.
+fn renamed(collection: Collection, from: PathBuf, to: PathBuf) -> TaskEvent {
+    let document = match item_at(collection.items(), &to) {
+        Some(item) if item.kind == ItemKind::Request => match collection.open(item.id) {
+            Ok(document) => Some(Box::new(Arc::unwrap_or_clone(document))),
+            Err(error) => {
+                return TaskEvent::Failed {
+                    operation: "rename",
+                    message: Message::new(error.key(), error.args()),
+                };
+            }
+        },
+        _ => None,
+    };
+    TaskEvent::Renamed {
+        collection: Arc::new(collection),
+        from,
+        to,
+        document,
     }
+}
+
+/// The item of the index at this path, found at any depth.
+fn item_at<'a>(items: &'a [IndexItem], path: &Path) -> Option<&'a IndexItem> {
+    items.iter().find_map(|item| {
+        if item.path.as_path() == path {
+            Some(item)
+        } else {
+            item_at(&item.children, path)
+        }
+    })
 }
 
 fn apply(collection: &Collection, operation: &Operation) -> Result<(), CoreError> {
     match operation {
-        Operation::Scan | Operation::ChangeCollection { .. } => Ok(()),
+        Operation::Scan | Operation::ChangeCollection { .. } | Operation::ListEnvironments => {
+            Ok(())
+        }
         Operation::CreateRequest {
             parent,
             name,

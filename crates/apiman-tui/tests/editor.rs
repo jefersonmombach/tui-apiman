@@ -13,7 +13,8 @@ use apiman_tui::app::{DialogKind, TextEdit};
 use apiman_tui::preferences::Preferences;
 use apiman_tui::tasks::OpenJob;
 use apiman_tui::tasks::files::execute_open;
-use support::fake;
+use apiman_tui::tasks::files::execute_save;
+use support::{Screen, fake};
 
 fn collection_with(text: &str) -> (tempfile::TempDir, Collection) {
     let dir = tempfile::tempdir().unwrap();
@@ -396,4 +397,175 @@ mod drawing {
         // The selected entry is inside the window, so its row is on the screen.
         assert!(text.contains("alpha"), "{text}");
     }
+}
+
+/// Runs the jobs of the effects the way the runtime does, and applies each event.
+fn run_jobs(state: &mut AppState, effects: Vec<Effect>) {
+    let mut pending = effects;
+    while let Some(effect) = pending.pop() {
+        match effect {
+            Effect::Files(job) => {
+                let kind = job.operation.kind();
+                let generation = job.generation;
+                let event = apiman_tui::tasks::files::execute(&job);
+                let next = update(
+                    state,
+                    Action::Task {
+                        kind,
+                        generation,
+                        event,
+                    },
+                );
+                pending.extend(next.effects);
+            }
+            Effect::Open(job) => {
+                let generation = job.generation;
+                let event = execute_open(&job);
+                let next = update(
+                    state,
+                    Action::Task {
+                        kind: TaskKind::Open,
+                        generation,
+                        event,
+                    },
+                );
+                pending.extend(next.effects);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Opens a request of the built-in HTTP kind, so that a save writes it.
+fn http_editing(mode: &str) -> (tempfile::TempDir, AppState) {
+    let (dir, collection) = collection_with(&fake::request_text_as("http", mode));
+    let mut state = state_with(
+        collection,
+        fake::registry_for(apiman_core::protocol::ProtocolKind::HTTP),
+    );
+    open(&mut state, "fake.yml");
+    (dir, state)
+}
+
+/// Runs the save the way the runtime does: the effect, then the write, then the event.
+fn save_now(state: &mut AppState) {
+    let effects = send(state, Action::Save);
+    if let Some(Effect::Save(request)) = effects.first().cloned() {
+        let path = open_of(state).path.clone();
+        let document = open_of(state).document.clone();
+        let event = execute_save(path, document, request.options);
+        send(
+            state,
+            Action::Task {
+                kind: TaskKind::FileChange,
+                generation: request.generation,
+                event,
+            },
+        );
+    }
+}
+
+/// Replaces the text of the selected field: the cursor goes to the end, then the text is typed.
+fn set_text(state: &mut AppState, path: &str, text: &str) {
+    select_field(state, path);
+    send(state, Action::EditorActivate);
+    send(state, Action::Text(TextEdit::End));
+    for _ in 0..80 {
+        send(state, Action::Text(TextEdit::Backspace));
+    }
+    for character in text.chars() {
+        send(state, Action::Text(TextEdit::Insert(character)));
+    }
+    send(state, Action::TextConfirm);
+}
+
+#[test]
+fn a_changed_value_changes_only_its_line_in_the_file() {
+    let (dir, mut state) = http_editing("json");
+    let file = dir.path().join("fake.yml");
+    let before = fs::read_to_string(&file).unwrap();
+    set_text(&mut state, "target", "https://changed.test");
+    save_now(&mut state);
+    let after = fs::read_to_string(&file).unwrap();
+    let changed: Vec<(&str, &str)> = before
+        .lines()
+        .zip(after.lines())
+        .filter(|(old, new)| old != new)
+        .collect();
+    assert_eq!(changed.len(), 1, "{after}");
+    assert!(changed[0].1.contains("https://changed.test"));
+    assert_eq!(before.lines().count(), after.lines().count());
+}
+
+#[test]
+fn a_secret_field_is_saved_without_the_mask_marker() {
+    let (dir, mut state) = http_editing("json");
+    set_text(&mut state, "target", "https://other.test");
+    save_now(&mut state);
+    let text = fs::read_to_string(dir.path().join("fake.yml")).unwrap();
+    assert!(text.contains("secret-token"), "{text}");
+    assert!(
+        !text.contains('\u{2022}'),
+        "the mask is in the file:\n{text}"
+    );
+}
+
+#[test]
+fn a_bearer_token_with_a_variable_is_saved() {
+    let (dir, mut state) = http_editing("json");
+    set_text(&mut state, "token", "Bearer {{token}}");
+    save_now(&mut state);
+    let text = fs::read_to_string(dir.path().join("fake.yml")).unwrap();
+    assert!(text.contains("Bearer {{token}}"), "{text}");
+    assert_eq!(
+        state.status.as_ref().map(|status| status.message.key),
+        Some("tui.notice.saved")
+    );
+}
+
+#[test]
+fn a_paste_outside_a_text_field_changes_no_value() {
+    let (_dir, mut state) = http_editing("json");
+    select_field(&mut state, "target");
+    let before = text_of(&state, "target");
+    send(
+        &mut state,
+        Action::Text(TextEdit::Paste("letters".to_owned())),
+    );
+    assert!(open_of(&state).input.is_none());
+    assert_eq!(text_of(&state, "target"), before);
+}
+
+#[test]
+fn the_start_loads_no_request_and_one_selection_loads_only_it() {
+    let (_dir, collection) = collection_with(&fake::request_text("json"));
+    let mut state = state_with(collection, fake::registry());
+    assert!(state.workspace.as_ref().unwrap().open.is_none());
+    open(&mut state, "fake.yml");
+    let open = open_of(&state);
+    assert_eq!(open.path, PathBuf::from("fake.yml"));
+}
+
+#[test]
+fn a_change_of_environment_shows_in_the_status_bar() {
+    let (dir, collection) = collection_with(&fake::request_text("json"));
+    fs::create_dir(dir.path().join("environments")).unwrap();
+    fs::write(
+        dir.path().join("environments").join("dev.yml"),
+        "name: dev\n",
+    )
+    .unwrap();
+    let mut state = state_with(collection, fake::registry());
+    let effects = send(&mut state, Action::OpenEnvironment);
+    run_jobs(&mut state, effects);
+    // The list has no environment first, then the names. The cursor starts on no environment.
+    send(&mut state, Action::DialogMove(1));
+    send(&mut state, Action::DialogConfirm);
+    assert_eq!(
+        state.workspace.as_ref().unwrap().environment.as_deref(),
+        Some("dev")
+    );
+    let mut screen = Screen::new(100, 24, state);
+    screen.drive(Vec::new());
+    assert!(screen.text().contains("dev"), "{}", screen.text());
 }

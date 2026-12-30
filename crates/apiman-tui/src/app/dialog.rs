@@ -95,14 +95,22 @@ impl DialogKind {
 pub struct Dialog {
     pub kind: DialogKind,
     pub selected: usize,
+    /// Lines that the dialog shows under its text, such as the counts of a delete.
+    pub detail: Vec<apiman_engine::report::Message>,
 }
 
 impl Dialog {
     /// A dialog with its first selection.
     pub fn new(kind: DialogKind) -> Self {
+        Self::with_detail(kind, Vec::new())
+    }
+
+    /// A dialog with lines under its text.
+    pub fn with_detail(kind: DialogKind, detail: Vec<apiman_engine::report::Message>) -> Self {
         Self {
             kind,
             selected: kind.first_selection(),
+            detail,
         }
     }
 

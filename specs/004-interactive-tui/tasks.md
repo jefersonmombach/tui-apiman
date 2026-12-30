@@ -268,13 +268,13 @@ terminal.
   - An open request without unsaved edits loads its file again. With unsaved edits, it keeps the old fingerprint, so that a save finds the conflict (FR-064, FR-066).
   - A deleted request file gives a warning, and the edits stay in the editor.
   - A different collection gets a new `GitClient` and clears the session with `RunSession::clear` and `clear_sessions` (FR-072).
-- [ ] T050 [US1] Implement create, rename, and delete in `crates/apiman-tui/src/app/manage.rs` with the tree keys of `workspace-ui.md`. Depends on T048.
+- [X] T050 [US1] Implement create, rename, and delete in `crates/apiman-tui/src/app/manage.rs` with the tree keys of `workspace-ui.md`. Depends on T048.
   - The name dialog lets the user select one protocol from `ExecutorRegistry::descriptors`. A name error keeps the dialog open (FR-095).
   - For a new request, show the prompt of T048 before the name dialog. After a cancel, create no file (FR-014).
   - After a create, scan the collection again and open the new request. A rename keeps the unsaved edits with `rebase` (FR-097).
   - The delete dialog shows the counts of `DeletePreview`. It also warns about unsaved edits (FR-098).
-- [ ] T051 [P] [US1] Implement the environment selector (`F4`) in `crates/apiman-tui/src/app/environment.rs` and `crates/apiman-tui/src/render/environment.rs` with `Collection::environments`. A change clears `Workspace.session` and the state of the executors. It also replaces the file of `--env` with a path (FR-015, FR-072). Depends on T045.
-- [ ] T052 [P] [US1] Implement the reveal action (`F7`) in `crates/apiman-tui/src/app/reveal.rs`. Follow `AppState.revealed` in `data-model.md`. A different item or a second key press turns it off. The log viewer and the logs ignore it (FR-043, FR-089). Depends on T047.
+- [X] T051 [P] [US1] Implement the environment selector (`F4`) in `crates/apiman-tui/src/app/environment.rs` and `crates/apiman-tui/src/render/environment.rs` with `Collection::environments`. A change clears `Workspace.session` and the state of the executors. It also replaces the file of `--env` with a path (FR-015, FR-072). Depends on T045.
+- [X] T052 [P] [US1] Implement the reveal action (`F7`) in `crates/apiman-tui/src/app/reveal.rs`. Follow `AppState.revealed` in `data-model.md`. A different item or a second key press turns it off. The log viewer and the logs ignore it (FR-043, FR-089). Depends on T047.
 
 ### Tests for User Story 1
 
@@ -291,10 +291,10 @@ terminal.
   - The start, after which no request is loaded (SC-001)
   - The selection of one request, after which only this request is loaded (FR-009)
   - A change of the environment, which the status bar shows (FR-004, FR-015)
-- [ ] T054 [P] [US1] Write `crates/apiman-tui/tests/manage.rs`. Test create, rename, and delete with the keys only. Test a name in use, a rename with unsaved edits, the counts in the delete dialog, and cancel in each dialog. Test a create with unsaved edits, with each choice of the prompt (FR-014, FR-095 to FR-099). Depends on T050.
-- [ ] T055 [P] [US1] Extend `crates/apiman-tui/tests/safety.rs` with hostile folder names, request names, field values, and a secret field. Test the reveal action, a second key press, and a change of the item (FR-043, FR-089, SC-007, SC-008). Depends on T052.
+- [X] T054 [P] [US1] Write `crates/apiman-tui/tests/manage.rs`. Test create, rename, and delete with the keys only. Test a name in use, a rename with unsaved edits, the counts in the delete dialog, and cancel in each dialog. Test a create with unsaved edits, with each choice of the prompt (FR-014, FR-095 to FR-099). Depends on T050.
+- [X] T055 [P] [US1] Extend `crates/apiman-tui/tests/safety.rs` with hostile folder names, request names, field values, and a secret field. Test the reveal action, a second key press, and a change of the item (FR-043, FR-089, SC-007, SC-008). Depends on T052.
 - [ ] T056 [P] [US1] Extend `crates/apiman-tui/tests/frames.rs`. Compare the bytes that one frame allocates for a tree with 50 and with 5000 rows. The values must be equal for the same visible rows (FR-022). Depends on T052.
-- [ ] T057 [P] [US1] Extend `crates/apiman-tui/tests/panic.rs` with a descriptor that causes a panic when a request opens. Depends on T052.
+- [X] T057 [P] [US1] Extend `crates/apiman-tui/tests/panic.rs` with a descriptor that causes a panic when a request opens. Depends on T052.
 - [ ] T058 [US1] Extend `crates/apiman-cli/tests/workspace.rs` with a collection of 500 requests. Measure the time from the start to the first frame with the tree. Mark this test with `#[ignore]` (SC-001). Add a test that edits and saves one request with keys. Depends on T037 and T052.
 
 **Checkpoint**: Users can manage and edit collections with the keyboard. No network code runs.

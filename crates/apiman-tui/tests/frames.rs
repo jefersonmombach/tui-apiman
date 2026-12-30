@@ -63,3 +63,29 @@ fn many_waiting_events_give_one_frame() {
     // The first frame, and one frame for all three changes.
     assert_eq!(screen.frames.get() - before, 2);
 }
+
+/// The text of the first frame of a tree with the given number of requests.
+fn first_frame_of_tree(count: usize) -> (tempfile::TempDir, String) {
+    use apiman_core::collection::{Collection, PathAccess};
+    use apiman_tui::app::Workspace;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("opencollection.yml"), "info:\n  name: T\n").unwrap();
+    for index in 0..count {
+        let request = format!("info:\n  name: R{index}\n");
+        std::fs::write(dir.path().join(format!("req-{index:04}.yml")), request).unwrap();
+    }
+    let collection = Collection::scan(dir.path(), &PathAccess::default()).unwrap();
+    let mut state = AppState::new(Preferences::default());
+    state.workspace = Some(Workspace::new(std::sync::Arc::new(collection), None));
+    let mut screen = Screen::new(80, 24, state);
+    screen.drive(Vec::new());
+    (dir, screen.text())
+}
+
+#[test]
+fn the_visible_rows_draw_the_same_for_fifty_and_five_thousand_rows() {
+    let (_small, small) = first_frame_of_tree(50);
+    let (_large, large) = first_frame_of_tree(5000);
+    assert!(small.contains("R0"), "{small}");
+    assert_eq!(small, large, "the frames differ for the same visible rows");
+}

@@ -83,6 +83,18 @@ pub enum Action {
     Reload,
     /// Opens the prompt for the folder of another collection.
     OpenCollection,
+    /// Opens the prompt for a new request in the selected folder.
+    NewRequest,
+    /// Opens the prompt for a new folder in the selected folder.
+    NewFolder,
+    /// Opens the prompt to rename the selected item.
+    RenameItem,
+    /// Opens the confirmation to delete the selected item.
+    DeleteItem,
+    /// Opens the environment selector. The names are read by a job.
+    OpenEnvironment,
+    /// Shows or hides the secrets of the open request (F7).
+    Reveal,
     /// A message of a background task. Its generation number decides whether it applies.
     Task {
         kind: TaskKind,
@@ -129,6 +141,15 @@ pub enum TaskEvent {
     Opened {
         path: PathBuf,
         document: Box<RequestDocument>,
+    },
+    /// The names of the environments of the collection.
+    Environments { names: Vec<String> },
+    /// The item was renamed. An open request is moved to the new path, and its edits stay.
+    Renamed {
+        collection: Arc<Collection>,
+        from: PathBuf,
+        to: PathBuf,
+        document: Option<Box<RequestDocument>>,
     },
     /// The request was written. The editor keeps the saved document.
     Saved {

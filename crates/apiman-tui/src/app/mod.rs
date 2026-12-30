@@ -5,6 +5,7 @@ mod action;
 mod collection;
 pub mod dialog;
 pub mod editor;
+pub mod manage;
 mod save;
 mod state;
 pub mod tree;

@@ -53,6 +53,12 @@ pub enum Command {
     Save,
     Reload,
     OpenCollection,
+    NewRequest,
+    NewFolder,
+    RenameItem,
+    DeleteItem,
+    Environment,
+    Reveal,
 }
 
 /// Where a key works.
@@ -406,6 +412,48 @@ pub const BINDINGS: &[Binding] = &[
         context: Context::Global,
         command: Command::OpenCollection,
         help_key: "tui.action.open_collection",
+    },
+    Binding {
+        code: KeyCode::Char('a'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Tree),
+        command: Command::NewRequest,
+        help_key: "tui.action.new_request",
+    },
+    Binding {
+        code: KeyCode::Char('A'),
+        modifiers: KeyModifiers::SHIFT,
+        context: Context::Panel(Focus::Tree),
+        command: Command::NewFolder,
+        help_key: "tui.action.new_folder",
+    },
+    Binding {
+        code: KeyCode::F(2),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Tree),
+        command: Command::RenameItem,
+        help_key: "tui.action.rename",
+    },
+    Binding {
+        code: KeyCode::Char('d'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Tree),
+        command: Command::DeleteItem,
+        help_key: "tui.action.delete",
+    },
+    Binding {
+        code: KeyCode::F(4),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Global,
+        command: Command::Environment,
+        help_key: "tui.action.environment",
+    },
+    Binding {
+        code: KeyCode::F(7),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Global,
+        command: Command::Reveal,
+        help_key: "tui.action.reveal",
     },
 ];
 

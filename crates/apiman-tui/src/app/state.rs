@@ -171,6 +171,14 @@ pub struct AppState {
     pub logger: Logger,
     /// The text of the path prompt, while it is open.
     pub path_input: Option<TextInput>,
+    /// The name prompt of a create or a rename, while it is open.
+    pub name_draft: Option<super::manage::NameDraft>,
+    /// The item that a confirmed delete removes, while the job runs.
+    pub pending_delete: Option<PathBuf>,
+    /// The choices of the environment selector: no environment first, then the names.
+    pub environment_choices: Vec<Option<String>>,
+    /// The row of the environment selector under the cursor.
+    pub environment_cursor: usize,
     /// Masks the secrets of the open session in every text that the screen shows.
     pub redactor: Redactor,
     /// The protocols of the engine. The editor reads the descriptors from it, and nothing else
@@ -198,6 +206,10 @@ impl AppState {
             form_row: 0,
             logger: Logger::new(&UserDirs::default()),
             path_input: None,
+            name_draft: None,
+            pending_delete: None,
+            environment_choices: Vec::new(),
+            environment_cursor: 0,
             redactor: Redactor::new(
                 std::iter::empty::<&str>(),
                 std::iter::empty::<&str>(),

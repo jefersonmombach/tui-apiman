@@ -209,6 +209,11 @@ impl RequestDocument {
         Ok(WriteOutcome::Written)
     }
 
+    /// The fingerprint of the file as it was read or last written.
+    pub fn fingerprint(&self) -> Fingerprint {
+        self.fingerprint
+    }
+
     /// Gives the open document the path, name, and fingerprint of a renamed file (FR-097). The
     /// unsaved edits stay. The saved content gets the new name too, so a rename is not an edit.
     pub fn rebase(&mut self, path: PathBuf, name: &str, fingerprint: Fingerprint) {

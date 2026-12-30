@@ -137,6 +137,11 @@ fn tab_line(
     line
 }
 
+/// True when the secrets of this request are shown (F7).
+fn revealed(state: &AppState, open: &OpenRequest) -> bool {
+    state.revealed.as_deref() == Some(open.path.as_path())
+}
+
 /// One field: the label, and its value. A secret value is masked. The field under the cursor
 /// shows the text of its edit, with the cursor reversed.
 fn field_line(
@@ -157,7 +162,7 @@ fn field_line(
         }
         _ => {
             let raw = open.text_of(field);
-            if field.secret && !raw.is_empty() {
+            if field.secret && !raw.is_empty() && !revealed(state, open) {
                 MASK.repeat(raw.chars().count())
             } else {
                 text::line(&state.redactor, &raw, room)
@@ -196,7 +201,7 @@ fn entry_line(
         .unwrap_or_default();
     let value = match (&open.input, focused) {
         (Some(input), true) => input.display_lines().join(" / "),
-        _ if field.secret => MASK.repeat(parts.value.chars().count()),
+        _ if field.secret && !revealed(state, open) => MASK.repeat(parts.value.chars().count()),
         _ => state
             .redactor
             .header(&parts.name, &parts.value)

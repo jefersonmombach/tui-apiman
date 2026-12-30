@@ -39,6 +39,8 @@ pub enum Operation {
     Delete { path: PathBuf },
     /// Opens the collection that contains this folder, or this file's folder.
     ChangeCollection { path: PathBuf },
+    /// Reads the names of the environments of the collection.
+    ListEnvironments,
 }
 
 impl Operation {
@@ -51,6 +53,7 @@ impl Operation {
             Self::Rename { .. } => "rename",
             Self::Delete { .. } => "delete",
             Self::ChangeCollection { .. } => "change_collection",
+            Self::ListEnvironments => "environments",
         }
     }
 
@@ -59,6 +62,7 @@ impl Operation {
         match self {
             Self::Scan => TaskKind::Scan,
             Self::ChangeCollection { .. } => TaskKind::Open,
+            Self::ListEnvironments => TaskKind::Scan,
             _ => TaskKind::FileChange,
         }
     }

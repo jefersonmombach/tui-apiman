@@ -3,14 +3,21 @@
 
 mod support;
 
+use apiman_core::collection::{Collection, PathAccess};
 use apiman_core::redact::Redactor;
 use apiman_engine::report::Message;
+use apiman_tui::app::{Action, Workspace, update};
 use apiman_tui::app::{AppState, Overlay};
 use apiman_tui::input::Input;
 use apiman_tui::log::{FILE_NAME, Level, Logger};
 use apiman_tui::paths::UserDirs;
 use apiman_tui::preferences::Preferences;
+use apiman_tui::tasks::OpenJob;
+use apiman_tui::tasks::files::execute_open;
 use crossterm::event::{KeyCode, KeyModifiers};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
 use support::Screen;
 
 const SECRET: &str = "hunter22-secret";
@@ -95,4 +102,88 @@ fn the_log_file_and_the_log_viewer_hide_the_secret() {
     screen.drive(vec![Input::Key(KeyCode::Char('x'), KeyModifiers::NONE)]);
     assert!(screen.text().contains("step_failed"));
     assert_clean(&screen.text());
+}
+
+const HOSTILE_TOKEN: &str = "abc\\e[31mdef";
+
+/// A collection with one request whose token has a control sequence, and a second request.
+fn hostile_collection() -> (tempfile::TempDir, AppState) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("opencollection.yml"), "info:\n  name: H\n").unwrap();
+    let folder = dir.path().join("a\u{1b}[31mb");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("folder.yml"), "info:\n  name: \"F\\ax\"\n").unwrap();
+    let request = format!(
+        "info:\n  name: \"Q\\e\"\n  type: http\n\nhttp:\n  method: GET\n  url: https://h.test\n  target: https://h.test\n  token: \"{HOSTILE_TOKEN}\"\n  mode: json\n  payload: body\n"
+    );
+    fs::write(dir.path().join("r\u{202e}q.yml"), request.clone()).unwrap();
+    fs::write(dir.path().join("second.yml"), request.replace("abc", "two")).unwrap();
+    let collection = Collection::scan(dir.path(), &PathAccess::default()).unwrap();
+    let mut state = AppState::new(Preferences::default());
+    state.registry = Arc::new(support::fake::registry_for(
+        apiman_core::protocol::ProtocolKind::HTTP,
+    ));
+    state.workspace = Some(Workspace::new(Arc::new(collection), None));
+    (dir, state)
+}
+
+/// Opens a request the way the runtime does.
+fn open(state: &mut AppState, path: &str) {
+    let effects = update(state, Action::OpenRequest(PathBuf::from(path))).effects;
+    for effect in effects {
+        if let apiman_tui::app::Effect::Open(job) = effect {
+            let job: OpenJob = job;
+            let generation = job.generation;
+            let event = execute_open(&job);
+            update(
+                state,
+                Action::Task {
+                    kind: apiman_tui::app::TaskKind::Open,
+                    generation,
+                    event,
+                },
+            );
+        }
+    }
+}
+
+#[test]
+fn hostile_names_and_values_never_reach_the_screen() {
+    let (_dir, mut state) = hostile_collection();
+    open(&mut state, "r\u{202e}q.yml");
+    let mut screen = Screen::new(100, 30, state);
+    screen.drive(Vec::new());
+    assert_clean(&screen.text());
+    assert!(!screen.text().contains(HOSTILE_TOKEN));
+}
+
+#[test]
+fn the_reveal_key_shows_the_secret_until_a_second_press() {
+    let (_dir, mut state) = hostile_collection();
+    open(&mut state, "r\u{202e}q.yml");
+    let mut screen = Screen::new(100, 30, state);
+    let key = || Input::Key(KeyCode::F(7), KeyModifiers::NONE);
+    screen.drive(vec![key()]);
+    // The screen shows the escape as visible text, never as the control character.
+    assert!(
+        screen.text().contains("abc\\u{1b}[31mdef"),
+        "{}",
+        screen.text()
+    );
+    assert!(!screen.text().contains('\u{1b}'));
+    screen.drive(vec![key()]);
+    assert!(!screen.text().contains("abc"), "{}", screen.text());
+}
+
+#[test]
+fn a_reveal_ends_when_another_item_is_opened() {
+    let (_dir, mut state) = hostile_collection();
+    open(&mut state, "r\u{202e}q.yml");
+    update(&mut state, Action::Reveal);
+    assert!(state.revealed.is_some());
+    open(&mut state, "second.yml");
+    assert!(
+        state.revealed.is_none(),
+        "the reveal stays on the other item"
+    );
 }

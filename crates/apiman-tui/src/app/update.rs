@@ -6,6 +6,7 @@ use super::action::{Action, Effect, SaveFailure, TaskEvent, TextEdit};
 use super::collection;
 use super::dialog::{Choice, Dialog, DialogKind};
 use super::editor::OpenRequest;
+use super::manage;
 use super::save::literal_secret;
 use super::state::{AppState, Focus, Overlay, TaskKind};
 use crate::input::text_input::TextInput;
@@ -27,6 +28,24 @@ pub struct Update {
 
 /// Applies one action to the state. It does no input, no output, and no waiting.
 pub fn update(state: &mut AppState, action: Action) -> Update {
+    let result = apply_action(state, action);
+    sync_reveal(state);
+    result
+}
+
+/// The reveal ends when another request is open, so a secret is never shown for another item.
+fn sync_reveal(state: &mut AppState) {
+    let open = state
+        .workspace
+        .as_ref()
+        .and_then(|workspace| workspace.open.as_ref())
+        .map(|open| open.path.clone());
+    if state.revealed.is_some() && state.revealed != open {
+        state.revealed = None;
+    }
+}
+
+fn apply_action(state: &mut AppState, action: Action) -> Update {
     let mut result = Update::default();
     match action {
         Action::Quit => result.effects.push(Effect::Quit),
@@ -57,9 +76,14 @@ pub fn update(state: &mut AppState, action: Action) -> Update {
                 result.changed = true;
             } else {
                 result.changed = state.overlay.is_some();
+                // Escape on the delete dialog cancels the delete, so the path is forgotten.
+                if state.dialog.as_ref().map(|dialog| dialog.kind) == Some(DialogKind::Delete) {
+                    state.pending_delete = None;
+                }
                 state.dialog = None;
                 state.overlay = None;
                 state.path_input = None;
+                state.name_draft = None;
                 state.preferences_draft = None;
             }
         }
@@ -138,6 +162,33 @@ pub fn update(state: &mut AppState, action: Action) -> Update {
                 result.changed = true;
             }
         }
+        Action::NewRequest => manage::new_request(state, &mut result),
+        Action::NewFolder => manage::new_folder(state, &mut result),
+        Action::RenameItem => manage::rename(state, &mut result),
+        Action::DeleteItem => manage::delete(state, &mut result),
+        Action::OpenEnvironment => {
+            result.changed = true;
+            if state.busy {
+                state.set_status(Level::Warning, Message::new("tui.error.busy", Vec::new()));
+            } else if state.workspace.is_some() {
+                state.environment_choices = vec![None];
+                state.environment_cursor = 0;
+                state.overlay = Some(Overlay::EnvironmentSelector);
+                let inner = update(state, Action::Files(Operation::ListEnvironments));
+                result.effects.extend(inner.effects);
+            }
+        }
+        Action::Reveal => {
+            result.changed = true;
+            if let Some(open) = state.workspace.as_ref().and_then(|w| w.open.as_ref()) {
+                let path = open.path.clone();
+                state.revealed = if state.revealed.as_ref() == Some(&path) {
+                    None
+                } else {
+                    Some(path)
+                };
+            }
+        }
         Action::Reload => {
             let inner = update(state, Action::Files(Operation::Scan));
             result.effects.extend(inner.effects);
@@ -146,6 +197,38 @@ pub fn update(state: &mut AppState, action: Action) -> Update {
         Action::OpenCollection => {
             collection::open_prompt(state);
             result.changed = true;
+        }
+        Action::Text(edit) if state.overlay == Some(Overlay::NameInput) => {
+            if let Some(draft) = state.name_draft.as_mut() {
+                apply_edit(&mut draft.input, edit);
+                result.changed = true;
+            }
+        }
+        Action::DialogMove(delta) if state.overlay == Some(Overlay::EnvironmentSelector) => {
+            let last = state.environment_choices.len().saturating_sub(1) as isize;
+            let next = (state.environment_cursor as isize + delta).clamp(0, last);
+            state.environment_cursor = next as usize;
+            result.changed = true;
+        }
+        Action::DialogConfirm if state.overlay == Some(Overlay::EnvironmentSelector) => {
+            // The chosen environment replaces the old one. The sessions of the old environment
+            // are cleared when sessions exist (US3).
+            let choice = state
+                .environment_choices
+                .get(state.environment_cursor)
+                .cloned()
+                .flatten();
+            state.overlay = None;
+            if let Some(workspace) = state.workspace.as_mut() {
+                workspace.environment = choice;
+            }
+            result.changed = true;
+        }
+        Action::DialogMove(delta) if state.overlay == Some(Overlay::NameInput) => {
+            manage::cycle_protocol(state, delta, &mut result);
+        }
+        Action::TextConfirm if state.overlay == Some(Overlay::NameInput) => {
+            manage::submit(state, &mut result);
         }
         Action::Text(edit) if state.overlay == Some(Overlay::PathInput) => {
             if let Some(input) = state.path_input.as_mut() {
@@ -247,6 +330,10 @@ pub fn update(state: &mut AppState, action: Action) -> Update {
                         };
                         start_save(state, &mut result, options);
                     }
+                    (DialogKind::Delete, Choice::Delete, _) => {
+                        manage::start_delete(state, &mut result);
+                    }
+                    (DialogKind::Delete, _, _) => state.pending_delete = None,
                     _ => {}
                 }
             }
@@ -507,17 +594,49 @@ pub fn update(state: &mut AppState, action: Action) -> Update {
                         }
                         result.changed = true;
                     }
+                    TaskEvent::Environments { names } => {
+                        state.busy = false;
+                        let current = state.workspace.as_ref().and_then(|w| w.environment.clone());
+                        state.environment_choices = std::iter::once(None)
+                            .chain(names.into_iter().map(Some))
+                            .collect();
+                        state.environment_cursor = state
+                            .environment_choices
+                            .iter()
+                            .position(|choice| *choice == current)
+                            .unwrap_or(0);
+                        result.changed = true;
+                    }
+                    TaskEvent::Renamed {
+                        collection,
+                        from,
+                        to,
+                        document,
+                    } => {
+                        state.busy = false;
+                        if let Some(workspace) = state.workspace.as_mut() {
+                            workspace.replace(collection);
+                            workspace.tree.selected = Some(to.clone());
+                        }
+                        manage::on_renamed(state, &from, to, document, &mut result);
+                        result.changed = true;
+                    }
                     TaskEvent::Scanned { collection, .. } => {
                         state.busy = false;
                         let previous = collection::root_of(state);
                         if let Some(workspace) = state.workspace.as_mut() {
                             workspace.replace(collection);
                         }
+                        manage::on_scanned(state, &mut result);
                         collection::after_scan(state, &mut result, previous);
                         result.changed = true;
                     }
                     TaskEvent::Failed { message, .. } => {
                         state.busy = false;
+                        manage::on_failed(state);
+                        if state.overlay == Some(Overlay::EnvironmentSelector) {
+                            state.overlay = None;
+                        }
                         state.set_status(Level::Error, message);
                         result.changed = true;
                     }
