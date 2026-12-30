@@ -554,8 +554,22 @@ impl Body for UploadBody {
         }
     }
 
+    fn is_end_stream(&self) -> bool {
+        // `hyper` never polls an empty body, so the stream reports its end here.
+        let finished = self.segments.is_empty() && matches!(self.state, StreamState::Ready);
+        if finished {
+            self.finished.store(true, Ordering::Release);
+        }
+        finished
+    }
+
     fn size_hint(&self) -> SizeHint {
-        SizeHint::with_exact(self.length)
+        // An empty body has no length header, so it reports no size.
+        if self.length == 0 {
+            SizeHint::default()
+        } else {
+            SizeHint::with_exact(self.length)
+        }
     }
 }
 
