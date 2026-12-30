@@ -2,11 +2,6 @@
 //!
 //! No function accepts a library error, a full URL, or a header value (FR-053 to FR-056).
 
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "later tasks use each constructor")
-)]
-
 use apiman_core::error::{CoreError, MessageArgs};
 
 /// Every key that the executor can return in `CoreError::Protocol`.
