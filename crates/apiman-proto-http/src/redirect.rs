@@ -54,6 +54,8 @@ pub fn location(base: &Url, value: &str) -> Result<Url, CoreError> {
     // Setting an empty user name or no password on an http or https URL cannot fail.
     let _ = next.set_username("");
     let _ = next.set_password(None);
+    // A fragment is never sent to the server, and an absolute-form request line cannot hold one.
+    next.set_fragment(None);
     Ok(next)
 }
 
@@ -129,6 +131,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(next.as_str(), "http://other.test/x");
+    }
+
+    #[test]
+    fn a_fragment_in_the_location_is_removed() {
+        let next = location(&url("http://example.test/a"), "/next#top").unwrap();
+        assert_eq!(next.as_str(), "http://example.test/next");
     }
 
     #[test]

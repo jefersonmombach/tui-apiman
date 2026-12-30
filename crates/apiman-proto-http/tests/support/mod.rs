@@ -6,7 +6,7 @@
 
 use std::convert::Infallible;
 use std::future::Future;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -112,6 +112,16 @@ where
 {
     let config = pki.server_config(client_roots);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    serve_http(listener, handler, Some(TlsAcceptor::from(Arc::new(config)))).await
+}
+
+/// Starts an HTTPS server on the IPv6 loopback address. The server certificate names `::1`.
+pub async fn start_tls_ipv6<F>(pki: &Pki, handler: F) -> Mock
+where
+    F: Fn(&Recorded) -> Canned + Send + Sync + 'static,
+{
+    let config = pki.server_config(None);
+    let listener = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).await.unwrap();
     serve_http(listener, handler, Some(TlsAcceptor::from(Arc::new(config)))).await
 }
 
@@ -253,6 +263,7 @@ impl Pki {
             server: rcgen::generate_simple_self_signed(vec![
                 "localhost".to_owned(),
                 "127.0.0.1".to_owned(),
+                "::1".to_owned(),
             ])
             .unwrap(),
             client: rcgen::generate_simple_self_signed(vec!["client.test".to_owned()]).unwrap(),

@@ -251,12 +251,21 @@ impl HttpExecutor {
         if !use_jar {
             return Ok(step.headers.clone());
         }
-        let caller = step
+        // Every caller `Cookie` header joins the stored cookies. A value that is not text is an
+        // error, so no caller cookie is dropped without notice.
+        let mut caller_values = Vec::new();
+        for header in step
             .headers
             .iter()
-            .find(|header| header.name == header::COOKIE)
-            .and_then(|header| header.value.to_str().ok())
-            .map(str::to_owned);
+            .filter(|header| header.name == header::COOKIE)
+        {
+            let text = header
+                .value
+                .to_str()
+                .map_err(|_| error::invalid_header_value("Cookie"))?;
+            caller_values.push(text);
+        }
+        let caller = (!caller_values.is_empty()).then(|| caller_values.join("; "));
         let mut headers: Vec<RequestHeader> = step
             .headers
             .iter()

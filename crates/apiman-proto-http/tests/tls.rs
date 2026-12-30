@@ -8,7 +8,7 @@ use std::path::Path;
 use apiman_proto_http::HttpExecutor;
 use support::{
     Canned, Mock, Pki, Recorded, block_on, is_child, request, run_in_child, send,
-    send_in_collection, start, start_tls, start_tls_from_dir,
+    send_in_collection, start, start_tls, start_tls_from_dir, start_tls_ipv6,
 };
 use tempfile::TempDir;
 
@@ -371,5 +371,24 @@ fn equal_settings_reuse_a_connection_and_different_settings_open_another() {
             Ok(200)
         );
         assert_eq!(mock.connections(), 2, "other settings open a connection");
+    });
+}
+
+#[test]
+fn an_https_request_to_an_ipv6_literal_verifies_the_certificate() {
+    block_on(async {
+        let (dir, pki) = fixture();
+        let mock = start_tls_ipv6(&pki, secure).await;
+        let executor = HttpExecutor::new();
+        let text = format!(
+            "url: \"https://[::1]:{}/secure\"\noptions:\n{TRUST_OFF}  ca_path: server.pem\n",
+            mock.address.port()
+        );
+        let model = request(&text);
+        let status = send_in_collection(&executor, &model, dir.path())
+            .await
+            .map(|response| response.status)
+            .map_err(|error| error.key().to_owned());
+        assert_eq!(status, Ok(200));
     });
 }

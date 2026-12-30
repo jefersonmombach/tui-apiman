@@ -21,6 +21,7 @@ use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
+use crate::connect::bare_host;
 use crate::error;
 use crate::files::FileScope;
 
@@ -140,7 +141,8 @@ pub async fn handshake(
     host: &str,
     stream: TcpStream,
 ) -> Result<TlsStream<TcpStream>, CoreError> {
-    let name = ServerName::try_from(host.to_owned()).map_err(|_| error::tls(host))?;
+    // The brackets of an IPv6 literal are not part of the name that the certificate checks.
+    let name = ServerName::try_from(bare_host(host).to_owned()).map_err(|_| error::tls(host))?;
     TlsConnector::from(config)
         .connect(name, stream)
         .await

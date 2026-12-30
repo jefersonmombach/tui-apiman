@@ -430,3 +430,31 @@ fn the_caller_cookie_wins_over_the_jar_for_the_same_name() {
         );
     });
 }
+
+#[test]
+fn every_caller_cookie_header_joins_the_jar_cookies() {
+    block_on(async {
+        let mock = start(|recorded: &Recorded| {
+            if recorded.target == "/set" {
+                Canned {
+                    status: 200,
+                    headers: vec![("Set-Cookie".to_owned(), "sid=1; Path=/".to_owned())],
+                    body: Vec::new(),
+                }
+            } else {
+                Canned::new(200, "ok")
+            }
+        })
+        .await;
+        let executor = HttpExecutor::new();
+        send(&executor, &request(&get(&mock.url("/set"), "")))
+            .await
+            .unwrap();
+        let text = get(
+            &mock.url("/check"),
+            "headers:\n  - name: Cookie\n    value: a=1\n  - name: Cookie\n    value: b=2\n",
+        );
+        send(&executor, &request(&text)).await.unwrap();
+        assert_eq!(mock.requests()[1].header("cookie"), Some("a=1; b=2; sid=1"));
+    });
+}
