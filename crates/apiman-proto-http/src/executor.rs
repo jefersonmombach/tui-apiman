@@ -50,6 +50,16 @@ impl HttpExecutor {
         }
     }
 
+    /// Uses another resolver. Only the unit tests of this module need it.
+    #[cfg(test)]
+    fn with_resolver(resolver: Box<dyn Resolver>) -> Self {
+        Self {
+            permitted_paths: Vec::new(),
+            pool: Mutex::new(Pool::default()),
+            resolver,
+        }
+    }
+
     fn idle(&self) -> MutexGuard<'_, Pool<TcpStream>> {
         self.pool.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -253,4 +263,51 @@ fn hyper_error(error: hyper::Error, host: &str) -> CoreError {
         return core.clone();
     }
     error::transport(host)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::SocketAddr;
+    use std::path::Path;
+
+    use apiman_core::protocol::{ExecutionContext, ProtocolExecutor};
+    use apiman_core::yaml::parse::parse;
+
+    use super::*;
+    use crate::connect::LookupError;
+
+    /// A resolver that never answers, so that only the deadline can end the request.
+    struct NeverAnswers;
+
+    impl Resolver for NeverAnswers {
+        fn lookup<'a>(
+            &'a self,
+            _host: &'a str,
+            _port: u16,
+        ) -> BoxFuture<'a, Result<Vec<SocketAddr>, LookupError>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[test]
+    fn a_connect_that_never_finishes_gives_the_timeout_error() {
+        let payload = "url: http://never.test/\n";
+        let mut request = RequestModel::new("slow", ProtocolKind::HTTP);
+        request.payload = parse(payload, Path::new("request.yml")).unwrap().node;
+        request.options.timeout = Some(std::time::Duration::from_millis(100));
+        let context = ExecutionContext {
+            ram_limit: 1024,
+            temp_dir: None,
+            collection_root: None,
+        };
+        let executor = HttpExecutor::with_resolver(Box::new(NeverAnswers));
+        let error = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(executor.execute(&request, &context))
+            .unwrap_err();
+        assert_eq!(error.key(), "error.http.timeout");
+        assert_eq!(error.args(), vec![("timeout_ms", "100".to_owned())]);
+    }
 }
