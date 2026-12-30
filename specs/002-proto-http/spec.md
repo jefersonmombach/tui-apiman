@@ -46,6 +46,15 @@ In this document, "feature 001" is the specification in `specs/001-core-engine-f
 
 - Q: Which authentication types does `HttpExecutor` support? → A: `basic`, `bearer`, and `apikey`. Every other type
   returns a `CoreError`.
+- Q: Does `HttpExecutor` decompress a compressed response body? → A: No. It stores the exact bytes that it receives.
+- Q: Which local files can `HttpExecutor` read when a request does not come from a collection? → A: Only the paths that
+  the caller explicitly permits.
+- Q: How does the `domain` of a client certificate match a request host? → A: By the exact host name, or by a leading
+  `*.` wildcard for one label.
+- Q: What does `HttpExecutor` do with a URL that has no scheme? → A: It returns a missing-scheme `CoreError` and sends
+  no request.
+- Q: Does `HttpExecutor` add a `User-Agent` header when the request has none? → A: Yes. It adds
+  `tui-apiman/<version>`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -184,18 +193,25 @@ server. Validate both report formats.
 Requests:
 
 - **Unsupported URL scheme such as `ftp://`**: `HttpExecutor` returns an invalid-scheme `CoreError`.
+- **URL without a scheme such as `localhost:3000/users`**: `HttpExecutor` returns a missing-scheme `CoreError` and
+  sends no request. The i18n key is different from the invalid-scheme key.
 - **Same query parameter in the URL and in the parameter list**: `HttpExecutor` sends the parameter one time.
 - **Path parameter with no value in the parameter list**: `HttpExecutor` keeps the URL segment unchanged.
 - **Empty file in a multipart field**: `HttpExecutor` sends a valid part with zero bytes.
 - **Missing file in a multipart field**: `HttpExecutor` returns a not-found `CoreError` and sends no request.
 - **Upload file outside the collection directory**: `HttpExecutor` returns a `CoreError` unless the caller
   permits the path.
+- **Upload file for a request without a collection**: `HttpExecutor` returns a `CoreError` and sends no request, unless
+  the caller permits the path.
 - **Authentication and a caller header with the same name**: `HttpExecutor` sends only the authentication value.
+- **Caller `User-Agent` header**: `HttpExecutor` sends only the caller value.
 - **`bearer` authentication without a token**: `HttpExecutor` returns a `CoreError` and sends no request.
 
 Responses:
 
 - **Invalid UTF-8 bytes in a response body**: `ResponseBody` stores the raw bytes without an error.
+- **Compressed response body such as `gzip`**: `ResponseBody` stores the compressed bytes. `ResponseModel` keeps the
+  `Content-Encoding` header.
 - **Response size equal to the RAM limit**: `ResponseBody` keeps the bytes in RAM.
 - **Response size 1 byte above the RAM limit**: `ResponseBody` writes the bytes to disk.
 - **Repeated `Set-Cookie` headers**: `ResponseModel` keeps every `Set-Cookie` value.
@@ -217,6 +233,7 @@ TLS, limits, and cancellation:
 - **Custom CA without the default trust store**: `HttpExecutor` rejects a server certificate that only the
   default trust store accepts.
 - **No default trust store and no custom CA**: `HttpExecutor` returns a TLS configuration `CoreError`.
+- **No client certificate matches the host**: `HttpExecutor` connects without a client certificate.
 - **Request above the timeout limit**: `HttpExecutor` stops the transfer and returns a timeout `CoreError`.
 - **Caller cancels a slow upload or download**: The dropped future releases the socket and the temporary file.
 
@@ -256,6 +273,7 @@ FR-001 to FR-060 keep the numbers of the user description.
 - **FR-016**: `HttpExecutor` MUST send a custom method that is a valid HTTP token. It MUST return a `CoreError`
   for an invalid token.
 - **FR-017**: `HttpExecutor` MUST validate the target URL. It MUST accept only the `http` and `https` schemes.
+  It MUST NOT add a scheme to a URL without `://`. It MUST return a missing-scheme `CoreError` for that URL.
 - **FR-018**: `HttpExecutor` MUST add each enabled query parameter to the URL query. It MUST percent-encode
   each added name and value.
 - **FR-019**: `HttpExecutor` MUST return a `CoreError` for an invalid header name or an invalid header value.
@@ -288,7 +306,8 @@ FR-001 to FR-060 keep the numbers of the user description.
 - **FR-034**: Responses to HEAD requests, 204 responses, and 304 responses MUST have zero body bytes. They MUST
   NOT create a temporary file.
 - **FR-035**: `HttpExecutor` MUST support chunked responses without a `Content-Length` header.
-- **FR-036**: `HttpExecutor` MUST keep binary bytes and non-UTF-8 bytes unchanged.
+- **FR-036**: `HttpExecutor` MUST keep binary bytes and non-UTF-8 bytes unchanged. It MUST NOT decompress a
+  response body.
 - **FR-037**: When the caller drops the future, `HttpExecutor` MUST stop the transfer. It MUST also delete the
   temporary file.
 
@@ -366,7 +385,7 @@ File safety:
 - **FR-069**: When the request comes from a collection, `HttpExecutor` MUST resolve a relative file path from the
   collection root directory.
 - **FR-070**: `HttpExecutor` MUST NOT read upload files or mTLS files outside the collection directory. The
-  caller can explicitly permit another path.
+  caller can explicitly permit another path. Without a collection, `HttpExecutor` MUST read only the permitted paths.
 - **FR-071**: FR-070 MUST NOT apply to the CA path. Only the caller can supply that path.
 
 Redirects, TLS, and proxies:
@@ -383,7 +402,12 @@ Redirects, TLS, and proxies:
 - **FR-077**: After a cross-origin redirect, `HttpExecutor` MUST send only the stored cookies that match the new
   URL.
 - **FR-078**: `HttpExecutor` MUST send a client certificate only to a host that matches the `domain` of that
-  certificate. It MUST do this check for each redirect.
+  certificate. It MUST do this check for each redirect. These rules define a match:
+  - The comparison ignores case and does not include the port.
+  - A `domain` without a wildcard matches only the same host name.
+  - A leading `*.` matches exactly one label. `*.example.com` matches `api.example.com`. It does not match
+    `example.com` or `a.b.example.com`.
+  - The first matching certificate in the list applies.
 - **FR-079**: `HttpExecutor` MUST return a `CoreError` for a PKCS#12 certificate or an encrypted private key. It
   MUST NOT ignore the certificate silently.
 - **FR-080**: `HttpExecutor` MUST NOT send `Proxy-Authorization` values to the target server through an HTTPS
@@ -405,6 +429,15 @@ Authentication details:
   NOT add an `apikey` query parameter to a redirect URL.
 - **FR-089**: Error text MUST NOT contain a password, token, or key from the authentication section.
 
+Default headers:
+
+- **FR-090**: `HttpExecutor` MUST add the header `User-Agent: tui-apiman/<version>` when the request has no enabled
+  `User-Agent` header. The version MUST be the crate version. The value MUST NOT contain user data or system data.
+- **FR-091**: `HttpExecutor` MUST NOT add other headers, except the headers that these items need:
+  - The HTTP protocol and the proxy
+  - The request body
+  - The authentication section and the cookie jar
+
 ### Key Entities
 
 - **HttpExecutor**: The component that runs one HTTP request. It owns the connection pools and one cookie jar.
@@ -413,7 +446,8 @@ Authentication details:
   authentication.
 - **Client settings**: The TLS, mTLS, and proxy values that select one connection pool.
 - **Cookie jar**: The stored cookies of one `HttpExecutor` instance. It exists only in RAM.
-- **Permitted paths**: The files and directories outside the collection that the caller permits.
+- **Permitted paths**: The files and directories outside the collection that the caller permits. Without a collection,
+  they are the only readable upload files and mTLS files.
 - **HTTP error key**: The i18n key that identifies one type of HTTP failure.
 
 ## Success Criteria *(mandatory)*
@@ -433,6 +467,7 @@ Authentication details:
   - Default rejection of an untrusted certificate
   - Success with a custom CA
   - Success with mTLS
+  - No client certificate for a host that does not match the `domain`
   - Success with the opt-in insecure TLS toggle
 - **SC-009**: Local proxy tests prove proxy use by default. They also prove direct connections when proxy use is
   off.
@@ -442,10 +477,11 @@ Authentication details:
 - **SC-012**: E2E tests through `apiman-engine` run a multi-step HTTP collection. They validate the JSON report
   and the JUnit XML report.
 - **SC-013**: Automated tests prove that a collection cannot upload a file outside its directory without
-  permission from the caller.
+  permission from the caller. They prove the same rule for a request without a collection.
 - **SC-014**: `cargo test --workspace` passes with zero failed tests and no changes to `apiman-core` traits.
 - **SC-015**: Mock server tests cover the three supported authentication types. They also prove that an unsupported
   type sends no request.
+- **SC-016**: Mock server tests prove the default `User-Agent` header and its replacement by a caller header.
 
 ## Assumptions
 
@@ -459,6 +495,8 @@ Contracts from feature 001:
   each run that needs isolated cookies (FR-048).
 - The caller supplies permitted paths when it creates `HttpExecutor`, because `ExecutionContext` has no field for
   them.
+- Without a collection, a relative file path starts at the current working directory. FR-070 still applies to the
+  result.
 - `RequestModel` does not contain the `forwardAuthorizationHeader`, `omitHeaders`, `httpVersion`, and `encodeUrl`
   settings. `HttpExecutor` thus does not apply them.
 - New text in the English catalog of `apiman-core` is not a trait change. `apiman-engine` already keeps its keys
@@ -469,8 +507,10 @@ HTTP behavior:
 - Bruno writes query parameters to the URL and also to the parameter list. FR-065 prevents duplicate parameters
   for these files.
 - HTTP/1.1 is mandatory. HTTP/2 is optional and can wait for a later feature.
-- `HttpExecutor` does not add an `Accept-Encoding` header and does not decompress responses. The byte count and the
-  stored bytes are the bytes of the received body.
+- `HttpExecutor` does not add an `Accept-Encoding` header. The byte count and the stored bytes are the bytes of the
+  received body (FR-036).
+- Body assertions and body captures do not work on a compressed body. The collection author must not request
+  compression for those requests.
 - The elapsed time starts before the connect phase. It ends after the last body byte.
 - A 4xx or 5xx status is a valid response, not an error.
 
