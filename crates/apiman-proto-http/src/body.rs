@@ -3,8 +3,6 @@
 //! A plan describes the parts of a body. It knows the exact length before the connect step.
 //! Each part is either bytes or a file that is read again for each stream (R10).
 
-#![cfg_attr(not(test), expect(dead_code, reason = "later tasks use each item"))]
-
 use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
@@ -12,6 +10,8 @@ use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 
 use apiman_core::error::CoreError;
@@ -423,6 +423,8 @@ pub struct UploadBody {
     segments: VecDeque<Segment>,
     length: u64,
     state: StreamState,
+    /// Set when the last frame was taken, so that the executor knows the upload is complete.
+    finished: Arc<AtomicBool>,
 }
 
 enum StreamState {
@@ -448,7 +450,13 @@ impl UploadBody {
             segments: segments.into(),
             length,
             state: StreamState::Ready,
+            finished: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// A handle that reads true once the stream has sent its last frame.
+    pub fn finished_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.finished)
     }
 }
 
@@ -465,6 +473,7 @@ impl Body for UploadBody {
             match std::mem::replace(&mut this.state, StreamState::Ready) {
                 StreamState::Ready => {
                     let Some(segment) = this.segments.pop_front() else {
+                        this.finished.store(true, Ordering::Release);
                         return Poll::Ready(None);
                     };
                     match segment {

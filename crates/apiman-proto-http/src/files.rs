@@ -3,8 +3,6 @@
 //! The rules follow the "File paths" table of `contracts/http-payload.md`. The CA path does
 //! not use these rules (FR-071).
 
-#![cfg_attr(not(test), expect(dead_code, reason = "later tasks use each item"))]
-
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 

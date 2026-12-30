@@ -17,3 +17,4 @@ mod ui;
 pub use ui::{HTTP_UI_KEYS, HttpUiDescriptor};
 
 pub use error::HTTP_ERROR_KEYS;
+pub use executor::HttpExecutor;

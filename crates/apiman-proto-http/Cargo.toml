@@ -10,7 +10,7 @@ base64.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 percent-encoding.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "net", "rt"] }
+tokio = { workspace = true, features = ["fs", "io-util", "net", "rt", "time"] }
 url.workspace = true
 
 [dev-dependencies]

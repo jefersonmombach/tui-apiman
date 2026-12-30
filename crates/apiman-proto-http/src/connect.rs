@@ -2,8 +2,6 @@
 //!
 //! This module holds the DNS and TCP steps. The resolver is a trait, so a test can replace it.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "later tasks use each item"))]
-
 use std::net::SocketAddr;
 
 use apiman_core::error::CoreError;

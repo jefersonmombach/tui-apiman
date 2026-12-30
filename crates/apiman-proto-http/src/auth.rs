@@ -2,8 +2,6 @@
 //!
 //! The rules follow the "Authentication" table of `contracts/http-payload.md`.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "later tasks use each item"))]
-
 use std::fmt;
 
 use apiman_core::error::CoreError;

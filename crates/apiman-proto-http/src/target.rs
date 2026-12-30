@@ -2,8 +2,6 @@
 //!
 //! The steps follow the URL sequence of `contracts/http-payload.md`.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "later tasks use each function"))]
-
 use apiman_core::error::CoreError;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use url::Url;
@@ -140,8 +138,19 @@ fn add_missing_query_pairs(url: &mut Url, query: &[Pair]) {
 }
 
 /// True when two URLs have the same scheme, host, and port.
+#[cfg_attr(not(test), expect(dead_code, reason = "used by the redirect rules"))]
 pub fn same_origin(first: &Url, second: &Url) -> bool {
     first.origin() == second.origin()
+}
+
+/// The host name of a URL, without the user name, the password, or the path.
+pub fn host_of(url: &Url) -> &str {
+    url.host_str().unwrap_or_default()
+}
+
+/// The port of a URL, including the default port of its scheme.
+pub fn port_of(url: &Url) -> u16 {
+    url.port_or_known_default().unwrap_or_default()
 }
 
 #[cfg(test)]

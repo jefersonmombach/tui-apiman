@@ -2,8 +2,6 @@
 //!
 //! The steps follow "Header rules" and "Request fields" of `contracts/http-payload.md`.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "later tasks use each item"))]
-
 use std::fmt;
 use std::time::Duration;
 

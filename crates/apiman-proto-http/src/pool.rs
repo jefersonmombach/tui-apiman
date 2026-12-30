@@ -3,8 +3,6 @@
 //! The caller's future drives each `hyper` connection. No task is spawned (R2). A dropped
 //! future therefore closes its socket at once.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "later tasks use each item"))]
-
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
@@ -107,11 +105,13 @@ impl<I: Transport> Pool<I> {
     }
 
     /// The number of idle connections.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by the tests"))]
     pub fn len(&self) -> usize {
         self.idle.len()
     }
 
     /// True when no connection is idle.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by the tests"))]
     pub fn is_empty(&self) -> bool {
         self.idle.is_empty()
     }
