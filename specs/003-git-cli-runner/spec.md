@@ -44,6 +44,21 @@ specification in `specs/002-proto-http`. "Feature 4" is the future feature that 
 - Installer scripts and release packages
 - cURL import, OpenAPI import, tag filters, and CSV data runs
 
+## Clarifications
+
+### Session 2026-12-30
+
+- Q: Which value applies when a request and a CLI flag both set a timeout or a redirect limit? → A: The lower value. The
+  flag value applies fully only when the request and its defaults set no value.
+- Q: What must a user do before a collection can read a process environment variable? → A: The user passes
+  `--allow-env <NAME>` for each variable. The active environment must also declare the name with `secret: true`.
+- Q: What does `GitClient` do when a pull finds a conflict? → A: It leaves the conflict in place and returns a conflict
+  error. The status lists the conflicted files. The user resolves the conflict with other Git tools.
+- Q: What is the result of a run whose target contains no requests? → A: The run fails with a translated error and exit
+  code 1. `apiman` writes no report.
+- Q: Which servers receive the certificate of `--client-cert`? → A: Every HTTPS server of the run that requests a client
+  certificate. This includes the servers that a redirect selects.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The story numbers follow the user description. The priority shows the importance of each story.
@@ -170,6 +185,9 @@ Git:
 - **Repository without a commit**: Status returns the branch name. Diff returns the staged content.
 - **Detached `HEAD`**: Status returns no branch name and no error.
 - **Branch without an upstream**: Push and pull return a structured `CoreError`.
+- **Commit with conflicted files**: `GitClient` returns a structured `CoreError` and records no commit.
+- **Pull over local changes that Git refuses**: `GitClient` returns a structured `CoreError`. The local changes stay
+  intact.
 - **User Git configuration with colors or an external diff tool**: Diff still returns plain unified diff text.
 - **`apiman` inside a Git hook with `GIT_DIR` set**: `GitClient` uses the repository of the target path.
 
@@ -178,10 +196,18 @@ CLI input:
 - **`--var` without an equals sign**: `apiman` writes a translated error to stderr. The exit code is 2.
 - **`--var` with an equals sign in the value**: The first equals sign separates the key from the value.
 - **Collection path that does not exist**: `apiman` writes a translated error to stderr. The exit code is 1.
-- **Target without a request file**: `apiman` writes a translated error to stderr. The exit code is 1.
+- **Folder or collection with zero requests**: `apiman` writes a translated error to stderr and no report. The exit code
+  is 1.
 - **No target path after `run`**: `apiman` writes a translated error to stderr. The exit code is 2.
 - **Build without protocols and an HTTP request file**: `apiman` ends without a panic. The exit code is 1.
 - **Failure in step 1 with `--stop-on-failure`**: Step 2 does not run. The exit code is 1.
+- **`--allow-env` with a name that the active environment does not declare**: The collection cannot read the variable.
+- **`--allow-env` with a name that has no value**: The `.env` value applies. Without a `.env` value, the step fails with
+  an undefined-variable error.
+- **`--client-cert` and a redirect to another HTTPS server**: The second server also receives the certificate if it
+  requests one.
+- **`--timeout` above the timeout of a request**: The request timeout applies.
+- **`--max-redirects` and a request with `followRedirects: false`**: The request follows no redirects.
 - **Interrupt signal during a run**: `apiman` stops the active request and writes a partial report. The exit code is 1.
 
 CLI output:
@@ -332,8 +358,8 @@ Run target:
   target file, its parent directory MUST be the collection root.
 - **FR-072**: A target file that is not a request file MUST cause a translated error and exit code 1. Examples are
   `folder.yml` and environment files.
-- **FR-073**: A target with zero requests MUST cause a translated error and exit code 1. This rule prevents a false
-  success for an incorrect path.
+- **FR-073**: A target with zero requests MUST cause a translated error and exit code 1. `apiman` MUST NOT write a
+  report for this target. This rule prevents a false success for an incorrect path.
 
 Environments and variables:
 
@@ -344,7 +370,10 @@ Environments and variables:
 - **FR-076**: A value from `--env-file` MUST replace a value with the same name from the other `.env` file. All other
   priority and redaction rules of `.env` values stay unchanged (FR-029 and FR-052 of feature 001).
 - **FR-077**: `--allow-env <NAME>` MUST permit the run to read one process environment variable. Users MUST be able to
-  repeat the flag. FR-093 of feature 001 still applies, and the default permits no names.
+  repeat the flag. These rules apply:
+  - The flag accepts only one exact name. It does not accept patterns such as `API_*`.
+  - The active environment must also declare the name with `secret: true` (FR-093 of feature 001).
+  - Without the flag, the run reads no process environment variable for a collection.
 - **FR-078**: `--timeout` MUST accept only integers of 1 or more. `--max-redirects` and `--max-ram-bytes` MUST accept
   only integers of 0 or more. Other values MUST cause exit code 2.
 - **FR-079**: If a request or its defaults set a timeout or a redirect limit, the lower value MUST apply. If they set no
@@ -357,10 +386,10 @@ Files from flags:
   cause a translated error and exit code 1.
 - **FR-082**: A CLI flag MUST permit its file only for the purpose of that flag. A request MUST NOT be able to upload a
   client key from outside the collection.
-- **FR-083**: The certificate of `--client-cert` MUST apply to the HTTPS host of each request. It MUST have priority
-  over the certificates of the environment.
-- **FR-084**: After a cross-origin redirect, `HttpExecutor` MUST NOT send the certificate of `--client-cert`.
-  Certificates of the environment keep the `domain` rule of feature 002.
+- **FR-083**: The certificate of `--client-cert` MUST apply to every HTTPS server of the run. When the user passes this
+  flag, the certificates of the environment and the collection MUST NOT apply.
+- **FR-084**: `HttpExecutor` MUST also use the certificate of `--client-cert` after a redirect to another HTTPS server.
+  Without the flag, the `domain` rule stays unchanged (FR-078 of feature 002).
 
 Reports and streams:
 
@@ -410,8 +439,8 @@ Git paths and data:
 - **FR-104**: The commit operation MUST record only the staged changes. It MUST return different `CoreError` keys for an
   empty message and for an empty stage.
 - **FR-105**: Push and pull MUST use the configured upstream of the current branch. Push MUST NOT use force.
-- **FR-106**: After a conflict, the pull operation MUST leave the repository in the state that Git made. The error MUST
-  tell the user that files have conflicts.
+- **FR-106**: After a conflict, the pull operation MUST leave the repository in the state that Git made. It MUST NOT
+  undo the pull. It MUST return the conflict `CoreError`, and the status MUST list the conflicted files.
 
 Git processes:
 
@@ -494,6 +523,8 @@ CLI:
   function. FR-077 adds `--allow-env`, because a hostile collection must not select the names.
 - `--var` values are visible in the process list of the computer. The usage help recommends `--allow-env` or
   `--env-file` for secrets.
+- With `--client-cert`, any server can redirect the run to a server that then sees the certificate. The private key
+  never leaves the computer. A user who needs a host limit uses the environment certificates with their `domain` field.
 - File warnings, such as an unknown field, do not change the exit code.
 - This feature supplies only the English catalog. Tests use a small secondary catalog to prove the fallback.
 - The constitution requires a clear message when a build has no TUI support. FR-097 puts this message in the usage help,
@@ -507,6 +538,7 @@ Git:
 - The default timeout is 120 seconds, because hooks and remote transfers can be slow. The default output limit is 32
   MiB.
 - `GitClient` runs the Git hooks and the merge strategy of the user. It does not change the Git configuration.
+- `GitClient` has no operation that undoes a pull. A later feature can add one.
 - Diff text is untrusted data. The future TUI must escape it before terminal rendering.
 - `GIT_TERMINAL_PROMPT=0` stops only the prompts of Git. The timeout stops other programs that wait for input.
 

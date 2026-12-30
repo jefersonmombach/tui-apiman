@@ -38,5 +38,5 @@
   - FR-073: A target with zero requests gives exit code 1.
   - FR-077: The new flag `--allow-env` permits process environment variables.
   - FR-079: The lower timeout and the lower redirect limit apply.
-  - FR-084: The certificate of `--client-cert` does not go to a cross-origin redirect host.
+  - FR-084: The certificate of `--client-cert` also goes to an HTTPS server that a redirect selects.
   - FR-098: Header assertions keep their expression, but the report masks their values.
