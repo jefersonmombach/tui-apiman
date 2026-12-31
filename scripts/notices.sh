@@ -26,7 +26,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 grep -v '^#' "$root/scripts/targets.txt" | while read -r target _; do
     # Procedural macros run in the compiler, so the executable does not contain them.
-    cargo tree --manifest-path "$root/crates/apiman-cli/Cargo.toml" --locked \
+    cargo tree --color never --manifest-path "$root/crates/apiman-cli/Cargo.toml" --locked \
         --no-default-features --features "$features" --target "$target" \
         --edges normal,no-proc-macro --prefix none --format '{p}' >"$work/tree"
     sed 's/ v/ /; s/ (.*//' "$work/tree" >>"$work/all"

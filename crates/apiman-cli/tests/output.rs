@@ -5,7 +5,9 @@
 mod support;
 
 use support::mock::{Canned, Mock, Recorded, start};
-use support::{COLLECTION, apiman, collection, has_escape, request, run, run_with_terminals, text};
+use support::{COLLECTION, collection, request, run, text};
+#[cfg(unix)]
+use support::{apiman, has_escape, run_with_terminals};
 
 fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Runtime::new().unwrap()

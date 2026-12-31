@@ -37,6 +37,17 @@ fn git(dir: &Path, args: &[&str]) -> String {
         "git {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    // The panel starts Git without these variables, and a computer can have no identity.
+    if matches!(args.first(), Some(&"init" | &"clone")) {
+        for (name, value) in [
+            ("user.name", "Test"),
+            ("user.email", "test@example.invalid"),
+            ("commit.gpgSign", "false"),
+            ("core.autocrlf", "false"),
+        ] {
+            git(dir, &["config", name, value]);
+        }
+    }
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 

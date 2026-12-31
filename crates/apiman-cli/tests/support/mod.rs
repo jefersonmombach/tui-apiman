@@ -188,6 +188,9 @@ pub fn has_escape(bytes: &[u8]) -> bool {
 pub struct Terminal {
     pub child: std::process::Child,
     master: std::fs::File,
+    /// The other end, for the mode of the terminal. Only Linux gives the mode through the master.
+    /// An open copy hides the end of the output, so Linux keeps none.
+    slave: Option<std::fs::File>,
     output: std::sync::mpsc::Receiver<Vec<u8>>,
     /// The mode of the terminal before the program started.
     pub initial_mode: rustix::termios::Termios,
@@ -212,18 +215,6 @@ impl Terminal {
         grantpt(&master).unwrap();
         unlockpt(&master).unwrap();
         let name = ptsname(&master, Vec::new()).unwrap();
-        let initial_mode = rustix::termios::tcgetattr(&master).unwrap();
-        // A new terminal has no size, and the workspace draws nothing in it. The size is 80x24.
-        rustix::termios::tcsetwinsize(
-            &master,
-            rustix::termios::Winsize {
-                ws_row: 24,
-                ws_col: 80,
-                ws_xpixel: 0,
-                ws_ypixel: 0,
-            },
-        )
-        .unwrap();
         let slave = std::fs::File::from(
             rustix::fs::open(
                 name.as_c_str(),
@@ -232,6 +223,19 @@ impl Terminal {
             )
             .unwrap(),
         );
+        let initial_mode = rustix::termios::tcgetattr(&slave).unwrap();
+        // A new terminal has no size, and the workspace draws nothing in it. The size is 80x24.
+        rustix::termios::tcsetwinsize(
+            &slave,
+            rustix::termios::Winsize {
+                ws_row: 24,
+                ws_col: 80,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap();
+        let kept = (!cfg!(target_os = "linux")).then(|| slave.try_clone().unwrap());
         let mut command = apiman();
         command.args(args);
         command.current_dir(directory);
@@ -270,6 +274,7 @@ impl Terminal {
         Terminal {
             child,
             master,
+            slave: kept,
             output,
             initial_mode,
         }
@@ -277,7 +282,7 @@ impl Terminal {
 
     /// The mode of the terminal now. After the program ends, it is the mode before the start.
     pub fn current_mode(&self) -> rustix::termios::Termios {
-        rustix::termios::tcgetattr(&self.master).unwrap()
+        rustix::termios::tcgetattr(self.slave.as_ref().unwrap_or(&self.master)).unwrap()
     }
 
     /// Writes the bytes to the program, as keys typed at the terminal.

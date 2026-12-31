@@ -486,7 +486,8 @@ fn names_with_special_characters_are_literal() {
     });
 }
 
-#[cfg(unix)]
+// The file system of macOS refuses a name that is not UTF-8.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_name_that_is_not_utf8_is_kept_exactly() {
     use std::ffi::OsStr;
