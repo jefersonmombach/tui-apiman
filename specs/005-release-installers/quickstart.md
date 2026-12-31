@@ -1,0 +1,105 @@
+# Quickstart: Validate the License, the Packages, and the Installers
+
+**Feature**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md)
+
+Use this guide after implementation. It proves that the feature works from end to end.
+
+## Prerequisites
+
+- The Rust toolchain of the README, and the target `x86_64-unknown-linux-musl`
+- `musl-gcc`, `cargo-about`, `shellcheck`, `python3`, `curl`, `tar`, and `zip`
+- Docker or Podman for the Linux distributions
+- The `gh` program with access to the repository
+
+## License
+
+```bash
+head -n 3 LICENSE
+cargo metadata --no-deps --format-version 1 | grep -o '"license":"[^"]*"' | sort | uniq -c
+```
+
+**Expected result**: The MIT title and the copyright line appear. The second command prints `"license":"MIT"` five
+times (SC-001).
+
+## Local packages
+
+```bash
+export CC_x86_64_unknown_linux_musl=musl-gcc
+cargo build -p apiman-cli --release --locked --target x86_64-unknown-linux-musl \
+  --no-default-features --features http
+readelf -l target/x86_64-unknown-linux-musl/release/apiman | grep INTERP
+readelf -d target/x86_64-unknown-linux-musl/release/apiman | grep NEEDED
+sh scripts/tests/check_packages_test.sh
+```
+
+**Expected result**: Both `readelf` checks print nothing. The self-test reports each planned defect as rejected.
+
+## Local installer tests
+
+```bash
+shellcheck -s sh scripts/install.sh
+sh scripts/tests/install_test.sh
+```
+
+On Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/tests/install_test.ps1
+pwsh -File scripts/tests/install_test.ps1
+```
+
+**Expected result**: All tests in the [test table](./contracts/workflows.md#installer-tests) pass. No temporary file
+stays (SC-004 to SC-007, SC-013).
+
+## Quality checks on three operating systems
+
+```bash
+gh workflow run ci.yml --ref 005-release-installers -f all_platforms=true
+```
+
+**Expected result**: All jobs pass on Linux, macOS, and Windows.
+
+GitHub accepts a manual start only for a workflow that also exists on the `main` branch.
+
+## Dry run of a release
+
+```bash
+gh workflow run release.yml --ref main
+gh workflow run release.yml --ref main -f planned_defect=package
+gh workflow run release.yml --ref main -f planned_defect=installer
+```
+
+| Run | Expected result |
+|-----|-----------------|
+| Without a defect | All checks pass. `publish` prints 11 files and writes nothing. |
+| With a package defect | `verify-package` or `package` fails, and `publish` does not run (SC-012). |
+| With an installer defect | `test-installers` fails, and `publish` does not run (SC-012). |
+
+The run without a defect also proves SC-002, SC-003, SC-011, and SC-014.
+
+## After the first release
+
+Run the documented commands on a clean computer for each operating system:
+
+```bash
+curl -fsSL https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.sh | bash
+"$HOME/.local/bin/apiman" --version
+```
+
+```powershell
+irm https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.ps1 | iex
+& "$env:LOCALAPPDATA\Programs\tui-apiman\apiman.exe" --version
+```
+
+| Check | Expected result |
+|-------|-----------------|
+| Time with a 10 Mbit/s connection | Less than 60 seconds (SC-010) |
+| First start on macOS and Windows | The operating system does not block the program. |
+| Withdrawal, in the temporary repository | A default installation gets the previous good release. |
+
+## References
+
+- [Installers](./contracts/installers.md)
+- [Release files](./contracts/release-artifacts.md)
+- [Workflows](./contracts/workflows.md)
+- [Data model](./data-model.md)

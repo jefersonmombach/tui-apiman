@@ -21,7 +21,8 @@ Automated checks examine each release before it becomes public.
 These terms have one meaning in this document:
 
 - **Package**: One compressed file that contains the executable of one preset for one platform.
-- **Preset**: A standard set of functions in one package. The presets are `interactive` and `headless`.
+- **Preset**: A standard set of functions in one package. The presets are the interactive preset and the headless
+  preset. Users select them with the names `tui` and `headless`.
 - **Platform**: One operating system together with one processor architecture.
 - **Initial platforms**: The platforms of the initial release. They are Linux on 64-bit x86, macOS on ARM64, macOS on
   64-bit x86, and Windows on 64-bit x86.
@@ -82,6 +83,10 @@ These terms have one meaning in this document:
   The package checks and the installer tests run only on release candidates.
 - Q: The constitution requires packages for Linux, macOS, and Windows. How does this feature obey that rule? → A: The
   first release contains packages for all three operating systems.
+- Q: The plan input named only Linux packages. Which platforms does the first release contain? → A: The platforms of
+  this specification: Linux, macOS, and Windows.
+- Q: From which address do users get the installers? → A: From the files of the latest release. The installers there
+  passed release verification.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -504,7 +509,7 @@ Scope:
 - Section XII of the constitution requires packages for Linux, macOS, and Windows. It does not name the processor
   architectures. This feature selects the four initial platforms.
 - Section XII also names Bash as the language of `scripts/install.sh`. The installer for the basic system shell also
-  runs in Bash. A maintainer must clarify that text of the constitution.
+  runs in Bash. The plan contains the correction of that text.
 
 Dependencies on the existing features:
 

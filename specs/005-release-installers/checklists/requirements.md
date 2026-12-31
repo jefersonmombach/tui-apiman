@@ -37,8 +37,8 @@
   - FR-041: Each package contains the notices of the third-party components.
   - FR-044: The installer asks no questions. Options and environment settings supply all choices.
   - FR-056: A default installation never selects a test version.
-  - FR-061: Installer tests on macOS and Windows use test packages in the initial release.
+  - FR-061: Installer tests on macOS and Windows use the packages of the release candidate.
 - These items need an action from a maintainer:
   - The repository is private. The single-line command needs public release files.
-  - Section XII of the constitution requires packages for macOS and Windows also. The initial release has only Linux.
+  - Section XII of the constitution names Bash for `scripts/install.sh`. The plan contains the correction (item D7).
   - The copyright holder and the year of the MIT license need a confirmation.
