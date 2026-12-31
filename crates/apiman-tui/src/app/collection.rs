@@ -6,55 +6,38 @@ use std::path::PathBuf;
 use apiman_engine::report::Message;
 
 use super::action::Action;
-use super::state::{AppState, Overlay, Workspace};
+use super::state::{AppState, Focus, Overlay, Work, Workspace};
 use super::update;
 use super::update::Update;
 use crate::input::text_input::TextInput;
 use crate::tasks::Operation;
 
 /// Opens the prompt for the folder of another collection. It starts with the current folder.
-pub fn open_prompt(state: &mut AppState) {
-    if state.busy {
-        state.set_status(
-            crate::log::Level::Warning,
-            Message::new("tui.error.busy", Vec::new()),
-        );
+/// Unsaved edits open their own prompt first (FR-014).
+pub fn open_prompt(state: &mut AppState, result: &mut Update) {
+    result.changed = true;
+    if let Some(refusal) = state.refusal(Work::Reload) {
+        state.set_status(crate::log::Level::Warning, refusal);
         return;
     }
-    let Some(workspace) = state.workspace.as_ref() else {
+    if super::edits::must_wait(state, result, Action::OpenCollection) {
         return;
-    };
-    let root = workspace.collection.root().display().to_string();
+    }
+    let root = root_of(state)
+        .or_else(|| std::env::current_dir().ok())
+        .map(|root| root.display().to_string())
+        .unwrap_or_default();
     state.path_input = Some(TextInput::with_text(&root, true, false));
     state.overlay = Some(Overlay::PathInput);
 }
 
-/// Scans the folder that the prompt names. Unsaved edits block the change (FR-066).
+/// Scans the folder that the prompt names.
 pub fn change_collection(state: &mut AppState, result: &mut Update) {
     let Some(input) = state.path_input.take() else {
         return;
     };
     state.overlay = None;
     result.changed = true;
-    if state.busy {
-        state.set_status(
-            crate::log::Level::Warning,
-            Message::new("tui.error.busy", Vec::new()),
-        );
-        return;
-    }
-    let edited = state
-        .workspace
-        .as_ref()
-        .and_then(|workspace| workspace.open.as_ref())
-        .is_some_and(|open| open.modified());
-    if edited {
-        state.set_status(
-            crate::log::Level::Error,
-            Message::new("tui.error.unsaved_edits", Vec::new()),
-        );
-        return;
-    }
     let path = PathBuf::from(input.text().trim());
     let inner = update(state, Action::Files(Operation::ChangeCollection { path }));
     result.effects.extend(inner.effects);
@@ -71,8 +54,18 @@ pub fn after_scan(state: &mut AppState, result: &mut Update, previous_root: Opti
     let root_changed = previous_root.as_deref() != Some(new_root.as_path());
     if root_changed {
         if let Some(workspace) = state.workspace.take() {
-            state.workspace = Some(Workspace::new(workspace.collection, workspace.environment));
+            state.workspace = Some(Workspace::new(workspace.collection, None));
         }
+        // Nothing of the old collection stays: its values, its environment, its responses, and the
+        // status of its repository (FR-072).
+        state.clear_session();
+        state.options.environment = None;
+        state.options.environment_file = None;
+        state.results = None;
+        state.response = None;
+        super::git::close(state);
+        state.git_message = None;
+        state.focus = Focus::Tree;
         return;
     }
     let Some(open) = state.workspace.as_ref().and_then(|w| w.open.as_ref()) else {

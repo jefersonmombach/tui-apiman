@@ -3,13 +3,19 @@
 //! back after an exit with code 0. The directory is removed in every case.
 
 use std::fs;
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command, ExitStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use crate::paths::create_private_dir;
 
 /// The largest text that the editor takes and gives back (R12).
 pub const LIMIT: usize = 32 * 1024 * 1024;
+
+/// The time between two looks at the editor process.
+const WAIT_STEP: Duration = Duration::from_millis(20);
 
 /// A text that the editor opens: the field path, the text, and the suffix of the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +32,8 @@ pub enum EditorError {
     NoCommand,
     /// The program does not exist.
     Missing,
+    /// The workspace closed during the edit.
+    Stopped,
     /// The editor ended with a code other than 0.
     Failed(Option<i32>),
     NotUtf8,
@@ -40,7 +48,7 @@ impl EditorError {
         match self {
             Self::NoCommand => "tui.error.editor_no_command",
             Self::Missing => "tui.error.editor_missing",
-            Self::Failed(_) => "tui.error.editor_failed",
+            Self::Failed(_) | Self::Stopped => "tui.error.editor_failed",
             Self::NotUtf8 => "tui.error.editor_not_utf8",
             Self::TooLarge => "tui.error.editor_too_large",
             Self::Io(_) => "tui.error.editor_io",
@@ -133,12 +141,14 @@ pub fn suffix(content_type: &str) -> &'static str {
 }
 
 /// Runs the editor on the text, in a new private directory in `tmp`. It returns the text that the
-/// file has after an exit with code 0. The directory is removed in every case.
+/// file has after an exit with code 0. The directory is removed in every case. A `true` in `stop`
+/// ends the editor, for an exit of the workspace.
 pub fn edit(
     text: &str,
     suffix: &str,
     command: &[String],
     tmp: &Path,
+    stop: &AtomicBool,
 ) -> Result<String, EditorError> {
     if text.len() > LIMIT {
         return Err(EditorError::TooLarge);
@@ -150,15 +160,16 @@ pub fn edit(
         .tempdir_in(tmp)
         .map_err(|error| EditorError::Io(error.to_string()))?;
     let file = directory.path().join(format!("text.{suffix}"));
-    fs::write(&file, text).map_err(|error| EditorError::Io(error.to_string()))?;
-    let status = Command::new(program)
+    write_private(&file, text).map_err(|error| EditorError::Io(error.to_string()))?;
+    let mut child = Command::new(program)
         .args(&command[1..])
         .arg(&file)
-        .status()
+        .spawn()
         .map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => EditorError::Missing,
             _ => EditorError::Io(error.to_string()),
         })?;
+    let status = wait(&mut child, stop)?;
     if !status.success() {
         return Err(EditorError::Failed(status.code()));
     }
@@ -168,6 +179,35 @@ pub fn edit(
     }
     String::from_utf8(bytes).map_err(|_| EditorError::NotUtf8)
     // The directory and its file are removed when `directory` is dropped here.
+}
+
+/// Waits for the editor. The standard library has no wait that another thread can end, so this
+/// looks at the process again after a short time.
+fn wait(child: &mut Child, stop: &AtomicBool) -> Result<ExitStatus, EditorError> {
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(EditorError::Stopped);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => std::thread::sleep(WAIT_STEP),
+            Err(error) => return Err(EditorError::Io(error.to_string())),
+        }
+    }
+}
+
+/// Writes the text to a new file that only the current user can read.
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(text.as_bytes())
 }
 
 #[cfg(test)]
@@ -220,7 +260,7 @@ mod tests {
     fn a_missing_program_gives_missing_and_removes_its_directory() {
         let tmp = tempfile::tempdir().unwrap();
         let command = vec!["/no/such/editor-for-apiman".to_owned()];
-        let result = edit("text", "txt", &command, tmp.path());
+        let result = edit("text", "txt", &command, tmp.path(), &AtomicBool::new(false));
         assert_eq!(result, Err(EditorError::Missing));
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
@@ -231,7 +271,7 @@ mod tests {
         let big = "a".repeat(LIMIT + 1);
         let command = vec!["/no/such/editor-for-apiman".to_owned()];
         assert_eq!(
-            edit(&big, "txt", &command, tmp.path()),
+            edit(&big, "txt", &command, tmp.path(), &AtomicBool::new(false)),
             Err(EditorError::TooLarge)
         );
     }

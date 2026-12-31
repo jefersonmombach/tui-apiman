@@ -218,3 +218,24 @@ mod keys {
         assert_eq!(routed, apiman_tui::input::Routed::Character('x'));
     }
 }
+
+#[test]
+fn a_find_opens_the_folders_of_a_hidden_item_and_closes_them_for_another_text() {
+    let (dir, _) = sample();
+    let named = |name: &str| REQUEST.replace("name: x", &format!("name: {name}"));
+    fs::create_dir(dir.path().join("users/admin")).unwrap();
+    fs::write(dir.path().join("users/admin/new.yml"), named("Create user")).unwrap();
+    fs::write(dir.path().join("root.yml"), named("Search")).unwrap();
+    let collection = Collection::scan(dir.path(), &PathAccess::default()).unwrap();
+    let items = collection.items();
+    let mut tree = TreeState::new(items);
+    assert_eq!(tree.rows.len(), 2);
+    tree.select_matching(items, "create");
+    let hidden = Path::new("users/admin/new.yml");
+    assert_eq!(tree.selected.as_deref(), Some(hidden));
+    assert_eq!(tree.selected_row().unwrap().depth, 2);
+    // A visible row comes first, and the folders close again.
+    tree.select_matching(items, "sea");
+    assert_eq!(tree.selected.as_deref(), Some(Path::new("root.yml")));
+    assert_eq!(tree.rows.len(), 2);
+}

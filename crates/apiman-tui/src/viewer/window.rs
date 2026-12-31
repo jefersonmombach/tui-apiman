@@ -14,6 +14,8 @@ use crate::text;
 #[derive(Clone, PartialEq, Eq)]
 pub struct PreparedRow {
     pub number: u64,
+    /// The offset of the row in the stored bytes.
+    pub start: u64,
     pub text: String,
     /// The real text, only for a copy of the row (FR-080).
     pub plain: String,
@@ -71,6 +73,7 @@ pub fn read_window(
         let local = (row.start - from) as usize..(row.end - from) as usize;
         prepared.push(PreparedRow {
             number: first + position as u64,
+            start: row.start,
             plain: String::from_utf8_lossy(&window[local.clone()]).into_owned(),
             secret: secrets
                 .iter()

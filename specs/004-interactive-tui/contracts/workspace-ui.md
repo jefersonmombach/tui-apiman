@@ -94,6 +94,8 @@ These keys work outside a text field:
 | `PageUp`, `PageDown` | Move one page |
 | `Home` `g`, `End` `G` | First or last row |
 | `[`, `]` | Previous or next tab |
+| `Left`, `Right` in the editor | Move between the switch, the name, and the value of a list entry |
+| `Left`, `Right` in the response | Move a body that is wider than the panel. If it fits, change the tab. |
 | `Enter` | Open, edit, or press the selected item |
 | `Space` | Enable or disable a list entry, change a toggle, stage, or unstage |
 | `Up`, `Down` in a dialog | Previous or next choice |
@@ -105,7 +107,7 @@ These keys work outside a text field:
 | Tree | `a`, `A` | Create a request or a folder |
 | Tree | `F2`, `d` | Rename or delete |
 | Tree | `<`, `>` | Change the width |
-| Tree | `/` | Find an item by name |
+| Tree | `/` | Find an item by name. The folders of a hidden item open. |
 | Editor | `a`, `d` | Add or remove a list entry |
 | Editor | `u` | Discard the unsaved edits, after a confirmation |
 | Editor | `Backspace` | Clear a choice that has a `clear_path` |
@@ -115,7 +117,10 @@ These keys work outside a text field:
 | Response | `Y` | Copy the visible rows |
 | Git | `c` | Edit the commit message. `F10` creates the commit. |
 | Git | `p`, `P` | Pull or push |
+| Git | `r` | Read the status and the diff again |
 
+- After the name of a list entry, `Enter` starts the edit of an empty value.
+- The current match of a search has the color of a selection. The panel moves to it, also to the right.
 - In a multiline text field, `Enter` adds a line. `Esc` ends the edit.
 - `Ctrl+E` opens the selected multiline text field. Without a selected one, it opens the first visible one. If none is
   visible, a notice appears.

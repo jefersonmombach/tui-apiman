@@ -8,21 +8,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use apiman_core::redact::Redactor;
 use apiman_core::response::ResponseBody;
 
+use apiman_engine::report::AssertionResult;
+
+use unicode_width::UnicodeWidthStr;
+
 use super::Slot;
 use super::action::Effect;
 use super::responses::BodyState;
 use super::state::{AppState, Focus, TaskKind};
 use super::update::Update;
 use crate::input::text_input::TextInput;
-use crate::tasks::viewer::{LoadJob, SearchJob};
+use crate::tasks::viewer::{LoadJob, SearchJob, Seek};
 use crate::viewer::index::RowIndex;
 use crate::viewer::search::Found;
 use crate::viewer::window::PreparedRow;
 
 /// The rows that a window must show below the top before no new window is needed.
-pub const VISIBLE_ROWS: u64 = 40;
-/// The rows that a page moves.
-pub const PAGE_ROWS: isize = 20;
+pub const VISIBLE_ROWS: u64 = 80;
 
 /// The tabs of the panel, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +84,13 @@ pub struct Search {
     pub cancel: Arc<AtomicBool>,
 }
 
+impl Drop for Search {
+    /// A search of a view that is gone must not read the rest of a large response.
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
 /// The response panel for the result on show.
 #[derive(Debug)]
 pub struct ResponseView {
@@ -105,6 +114,10 @@ pub struct ResponseView {
     pub loading: bool,
     /// The first visible row of the text.
     pub top: u64,
+    /// The first visible column of the text.
+    pub left: usize,
+    /// The current match of the search: its row, its column, and its width.
+    pub mark: Option<(u64, usize, usize)>,
     /// The selected header or assertion in its tab.
     pub selected: usize,
     /// True when the secrets are shown (F7).
@@ -131,6 +144,8 @@ impl ResponseView {
             window_end: false,
             loading: false,
             top: 0,
+            left: 0,
+            mark: None,
             selected: 0,
             revealed: false,
             search: None,
@@ -204,6 +219,7 @@ pub fn toggle_reveal(state: &mut AppState, result: &mut Update) {
         return;
     };
     view.revealed = !view.revealed;
+    view.mark = None;
     view.window.clear();
     view.window_end = false;
     result.changed = true;
@@ -241,7 +257,7 @@ pub fn ensure(state: &mut AppState, result: &mut Update) {
 }
 
 /// Asks the blocking pool for the window at the top, or at the row of `seek`.
-fn request_load(state: &mut AppState, result: &mut Update, seek: Option<u64>) {
+fn request_load(state: &mut AppState, result: &mut Update, seek: Option<Seek>) {
     let Some(entry) = state.response.as_ref().map(|view| view.entry) else {
         return;
     };
@@ -277,6 +293,7 @@ pub fn apply_loaded(
     result: &mut Update,
     loaded: crate::tasks::viewer::Loaded,
 ) {
+    let room = state.view.response_width;
     let Some(view) = state.response.as_mut() else {
         return;
     };
@@ -292,6 +309,19 @@ pub fn apply_loaded(
     view.window_end = loaded.window_end;
     if let Some(top) = loaded.top {
         view.top = top;
+    }
+    if let (Some(column), Some(search)) = (loaded.column, view.search.as_ref()) {
+        let needle = crate::text::sanitize(&search.needle).width();
+        view.mark = Some((view.top, column, needle));
+        // The match moves to the middle of the area when it is not visible.
+        let seen = view.left..=(view.left + room).saturating_sub(needle + 1);
+        if room > 0 && !seen.contains(&column) {
+            view.left = if column + needle < room {
+                0
+            } else {
+                column.saturating_sub(room / 2)
+            };
+        }
     }
     let fell_back =
         requested_formatted && loaded.mode == BodyMode::Raw && view.kind == BodyKind::Text;
@@ -316,22 +346,58 @@ pub fn tab(state: &mut AppState, result: &mut Update, delta: isize) {
     ensure(state, result);
 }
 
+/// Left and right: they move a text that is wider than the area. A text that fits changes the tab.
+pub fn side(state: &mut AppState, result: &mut Update, delta: isize) {
+    let room = state.view.response_width;
+    let height = state.view.response;
+    let moved = state.response.as_mut().is_some_and(|view| {
+        if view.tab != ResponseTab::Body || view.list || view.kind != BodyKind::Text {
+            return false;
+        }
+        let widest = view
+            .window
+            .iter()
+            .filter(|row| row.number >= view.top)
+            .take(height)
+            .map(|row| row.text.width())
+            .max()
+            .unwrap_or(0);
+        let last = widest.saturating_sub(room).max(view.left);
+        if last == 0 {
+            return false;
+        }
+        let step = (room / 2).max(1) as isize;
+        view.left = view.left.saturating_add_signed(delta * step).min(last);
+        true
+    });
+    if moved {
+        result.changed = true;
+    } else {
+        tab(state, result, delta);
+    }
+}
+
+/// The rows of the headers or of the assertions of the result on show.
+fn tab_rows(state: &AppState, view: &ResponseView) -> usize {
+    state
+        .results
+        .as_ref()
+        .and_then(|results| results.entries().get(view.entry))
+        .map_or(0, |stored| match view.tab {
+            ResponseTab::Headers => stored.headers.len(),
+            ResponseTab::Assertions => stored.result.assertions.len(),
+            ResponseTab::Body => 0,
+        })
+}
+
 /// Moves the list cursor, the selected row of the headers or assertions, or the top of the text.
 pub fn move_by(state: &mut AppState, result: &mut Update, delta: isize) {
     let Some(view) = state.response.as_ref() else {
         return;
     };
     let count = state.results.as_ref().map_or(0, |r| r.entries().len());
-    let tab = view.tab;
-    let rows = state
-        .results
-        .as_ref()
-        .and_then(|r| r.entries().get(view.entry))
-        .map_or(0, |stored| match tab {
-            ResponseTab::Headers => stored.headers.len(),
-            ResponseTab::Assertions => stored.result.assertions.len(),
-            ResponseTab::Body => 0,
-        });
+    let rows = tab_rows(state, view);
+    let height = state.view.response;
     let Some(view) = state.response.as_mut() else {
         return;
     };
@@ -340,40 +406,75 @@ pub fn move_by(state: &mut AppState, result: &mut Update, delta: isize) {
         view.list_cursor = clamp_index(view.list_cursor, delta, count);
         return;
     }
-    match tab {
-        ResponseTab::Body => scroll_body(view, delta),
+    match view.tab {
+        ResponseTab::Body => scroll_body(view, delta, height as u64),
         _ => view.selected = clamp_index(view.selected, delta, rows),
     }
     ensure(state, result);
 }
 
-/// Moves the body by a page.
-pub fn page(state: &mut AppState, result: &mut Update, delta: isize) {
-    let Some(view) = state.response.as_mut() else {
+/// Moves to the first row.
+pub fn home(state: &mut AppState, result: &mut Update) {
+    if let Some(view) = state.response.as_mut() {
+        view.left = 0;
+    }
+    move_by(state, result, isize::MIN);
+}
+
+/// Moves to the last row. A task finds the last row of a long text.
+pub fn end(state: &mut AppState, result: &mut Update) {
+    let Some(view) = state.response.as_ref() else {
         return;
     };
     if view.tab != ResponseTab::Body || view.list {
-        return;
+        move_by(state, result, isize::MAX);
+    } else if view.kind == BodyKind::Text {
+        let height = state.view.response as u64;
+        request_load(state, result, Some(Seek::End(height)));
     }
+}
+
+/// Selects a row as a click does. A result of the list opens.
+pub fn select_row(state: &mut AppState, result: &mut Update, index: usize) {
+    let count = state.results.as_ref().map_or(0, |r| r.entries().len());
+    let Some(rows) = state.response.as_ref().map(|view| tab_rows(state, view)) else {
+        return;
+    };
+    let Some(view) = state.response.as_mut() else {
+        return;
+    };
     result.changed = true;
-    scroll_body(view, delta * PAGE_ROWS);
-    ensure(state, result);
+    if view.list {
+        view.list_cursor = clamp_index(index, 0, count);
+        open_list_entry(state, result);
+    } else {
+        view.selected = clamp_index(index, 0, rows);
+    }
+}
+
+/// The text of one assertion: what it compares, and the value that the response had.
+pub fn assertion_text(assertion: &AssertionResult) -> String {
+    let mut text = format!("{} {}", assertion.expression, assertion.operator);
+    if let Some(expected) = &assertion.expected {
+        text.push(' ');
+        text.push_str(expected);
+    }
+    text
 }
 
 fn clamp_index(index: usize, delta: isize, count: usize) -> usize {
-    if count == 0 {
-        return 0;
-    }
-    (index as isize + delta).clamp(0, count as isize - 1) as usize
+    index
+        .saturating_add_signed(delta)
+        .min(count.saturating_sub(1))
 }
 
-/// Moves the top by some rows, and stops at the last loaded row when the end is known.
-fn scroll_body(view: &mut ResponseView, delta: isize) {
-    let moved = view.top as i64 + delta as i64;
-    view.top = moved.max(0) as u64;
+/// Moves the top by some rows. It stops when the last row is at the end of the area. The last row
+/// is known when it is in the window.
+fn scroll_body(view: &mut ResponseView, delta: isize, height: u64) {
+    view.top = view.top.saturating_add_signed(delta as i64);
     if view.window_end && !view.window.is_empty() {
-        let last = view.window_first + view.window.len() as u64 - 1;
-        view.top = view.top.min(last);
+        let total = view.window_first + view.window.len() as u64;
+        view.top = view.top.min(total.saturating_sub(height.max(1)));
     }
 }
 
@@ -429,6 +530,8 @@ pub fn toggle_mode(state: &mut AppState, result: &mut Update) {
         BodyMode::Formatted => BodyMode::Raw,
     };
     view.top = 0;
+    view.left = 0;
+    view.mark = None;
     // A new mode needs its own rows: the formatted text is built, or the raw rows are read again.
     view.window.clear();
     view.window_first = 0;
@@ -483,6 +586,7 @@ pub fn search_confirm(state: &mut AppState, result: &mut Update) {
     let generation = state.begin_task(TaskKind::Search);
     let cancel = Arc::new(AtomicBool::new(false));
     if let Some(view) = state.response.as_mut() {
+        view.mark = None;
         view.search = Some(Search {
             needle: text.clone(),
             positions: Vec::new(),
@@ -596,5 +700,5 @@ pub fn search_match(state: &mut AppState, result: &mut Update, delta: isize) {
 }
 
 fn seek_to_match(state: &mut AppState, result: &mut Update, offset: u64) {
-    request_load(state, result, Some(offset));
+    request_load(state, result, Some(Seek::Byte(offset)));
 }

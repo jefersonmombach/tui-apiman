@@ -66,6 +66,18 @@ fn is_bidi_control(character: char) -> bool {
     matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// The part of a text after the first `columns` columns. A wide character on the edge is left out.
+pub fn skip(text: &str, columns: usize) -> &str {
+    let mut used = 0;
+    for (position, grapheme) in text.grapheme_indices(true) {
+        if used >= columns {
+            return &text[position..];
+        }
+        used += UnicodeWidthStr::width(grapheme);
+    }
+    ""
+}
+
 /// Cuts a text that has no control characters to `width` columns. A wide character counts
 /// two columns, and a grapheme cluster is never split. A cut text ends with `…`.
 pub fn fit(text: &str, width: usize) -> String {

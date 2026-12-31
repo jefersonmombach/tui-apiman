@@ -2,7 +2,7 @@
 
 use ratatui::layout::{Constraint, Layout, Rect};
 
-use crate::app::Focus;
+use crate::app::{EntryPart, Focus, ViewRows};
 use crate::input::keys::Command;
 
 /// The smallest width of the workspace.
@@ -74,11 +74,19 @@ pub enum HitTarget {
     Tab(usize),
     ResponseTab(usize),
     Field(usize),
-    ListEntry(usize),
+    /// A row below a field: a part of a list entry, or a line of a long text.
+    ListEntry {
+        field: usize,
+        entry: usize,
+        part: EntryPart,
+    },
     Button(usize),
     EnvironmentSelector,
+    /// A result of a run, a header, or an assertion in the response panel.
     ResultRow(usize),
     GitFile(usize),
+    GitDiff,
+    GitMessage,
     /// A key hint. A click does its command.
     Hint(Command),
     ScrollArea,
@@ -89,6 +97,8 @@ pub enum HitTarget {
 #[derive(Debug, Default)]
 pub struct LayoutCache {
     pub regions: Vec<(Rect, HitTarget)>,
+    /// What the frame showed of each scrolling area. The loop gives it back to the state.
+    pub view: ViewRows,
 }
 
 impl LayoutCache {

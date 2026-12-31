@@ -7,13 +7,13 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Modifier;
 use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Paragraph, Wrap};
 
 use super::layout::{HitTarget, LayoutCache};
 use super::parts;
 use super::theme::{Theme, Tone};
-use crate::app::AppState;
-use crate::app::git::{Availability, GitPanel, Group};
+use crate::app::git::{Availability, GitPanel, Group, action_running};
+use crate::app::{AppState, window_start};
 use crate::text;
 
 /// The rows of the footer: the notice, the message label, and two message rows.
@@ -53,14 +53,17 @@ pub fn draw(
             let [list, diff] =
                 Layout::horizontal([Constraint::Percentage(40), Constraint::Min(1)]).areas(body);
             draw_list(frame, list, state, panel, catalog, theme, cache);
+            cache.push(diff, HitTarget::GitDiff);
+            cache.view.diff = usize::from(diff.height);
             draw_diff(frame, diff, state, panel, catalog, theme);
         }
     }
+    cache.push(footer, HitTarget::GitMessage);
     draw_footer(frame, footer, state, panel, catalog, theme);
 }
 
 fn draw_message(frame: &mut Frame, area: Rect, text: String) {
-    frame.render_widget(Paragraph::new(text), area);
+    frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), area);
 }
 
 /// The branch line, the groups with their files, and the selection. A file row is a hit target,
@@ -128,7 +131,8 @@ fn draw_list(
         .iter()
         .position(|(_, index)| *index == Some(panel.selected))
         .unwrap_or(0);
-    let top = selected_line.saturating_sub(height.saturating_sub(1));
+    let top = window_start(selected_line, state.view.git_top, lines.len(), height);
+    cache.view.git_top = top;
     for (row, (line, index)) in lines.into_iter().skip(top).take(height).enumerate() {
         let rect = Rect::new(area.x, area.y + row as u16, area.width, 1);
         if index == Some(panel.selected) {
@@ -158,21 +162,16 @@ fn draw_diff(
     let width = usize::from(area.width);
     frame.buffer_mut().set_style(area, theme.canvas());
     let rows: Vec<String> = if conflicted {
-        vec![catalog.get("tui.git.conflict_diff").to_owned()]
+        draw_message(frame, area, catalog.get("tui.git.conflict_diff").to_owned());
+        return;
     } else if let Some(diff) = &panel.diff {
         diff.lines()
             .skip(panel.diff_top)
             .take(usize::from(area.height))
-            .map(|row| text::line(&state.redactor, row, width))
+            .map(|row| parts::text_row(&panel.diff_redactor, row, 0..row.len(), width))
             .collect()
-    } else if panel.action.is_some() {
-        vec![catalog.format(
-            "tui.git.running",
-            &[(
-                "command",
-                panel.action.as_ref().map_or("", |action| action.name),
-            )],
-        )]
+    } else if let Some(action) = &state.git_action {
+        vec![catalog.format("tui.git.running", &[("command", action.name)])]
     } else {
         vec![catalog.get("tui.git.no_diff").to_owned()]
     };
@@ -194,6 +193,10 @@ fn draw_footer(
 ) {
     let width = usize::from(area.width);
     let notice = match &panel.notice {
+        _ if action_running(state) => {
+            let name = state.git_action.as_ref().map_or("", |action| action.name);
+            catalog.format("tui.git.running", &[("command", name)])
+        }
         Some(message) => text::line(&state.redactor, &message.translate(catalog), width),
         None => String::new(),
     };

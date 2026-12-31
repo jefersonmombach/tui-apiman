@@ -289,9 +289,10 @@ fn a_collection_run_lists_each_result_and_opens_the_one_chosen() {
     // The first result is on show, and the list has both results.
     assert_eq!(view(&state).entry, 0);
     assert_eq!(state.results.as_ref().unwrap().entries().len(), 2);
-    let next = update(&mut state, Action::ResponseList);
-    pump(&mut state, next.effects);
-    assert!(view(&state).list);
+    assert!(
+        view(&state).list,
+        "a run of more steps shows the list first"
+    );
     let next = update(&mut state, Action::ResponseMove(1));
     pump(&mut state, next.effects);
     assert_eq!(view(&state).list_cursor, 1);
@@ -369,8 +370,6 @@ fn a_long_list_keeps_the_selected_row_on_the_screen() {
     let (_dir, mut state) = state_with_requests(&files);
     state.workspace.as_mut().unwrap().tree.selected = None;
     run_with(&mut state, Action::Run);
-    let next = update(&mut state, Action::ResponseList);
-    pump(&mut state, next.effects);
     assert!(!screen(&state, 100, 30).contains(">  30. "));
     let next = update(&mut state, Action::ResponseMove(29));
     pump(&mut state, next.effects);

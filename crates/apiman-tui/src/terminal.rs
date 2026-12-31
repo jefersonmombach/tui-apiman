@@ -22,6 +22,9 @@ static ENTERED: AtomicBool = AtomicBool::new(false);
 /// True after a panic. The event loop stops before it draws another frame.
 static PANICKED: AtomicBool = AtomicBool::new(false);
 
+/// True while an external program has the terminal.
+static SUSPENDED: AtomicBool = AtomicBool::new(false);
+
 /// True while the mouse capture is on. The guard and the loop change it together.
 static MOUSE_CAPTURE: AtomicBool = AtomicBool::new(false);
 
@@ -85,11 +88,19 @@ fn start_terminal() -> io::Result<()> {
 /// Gives the terminal back to the normal mode for an external program (R12). Call
 /// `resume_workspace` after it ends.
 pub fn suspend_workspace() {
+    SUSPENDED.store(true, Ordering::SeqCst);
     restore();
+}
+
+/// True while an external program has the terminal. `Ctrl+C` is then a key of that program, so
+/// the workspace ignores its signal (R12).
+pub fn suspended() -> bool {
+    SUSPENDED.load(Ordering::SeqCst)
 }
 
 /// Enters the workspace mode again after `suspend_workspace`. The mouse setting stays the same.
 pub fn resume_workspace() -> io::Result<()> {
+    SUSPENDED.store(false, Ordering::SeqCst);
     start_terminal()?;
     set_mouse_capture(MOUSE_CAPTURE.load(Ordering::SeqCst))
 }

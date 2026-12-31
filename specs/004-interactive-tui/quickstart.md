@@ -21,6 +21,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p apiman-cli --all-targets --no-default-features --features http -- -D warnings
 cargo clippy -p apiman-cli --all-targets --no-default-features --features tui -- -D warnings
 cargo test --workspace
+cargo test -p apiman-cli --no-default-features
 cargo test -p apiman-cli --no-default-features --features http
 cargo test --release --workspace -- --ignored
 cargo +1.88 test --workspace --locked
@@ -104,6 +105,24 @@ Copy a header in each of these sessions. Paste it into a different program:
 
 Before the first release, do the manual scenarios also on macOS and Windows. On Windows, also paste letters outside a
 text field.
+
+## Recorded results
+
+The results of 2026-12-31 are for Linux with a pseudo-terminal of 100 columns and 30 rows.
+
+| Item | Result |
+|------|--------|
+| Quality checks, builds, and dependency trees | Passed. `openssl-probe` in the first tree only finds certificate files. It is not OpenSSL. |
+| Program file with `http` | 4 123 000 bytes |
+| Program file with `tui,http` | 5 925 864 bytes |
+| All rows of the first table of manual scenarios | Passed, with `vi` as the editor |
+| Copy through SSH | Only the output was checked: one OSC 52 sequence. No real SSH session was used. |
+
+These scenarios are not done, because the computer did not have the system, the program, or a second computer:
+
+- All scenarios on macOS and Windows, with the paste outside a text field on Windows
+- The three copy sessions with tmux
+- The copy to a different program in a local terminal, and the paste after an SSH copy
 
 ## References
 

@@ -46,6 +46,8 @@ pub enum Action {
     OpenRequest(PathBuf),
     /// Moves the tree selection by some rows.
     TreeMove(isize),
+    /// Moves the tree selection by some pages.
+    TreePage(isize),
     TreeHome,
     TreeEnd,
     /// Opens the selected request, or opens or closes the selected folder.
@@ -64,8 +66,13 @@ pub enum Action {
     TextConfirm,
     /// Moves to the previous or the next tab of the editor.
     TabMove(isize),
-    /// Moves the cursor of the editor: an entry of a list, or else a field.
+    /// Moves the cursor of the editor by some rows: the fields, the entries of a list, and the lines
+    /// of a text.
     EditorMove(isize),
+    /// Moves the cursor of the editor by some pages.
+    EditorPage(isize),
+    /// Moves to the choice, the name, or the value of the selected list entry.
+    EditorPart(isize),
     /// Edits the field under the cursor: a text, a choice, a toggle, or an entry value.
     EditorActivate,
     /// Changes the field under the cursor without a text: a choice, a toggle, or an entry.
@@ -105,6 +112,8 @@ pub enum Action {
     /// Moves to the previous or the next tab of the response panel.
     ResponseTab(isize),
     /// Moves the response list cursor, the selected row of a tab, or the top of the response text.
+    /// Left or right in the response: a wide text moves, and else the tab changes.
+    ResponseSide(isize),
     ResponseMove(isize),
     /// Moves the body by a page.
     ResponsePage(isize),
@@ -142,6 +151,8 @@ pub enum Action {
     GitPush,
     /// Scrolls the diff by some rows.
     GitScroll(isize),
+    /// Scrolls the diff by some pages.
+    GitPage(isize),
     /// The external editor ended. The text is the new value, or the error leaves the old one.
     ExternalEdited {
         path: String,
@@ -149,18 +160,31 @@ pub enum Action {
     },
     /// Moves to the next or the previous match (`n` and `N`).
     ResponseMatch(isize),
-    /// Scrolls the help overlay by some rows.
+    /// Scrolls the help overlay or the log viewer by some rows.
     HelpMove(isize),
+    /// Scrolls the help overlay or the log viewer by some pages.
+    HelpPage(isize),
     /// Moves the focus to a panel, as a click on it does.
     FocusPanel(Focus),
     /// Selects the row of the collection tree, and opens it or opens and closes it as Enter does.
     TreeClick(usize),
     /// Chooses the tab of the response panel at this position.
     ResponseTabAt(usize),
+    /// Moves to the first row of the response.
+    ResponseHome,
+    /// Moves to the last row of the response. In a large body, a task finds it.
+    ResponseEnd,
+    /// Selects the row of the response panel at this position: a result, a header, or a test. A
+    /// result opens.
+    ResponseRow(usize),
     /// Chooses the button of the dialog at this position, and does what its key does.
     DialogChoose(usize),
-    /// Chooses the field of the open request at this position, and starts its edit as Enter does.
-    EditorClick(usize),
+    /// Chooses a field of the open request, or a row below it, and starts its edit as Enter does.
+    EditorClick {
+        field: usize,
+        entry: Option<usize>,
+        part: super::editor::EntryPart,
+    },
     /// A message of a background task. Its generation number decides whether it applies.
     Task {
         kind: TaskKind,
@@ -178,6 +202,8 @@ pub enum TextEdit {
     Delete,
     Left,
     Right,
+    Up,
+    Down,
     Home,
     End,
 }
@@ -218,6 +244,10 @@ pub enum TaskEvent {
     Loaded(Box<crate::tasks::viewer::Loaded>),
     /// A Git action ended, with the status after it.
     GitFinished(Box<crate::tasks::git::GitOutcome>),
+    /// The redactor of the session was built again.
+    Redactor(Box<apiman_core::redact::Redactor>),
+    /// The text of a full body is read, and it goes to the clipboard.
+    CopyReady(super::Slot<Result<super::copy::Copied, &'static str>>),
     /// The search has passed this many bytes.
     SearchProgress(u64),
     /// The search ended. `None` means it was cancelled.
@@ -259,6 +289,8 @@ pub enum Effect {
     Open(crate::tasks::OpenJob),
     /// Start a run on its own thread. Its messages are `Action::Task` values.
     Run(super::runs::RunStart),
+    /// Reads a body that is on disk, and then copies it.
+    ReadCopy(Slot<super::copy::CopyJob>),
     /// Writes the text to the clipboard between two frames.
     Clipboard(crate::clipboard::Copy),
     /// Runs the external editor with the terminal in its normal mode.

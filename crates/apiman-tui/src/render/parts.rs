@@ -1,6 +1,8 @@
 //! The parts that several panels share: the window frame, a text field with its cursor, and the
 //! colored spans of values, JSON, and diffs.
 
+use std::ops::Range;
+
 use apiman_core::redact::Redactor;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -67,9 +69,20 @@ pub fn input_line(
         before.push_str(JOIN);
     }
     before.extend(lines[line].graphemes(true).take(column));
+    cursor_line(&lines.join(JOIN), &before, redactor, room, theme)
+}
+
+/// One line with the cursor after the text `before`.
+pub fn cursor_line(
+    text: &str,
+    before: &str,
+    redactor: &Redactor,
+    room: usize,
+    theme: &Theme,
+) -> Line<'static> {
     // Masking and escapes can change the width, so the cursor uses the text as it is shown.
-    let shown = text::line(redactor, &lines.join(JOIN), usize::MAX);
-    let cursor = text::line(redactor, &before, usize::MAX).width();
+    let shown = text::line(redactor, text, usize::MAX);
+    let cursor = text::line(redactor, before, usize::MAX).width();
     let first = (cursor + 1).saturating_sub(room);
 
     let (mut left, mut under, mut right) = (String::new(), String::new(), String::new());
@@ -95,6 +108,28 @@ pub fn input_line(
         Span::styled(under, theme.cursor()),
         Span::raw(right),
     ])
+}
+
+/// One line of a long text, masked and cut to `width`. Only the visible start of the line and the
+/// text around it are masked, so a very long line costs the same as a short one.
+pub fn text_row(redactor: &Redactor, text: &str, line: Range<usize>, width: usize) -> String {
+    let edge = |mut index: usize| {
+        while !text.is_char_boundary(index) {
+            index += 1;
+        }
+        index
+    };
+    // No grapheme of a normal text needs more bytes for each column.
+    let end = edge(line.end.min(line.start + (width + 1) * 16));
+    let pattern = redactor.longest_pattern();
+    let start = edge(line.start.saturating_sub(pattern));
+    let stop = edge((end + pattern).min(text.len()));
+    let shown = text::row(
+        redactor,
+        &text.as_bytes()[start..stop],
+        line.start - start..end - start,
+    );
+    text::fit(&shown, width)
 }
 
 /// A value with its `{{variables}}` colored. The text is already safe.
@@ -247,6 +282,17 @@ mod tests {
     fn a_masked_text_shows_only_masks_and_the_cursor() {
         let input = TextInput::with_text("key", true, true);
         assert_eq!(input_line(&input, &plain(), 9, &THEME).to_string(), "••• ");
+    }
+
+    #[test]
+    fn a_row_of_a_long_text_masks_a_secret_that_crosses_its_edge() {
+        let none = std::iter::empty::<&str>;
+        let redactor = Redactor::new(none(), ["one\ntwo"], none());
+        let text = "a one\ntwo b";
+        assert_eq!(text_row(&redactor, text, 0..5, 40), "a [REDACTED]");
+        assert_eq!(text_row(&redactor, text, 6..11, 40), "[REDACTED] b");
+        let long = "x".repeat(1 << 20);
+        assert_eq!(text_row(&redactor, &long, 0..long.len(), 4), "xxx…");
     }
 
     #[test]

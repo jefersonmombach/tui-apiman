@@ -9,7 +9,7 @@ use apiman_core::response::ResponseModel;
 use crate::report::StepStatus;
 
 /// The values that the runs of one session share. It exists only in RAM.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct RunSession {
     /// The values that the steps captured, by variable name.
     pub(crate) captured: BTreeMap<String, String>,

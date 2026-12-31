@@ -46,6 +46,7 @@ pub fn draw(
             let line = text::fit(&text::sanitize(&format!("{label:<24} {value}")), width);
             let area = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
             let area = area.intersection(inner);
+            cache.push(area, HitTarget::Button(row));
             if row == focused_row {
                 frame.buffer_mut().set_style(area, theme.selected());
             } else {

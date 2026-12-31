@@ -53,10 +53,11 @@ These facts come from the code of features 001 to 003:
 | `futures-core` | 0.3 | default | Reads `EventStream` |
 | `arboard` | 3.7 | `wayland-data-control` | Native clipboard |
 | `base64` | 0.23 | default | OSC 52 |
-| `aho-corasick` | 1 | default | Search in responses |
 | `tempfile` | 3 | default | Private directory for the external text editor |
 | `unicode-width`, `unicode-segmentation` | 0.2, 1 | default | Width and cursor positions |
 
+- The search in responses compares the bytes in the code of the crate, so `aho-corasick` is not necessary here. Only
+  `apiman-core` uses it, for the redaction.
 - All other default features stay off. `ratatui` 0.30 needs Rust 1.88, which is the minimum version of the workspace.
 - **Alternatives considered**:
   - `ratatui-textarea` supplies a text area, but it cannot mask a part of the text while the user edits it (R9).

@@ -7,7 +7,8 @@ mod support;
 
 use std::time::Duration;
 
-use support::{Terminal, apiman, collection, text};
+use support::mock::{Canned, start, start_raw};
+use support::{COLLECTION, Terminal, apiman, collection, request, text};
 
 /// The escape that the workspace writes when it enters the alternate screen.
 const ENTER_ALTERNATE: &[u8] = b"\x1b[?1049h";
@@ -210,6 +211,26 @@ fn press(terminal: &mut Terminal, keys: &[u8]) {
     std::thread::sleep(Duration::from_millis(150));
 }
 
+/// Reads the output until it has the text, and returns all of it.
+fn wait_for(terminal: &mut Terminal, wanted: &str) -> String {
+    let started = std::time::Instant::now();
+    let mut seen = Vec::new();
+    while !text(&seen).contains(wanted) {
+        let limit = Duration::from_secs(15);
+        assert!(started.elapsed() < limit, "no {wanted}: {}", text(&seen));
+        std::thread::sleep(Duration::from_millis(10));
+        seen.extend(terminal.read_nonblocking());
+    }
+    text(&seen).to_string()
+}
+
+/// Opens the selected request, waits for its fields, and sends it with F5.
+fn send_selected(terminal: &mut Terminal) {
+    terminal.type_bytes(b"\r");
+    wait_for(terminal, "Method");
+    terminal.type_bytes(b"\x1b[15~");
+}
+
 #[test]
 fn a_request_is_edited_and_saved_with_the_keys() {
     let directory = one_request();
@@ -295,5 +316,86 @@ fn a_saved_language_applies_at_the_next_start_and_the_flag_has_priority() {
         terminal.type_bytes(CTRL_Q);
         let status = terminal.wait_for_exit(Duration::from_secs(15));
         assert_eq!(status.unwrap().code(), Some(0));
+    }
+}
+
+/// The files in the directory of the response bodies.
+fn temporary_files(cache: &tempfile::TempDir) -> usize {
+    let tmp = cache.path().join("tui-apiman").join("tmp");
+    std::fs::read_dir(tmp).map_or(0, Iterator::count)
+}
+
+#[test]
+fn a_request_is_sent_and_its_response_is_on_the_screen() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mock = runtime.block_on(start(|_| Canned::new(201, "#@#@#@#@#@#@")));
+    let directory = collection(&[
+        ("opencollection.yml", COLLECTION),
+        ("a.yml", &request("Hello", 1, &mock.url("/hello"))),
+    ]);
+    let mut terminal = Terminal::spawn(directory.path(), &[]);
+    wait_for_screen(&mut terminal);
+    assert!(mock.requests().is_empty(), "nothing is sent before F5");
+    send_selected(&mut terminal);
+    let seen = wait_for(&mut terminal, "#@#@#@#@#@#@");
+    assert!(seen.contains("201"));
+    assert_eq!(mock.requests().len(), 1);
+    terminal.type_bytes(CTRL_Q);
+    let status = terminal.wait_for_exit(Duration::from_secs(15));
+    assert_eq!(status.unwrap().code(), Some(0));
+}
+
+/// The server sends more bytes than the RAM limit, and then it waits. The exit must stop the
+/// request and delete the file of the body (SC-014).
+#[test]
+fn an_exit_during_a_slow_request_leaves_no_file() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mock = runtime.block_on(start_raw(|mut stream| async move {
+        let mut head = [0; 1024];
+        let _ = stream.read(&mut head).await;
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 99999999\r\n\r\n")
+            .await;
+        let _ = stream.write_all(&vec![b'x'; 12 * 1024 * 1024]).await;
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    }));
+    let directory = collection(&[
+        ("opencollection.yml", COLLECTION),
+        ("a.yml", &request("Slow", 1, &mock.url("/slow"))),
+    ]);
+    for (signal, code) in [(None, 0), (Some("-TERM"), 1)] {
+        let cache = tempfile::tempdir().unwrap();
+        let path = cache.path().to_str().unwrap();
+        let mut terminal = Terminal::spawn_with(directory.path(), &[], &[("XDG_CACHE_HOME", path)]);
+        wait_for_screen(&mut terminal);
+        send_selected(&mut terminal);
+        let started = std::time::Instant::now();
+        while temporary_files(&cache) == 0 {
+            let screen = terminal.read_nonblocking();
+            assert!(
+                started.elapsed() < Duration::from_secs(15),
+                "no body on disk: {}",
+                text(&screen)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        match signal {
+            None => terminal.type_bytes(CTRL_Q),
+            Some(name) => {
+                let pid = terminal.child.id().to_string();
+                let kill = std::process::Command::new("kill")
+                    .args([name, &pid])
+                    .status();
+                assert!(kill.unwrap().success());
+            }
+        }
+        let status = terminal
+            .wait_for_exit(Duration::from_secs(5))
+            .expect("the workspace ends during the request");
+        assert_eq!(status.code(), Some(code));
+        assert_eq!(temporary_files(&cache), 0);
+        let after = terminal.current_mode();
+        assert_eq!(after.local_modes, terminal.initial_mode.local_modes);
     }
 }

@@ -6,22 +6,18 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use apiman_core::collection::{Collection, IndexItem, ItemId, RequestDocument};
+use apiman_core::collection::{Collection, IndexItem, ItemId, ItemKind, RequestDocument};
 use apiman_engine::cancel::CancelToken;
 use apiman_engine::event::RunEvent;
 use apiman_engine::options::{RunOptions, RunTarget};
 use apiman_engine::registry::ExecutorRegistry;
-use apiman_engine::report::{Message, RunStatus};
+use apiman_engine::report::{Message, RunStatus, StepResult, StepStatus};
 use apiman_engine::session::RunSession;
 
-use super::state::{AppState, TaskKind};
+use super::state::{AppState, TaskKind, Work};
 use super::update::Update;
 use crate::log::Level;
 use crate::tasks::engine::RunOutcome;
-
-/// The total of the kept bodies of a folder run or a collection run (FR-107). It is the default
-/// until the preference is read.
-pub const RUN_TOTAL_LIMIT: u64 = 200 * 1024 * 1024;
 
 /// The kinds of run. Send runs the open request with its unsaved edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +25,6 @@ pub enum RunKind {
     Send,
     Folder,
     Collection,
-    Request,
 }
 
 /// The run in progress. It exists only while the engine thread runs.
@@ -40,6 +35,16 @@ pub struct RunState {
     pub total: usize,
     pub cancel: CancelToken,
     pub started: Instant,
+    /// The name and the status of each step that ended. The panel lists them during the run.
+    pub steps: Vec<(String, StepStatus)>,
+}
+
+impl Drop for RunState {
+    /// The engine thread must not outlive the state, for example after a panic. A cancel after the
+    /// end of the run has no effect.
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
 }
 
 /// What the engine thread needs for one run.
@@ -112,9 +117,16 @@ impl RunDone {
                 vec![
                     ("status", format!("{:?}", report.status).to_lowercase()),
                     ("steps", report.steps.len().to_string()),
+                    ("duration_ms", report.duration_ms.to_string()),
                 ],
             ),
-            Err(error) => ("run_failed", vec![("error", error.key().to_owned())]),
+            Err(error) => (
+                "file_failed",
+                vec![
+                    ("operation", "run".to_owned()),
+                    ("error", error.key().to_owned()),
+                ],
+            ),
         })
     }
 }
@@ -125,8 +137,29 @@ impl std::fmt::Debug for RunDone {
     }
 }
 
-/// Starts a Send of the open request.
+/// The log entry of a step that did not pass: its file and the key of its error (R14).
+pub fn step_log_entry(step: &StepResult) -> Option<(&'static str, Vec<(&'static str, String)>)> {
+    if !matches!(step.status, StepStatus::Failed | StepStatus::Error) {
+        return None;
+    }
+    let error = step
+        .error
+        .as_ref()
+        .or_else(|| step.assertions.iter().find_map(|a| a.error.as_ref()))
+        .or_else(|| step.captures.iter().find_map(|c| c.error.as_ref()))
+        .map_or("tui.response.step_failed", |message| message.key);
+    Some((
+        "step_failed",
+        vec![("request", step.path.clone()), ("error", error.to_owned())],
+    ))
+}
+
+/// Starts a Send of the open request. An edit in progress is written first, so the request has the
+/// values that the user sees.
 pub fn send(state: &mut AppState, result: &mut Update) {
+    if !super::edits::commit_running_edit(state, result) {
+        return;
+    }
     let open = state
         .workspace
         .as_ref()
@@ -156,7 +189,7 @@ pub fn send(state: &mut AppState, result: &mut Update) {
     );
 }
 
-/// Starts a run of the selected item, or of the whole collection when no item is selected (F6).
+/// Starts a run of the selected folder. Without a selected folder, it runs the collection (F6).
 pub fn run(state: &mut AppState, result: &mut Update) {
     let selected = state
         .workspace
@@ -168,9 +201,10 @@ pub fn run(state: &mut AppState, result: &mut Update) {
         .as_ref()
         .and_then(|w| w.open.as_ref())
         .is_some_and(|open| open.document.is_modified());
-    let (kind, target) = match selected {
+    let folder = selected.filter(|(_, kind)| *kind == ItemKind::Folder);
+    let (kind, target) = match folder {
         None => (RunKind::Collection, RunTarget::Collection),
-        Some((path, kind)) => {
+        Some((path, _)) => {
             let Some(id) = state
                 .workspace
                 .as_ref()
@@ -178,21 +212,13 @@ pub fn run(state: &mut AppState, result: &mut Update) {
             else {
                 return;
             };
-            match kind {
-                apiman_core::collection::ItemKind::Folder => {
-                    (RunKind::Folder, RunTarget::Folder(id))
-                }
-                apiman_core::collection::ItemKind::Request => {
-                    (RunKind::Request, RunTarget::Request(id))
-                }
-            }
+            (RunKind::Folder, RunTarget::Folder(id))
         }
     };
     let started = start(state, result, kind, target, None);
     // A folder run or a collection run uses the saved files, so the user must know about the edits
     // of the open request (FR-071).
-    if started && matches!(kind, RunKind::Folder | RunKind::Collection) && collection_has_open_edits
-    {
+    if started && collection_has_open_edits {
         state.set_status(
             Level::Warning,
             Message::new("tui.notice.run_saved_only", Vec::new()),
@@ -237,22 +263,19 @@ fn start(
         );
         return false;
     }
-    if state.busy {
-        state.set_status(Level::Warning, Message::new("tui.error.busy", Vec::new()));
+    if let Some(refusal) = state.refusal(Work::Run) {
+        state.set_status(Level::Warning, refusal);
         return false;
     }
     let Some(workspace) = state.workspace.as_ref() else {
         return false;
     };
     let collection = Arc::clone(&workspace.collection);
-    let options = RunOptions {
-        environment: workspace.environment.clone(),
-        ..RunOptions::default()
-    };
+    let options = state.run_options();
     let total_limit = if kind == RunKind::Send {
         None
     } else {
-        Some(RUN_TOTAL_LIMIT)
+        Some(state.preferences.run_size_limit)
     };
     let generation = state.begin_task(TaskKind::Run);
     let cancel = CancelToken::new();
@@ -262,11 +285,11 @@ fn start(
         total: 0,
         cancel: cancel.clone(),
         started: Instant::now(),
+        steps: Vec::new(),
     });
     // The results of the last run are deleted when a new run starts (FR-077).
     state.results = None;
     state.response = None;
-    state.busy = true;
     let session = std::mem::take(&mut state.session);
     result
         .effects
@@ -291,7 +314,10 @@ pub fn on_event(state: &mut AppState, event: RunEvent) {
     };
     match event {
         RunEvent::RunStarted { total_steps } => run.total = total_steps,
-        RunEvent::StepFinished { .. } => run.completed += 1,
+        RunEvent::StepFinished { result, .. } => {
+            run.completed += 1;
+            run.steps.push((result.name, result.status));
+        }
         _ => return,
     }
     let text = [
@@ -308,7 +334,8 @@ pub fn on_event(state: &mut AppState, event: RunEvent) {
 /// outcome.
 pub fn on_finished(state: &mut AppState, done: RunDone) {
     state.run = None;
-    state.busy = false;
+    // The run can have captured new secrets.
+    state.redactor_stale = true;
     let Some(outcome) = done.take() else {
         state.set_status(Level::Error, Message::new("error.run.panicked", Vec::new()));
         return;
@@ -325,13 +352,13 @@ pub fn on_finished(state: &mut AppState, done: RunDone) {
             state.set_status(level, Message::new(key, Vec::new()));
         }
         Err(error) => {
-            state.set_status(Level::Error, Message::new(error.key(), Vec::new()));
+            state.set_status(Level::Error, Message::new(error.key(), error.args()));
         }
     }
 }
 
 /// The ID of the item at a path, found in the index.
-fn id_of(items: &[IndexItem], path: &std::path::Path) -> Option<ItemId> {
+pub(crate) fn id_of(items: &[IndexItem], path: &std::path::Path) -> Option<ItemId> {
     items.iter().find_map(|item| {
         if item.path.as_path() == path {
             Some(item.id)

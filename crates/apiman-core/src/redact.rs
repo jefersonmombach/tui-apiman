@@ -98,6 +98,17 @@ impl Redactor {
         }
     }
 
+    /// Adds values that are always secret. The matcher is built one time for all of them.
+    pub fn add_secrets(&mut self, values: impl IntoIterator<Item = impl AsRef<str>>) {
+        let mut changed = false;
+        for value in values {
+            changed |= self.insert(value.as_ref());
+        }
+        if changed {
+            self.build();
+        }
+    }
+
     fn insert_limited(&mut self, value: &str) -> bool {
         value.chars().count() >= MIN_LIMITED_LENGTH && self.insert(value)
     }

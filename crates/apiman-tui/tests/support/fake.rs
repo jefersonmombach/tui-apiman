@@ -1,8 +1,7 @@
 //! A fake protocol for the tests. It has a descriptor with unusual fields, and an executor that
-//! answers by the `mode` field: `fast`, `slow`, `large`, `binary`, `json`, or `echo`. Its identifier is a built-in
-//! protocol identifier, because `RequestDocument::save` rejects the others.
+//! answers by the `mode` field, see `respond`. A probe records what the executor received.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use apiman_core::error::CoreError;
@@ -137,6 +136,18 @@ impl ProtocolUiDescriptor for Descriptor {
 
 struct Executor {
     kind: ProtocolKind,
+    probe: Arc<Probe>,
+}
+
+/// What the executor received.
+#[derive(Default)]
+pub struct Probe(Mutex<Vec<String>>);
+
+impl Probe {
+    /// The token of each call, in order.
+    pub fn tokens(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
 }
 
 impl ProtocolExecutor for Executor {
@@ -147,24 +158,58 @@ impl ProtocolExecutor for Executor {
     fn execute<'a>(
         &'a self,
         request: &'a RequestModel,
-        _context: &'a ExecutionContext,
+        context: &'a ExecutionContext,
     ) -> BoxFuture<'a, Result<ResponseModel, CoreError>> {
-        let mode = request
-            .payload
-            .get("mode")
-            .and_then(|node| node.as_str())
-            .unwrap_or("fast")
-            .to_owned();
-        Box::pin(async move { respond(&mode).await })
+        let text = |name: &str| {
+            let node = request.payload.get(name);
+            node.and_then(|node| node.as_str()).map(str::to_owned)
+        };
+        let mode = text("mode").unwrap_or_else(|| "fast".to_owned());
+        let token = text("token").unwrap_or_default();
+        self.probe.0.lock().unwrap().push(token);
+        Box::pin(async move { respond(&mode, context).await })
     }
 }
 
 /// The response of one mode. `slow` waits until the test cancels it, and `large` writes more than
-/// the RAM limit, so the body goes to a file.
-async fn respond(mode: &str) -> Result<ResponseModel, CoreError> {
+/// the RAM limit, so the body goes to a file. `size-3` writes 3 KiB with the limits of the run, and
+/// `wait-200` waits 200 milliseconds.
+async fn respond(mode: &str, context: &ExecutionContext) -> Result<ResponseModel, CoreError> {
     let headers = vec![("content-type".to_owned(), "text/plain".to_owned())];
     let elapsed = Duration::from_millis(1);
+    let number = |prefix: &str| mode.strip_prefix(prefix)?.parse::<u64>().ok();
+    if let Some(kib) = number("size-") {
+        let mut writer = ResponseBodyWriter::new(context.ram_limit, context.temp_dir.as_deref());
+        let line = [[b'x'; 63].as_slice(), b"\n"].concat().repeat(16);
+        for _ in 0..kib {
+            writer.write_chunk(&line)?;
+        }
+        return Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?));
+    }
+    if let Some(milliseconds) = number("wait-") {
+        tokio::time::sleep(Duration::from_millis(milliseconds)).await;
+    }
     match mode {
+        "panic" => panic!("the executor failed"),
+        "fail" => Err(CoreError::Io {
+            path: "refused".into(),
+            detail: "the server refused secret-token\u{1b}[31m".to_owned(),
+        }),
+        "token" => {
+            let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
+            writer.write_chunk(br#"{"token":"captured-token"}"#)?;
+            Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
+        }
+        "hostile" => {
+            let name = "x-\u{1b}[31mname".to_owned();
+            let headers = vec![(name, "a\u{7}b\u{202e}c".to_owned())];
+            let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
+            writer.write_chunk("\u{1b}]0;title\u{7}\u{202e}secret-token\r\n".as_bytes())?;
+            // The secret crosses the edge between two rows of the longest length.
+            writer.write_chunk(&[b'y'; 16 * 1024 - 6])?;
+            writer.write_chunk(b"secret-token\n")?;
+            Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
+        }
         "slow" => {
             tokio::time::sleep(Duration::from_secs(3600)).await;
             Err(CoreError::Protocol {
@@ -182,6 +227,12 @@ async fn respond(mode: &str) -> Result<ResponseModel, CoreError> {
         "binary" => {
             let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
             writer.write_chunk(&[0, 1, 2, 0xff])?;
+            Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
+        }
+        "wide" => {
+            let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
+            let text = format!("start{}needle-at-the-end", " .".repeat(500));
+            writer.write_chunk(text.as_bytes())?;
             Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
         }
         "json" => {
@@ -212,22 +263,32 @@ pub fn registry() -> ExecutorRegistry {
 /// A registry with the fake descriptor under the given kind. A save writes only the built-in
 /// protocols, so the save tests register the fake under the built-in kind.
 pub fn registry_for(kind: ProtocolKind) -> ExecutorRegistry {
+    probed(kind).0
+}
+
+/// A registry with the fake protocol, and the probe of its executor.
+pub fn probed(kind: ProtocolKind) -> (ExecutorRegistry, Arc<Probe>) {
     let mut registry = ExecutorRegistry::new();
+    let probe = Arc::new(Probe::default());
+    let executor = Executor {
+        kind: kind.clone(),
+        probe: Arc::clone(&probe),
+    };
+    let descriptor = Descriptor { kind, tabs: tabs() };
     registry
-        .register_with_descriptor(
-            Arc::new(Executor { kind: kind.clone() }),
-            Arc::new(Descriptor { kind, tabs: tabs() }),
-        )
+        .register_with_descriptor(Arc::new(executor), Arc::new(descriptor))
         .unwrap();
-    registry
+    (registry, probe)
 }
 
 /// A registry with the fake protocol and no descriptor.
 pub fn registry_without_descriptor() -> ExecutorRegistry {
     let mut registry = ExecutorRegistry::new();
-    registry
-        .register(Arc::new(Executor { kind: kind() }))
-        .unwrap();
+    let executor = Executor {
+        kind: kind(),
+        probe: Arc::default(),
+    };
+    registry.register(Arc::new(executor)).unwrap();
     registry
 }
 

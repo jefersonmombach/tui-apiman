@@ -119,15 +119,28 @@ fn child_workspace() -> ! {
     registry
         .register_with_descriptor(Arc::new(Idle), Arc::new(Broken))
         .unwrap();
+    // The test of the engine thread uses the fake protocol, whose executor can panic.
+    let engine = root.join("panic.yml").exists();
+    let mut options = apiman_engine::options::RunOptions::default();
+    let mut preferences = Preferences::default();
+    if engine {
+        registry = support::fake::registry();
+        options.ram_limit = 1024;
+        preferences.ram_limit = 1024;
+    }
+    let dirs = UserDirs {
+        cache: Some(root.join("cache")),
+        ..UserDirs::default()
+    };
     let launch = apiman_tui::Launch {
         registry: Arc::new(registry),
         catalog: I18nCatalog::english(),
         collection,
         collection_path: root.clone(),
         git: GitClient::new(root),
-        options: apiman_engine::options::RunOptions::default(),
-        preferences: Preferences::default(),
-        dirs: UserDirs::default(),
+        options,
+        preferences,
+        dirs,
         allow_color: false,
         warnings: Vec::new(),
     };
@@ -185,4 +198,53 @@ fn a_panic_on_the_ui_thread_restores_the_terminal_and_exits_with_one() {
     assert!(output.contains("panicked"), "{output}");
     let after = terminal.current_mode();
     assert_eq!(after.local_modes, terminal.initial_mode.local_modes);
+}
+
+/// A panic of an executor on the engine thread closes the workspace too. The step before it left a
+/// body in a file, and the exit deletes that file (SC-006, SC-014).
+#[cfg(unix)]
+#[test]
+fn a_panic_on_the_engine_thread_restores_the_terminal_and_leaves_no_file() {
+    if std::env::var_os("APIMAN_PTY_CHILD").is_some() {
+        child_workspace();
+    }
+    use std::time::Duration;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(root.join("opencollection.yml"), "info:\n  name: P\n").unwrap();
+    let text = support::fake::request_text;
+    std::fs::write(root.join("a.yml"), text("size-64")).unwrap();
+    std::fs::write(root.join("b.yml"), text("wait-1500")).unwrap();
+    std::fs::write(root.join("panic.yml"), text("panic")).unwrap();
+    let test_name = "a_panic_on_the_engine_thread_restores_the_terminal_and_leaves_no_file";
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", test_name, "--nocapture", "--test-threads=1"])
+        .env("APIMAN_PTY_CHILD", "1")
+        .env("APIMAN_PTY_DIR", root);
+    let mut terminal = support::pty::Terminal::spawn(command);
+    terminal.wait_for_text("Collection", Duration::from_secs(15));
+    terminal.type_bytes(b"\x1b[17~"); // F6 runs the collection.
+    let tmp = root.join("cache").join("tmp");
+    let files = || std::fs::read_dir(&tmp).map_or(0, Iterator::count);
+    let started = std::time::Instant::now();
+    while files() == 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "no file in {tmp:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let status = terminal
+        .wait_for_exit(Duration::from_secs(15))
+        .expect("the program ends after the panic");
+    assert_eq!(status.code(), Some(1));
+    let output = String::from_utf8_lossy(&terminal.read_all()).into_owned();
+    assert!(output.contains("the executor failed"), "{output}");
+    assert!(output.contains("\x1b[?1049l"), "{output}");
+    assert_eq!(
+        terminal.current_mode().local_modes,
+        terminal.initial_mode.local_modes
+    );
+    assert_eq!(files(), 0, "a temporary file stays");
 }

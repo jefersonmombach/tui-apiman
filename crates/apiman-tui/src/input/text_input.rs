@@ -4,6 +4,25 @@
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+/// True for a text that has only variables, such as `{{token}}`. It names a secret, but it is
+/// none, so a masked field shows it.
+pub fn only_variables(text: &str) -> bool {
+    let mut rest = text.trim();
+    if rest.is_empty() {
+        return false;
+    }
+    while let Some(inner) = rest.strip_prefix("{{") {
+        let Some((name, after)) = inner.split_once("}}") else {
+            return false;
+        };
+        if name.contains(['{', '}']) {
+            return false;
+        }
+        rest = after.trim_start();
+    }
+    rest.is_empty()
+}
+
 /// The character that a masked field shows for each grapheme.
 pub const MASK: &str = "•";
 
@@ -60,12 +79,45 @@ impl TextInput {
         self.masked
     }
 
+    /// Moves the cursor by some lines. It stops at the first and the last line.
+    pub fn move_lines(&mut self, delta: isize) {
+        for _ in 0..delta.unsigned_abs().min(self.lines.len()) {
+            if delta < 0 {
+                self.up();
+            } else {
+                self.down();
+            }
+        }
+    }
+
+    /// Shows or masks the text (F7).
+    pub fn set_masked(&mut self, masked: bool) {
+        self.masked = masked;
+    }
+
+    /// True when the field takes one line only.
+    pub fn single_line(&self) -> bool {
+        self.single_line
+    }
+
+    /// Moves the cursor to the start of a line, or of the last line.
+    pub fn go_to_line(&mut self, line: usize) {
+        self.line = line.min(self.lines.len() - 1);
+        self.column = 0;
+    }
+
+    /// True when the screen shows masks. A text that has only variables is no secret.
+    fn hidden(&self) -> bool {
+        self.masked && !(self.lines.len() == 1 && only_variables(&self.lines[0]))
+    }
+
     /// The lines as the screen shows them. A masked field shows one mask per grapheme.
     pub fn display_lines(&self) -> Vec<String> {
+        let hidden = self.hidden();
         self.lines
             .iter()
             .map(|line| {
-                if self.masked {
+                if hidden {
                     MASK.repeat(line.graphemes(true).count())
                 } else {
                     line.clone()
@@ -78,7 +130,7 @@ impl TextInput {
     pub fn cursor_display_column(&self) -> usize {
         let line = &self.lines[self.line];
         let before: String = line.graphemes(true).take(self.column).collect();
-        if self.masked {
+        if self.hidden() {
             self.column
         } else {
             UnicodeWidthStr::width(before.as_str())
@@ -88,12 +140,7 @@ impl TextInput {
     /// Inserts text at the cursor. A paste may hold line ends. A single-line field turns each
     /// line end into a space.
     pub fn paste(&mut self, text: &str) {
-        let normalized = text
-            .replace(
-                "\r\n", "
-",
-            )
-            .replace('\r', "\n");
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
         if self.single_line {
             self.insert_str(&normalized.replace('\n', " "));
             return;
@@ -231,6 +278,19 @@ fn byte_index(text: &str, grapheme: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_with_only_variables_is_no_secret() {
+        assert!(only_variables("{{token}}"));
+        assert!(only_variables(" {{user}} {{id}} "));
+        for text in ["", "abc", "{{token}}x", "x{{token}}", "{{token", "{{a{{b}}"] {
+            assert!(!only_variables(text), "{text}");
+        }
+        let mut field = TextInput::with_text("{{a}}", true, true);
+        assert_eq!(field.display_lines(), ["{{a}}"]);
+        field.insert('x');
+        assert_eq!(field.display_lines(), ["••••••"]);
+    }
 
     #[test]
     fn typing_inserts_at_the_cursor() {

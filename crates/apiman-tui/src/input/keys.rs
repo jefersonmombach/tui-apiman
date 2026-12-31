@@ -17,14 +17,18 @@ pub enum Command {
     OpenPreferences,
     DialogPrevious,
     DialogNext,
+    /// A move by some choices, or to an end of the list.
+    DialogMove(isize),
     DialogConfirm,
     FormPrevious,
     FormNext,
+    FormMove(isize),
     FormChange,
     FormSave,
     ToggleTree,
     TreeUp,
     TreeDown,
+    TreePage(isize),
     TreeHome,
     TreeEnd,
     TreeActivate,
@@ -39,11 +43,16 @@ pub enum Command {
     TextRight,
     TextHome,
     TextEnd,
+    TextUp,
+    TextDown,
+    TextTab,
     TextConfirm,
     TabPrevious,
     TabNext,
-    EditorUp,
-    EditorDown,
+    /// A move of the cursor by some rows, or to an end of the list.
+    EditorMove(isize),
+    EditorPage(isize),
+    EditorPart(isize),
     EditorActivate,
     EditorChange,
     EditorAdd,
@@ -63,21 +72,25 @@ pub enum Command {
     Run,
     CancelRun,
     ResponseTab(isize),
+    ResponseSide(isize),
     ResponseMove(isize),
     ResponsePage(isize),
+    ResponseHome,
+    ResponseEnd,
     ResponseList,
     ResponseOpen,
     ResponseMode,
     ResponseSearch,
     ResponseMatch(isize),
     HelpMove(isize),
+    HelpPage(isize),
     Copy,
     CopyRows,
     ExternalEdit,
     GitToggle,
     GitRefresh,
     GitMove(isize),
-    GitScroll(isize),
+    GitPage(isize),
     GitStage,
     GitEdit,
     GitCommit,
@@ -100,7 +113,12 @@ pub enum Context {
     Form,
     /// A single-line or multiline text field.
     TextField,
-    /// The help overlay, which scrolls its rows.
+    /// A text with more than one line. Its keys come before those of `TextField`.
+    LongText,
+    /// The prompt for a name, which also has the choice of the protocol. The letters go to the
+    /// name, so this context has none.
+    Name,
+    /// The help overlay and the log viewer, which scroll their rows.
     Help,
 }
 
@@ -176,7 +194,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding {
         code: KeyCode::Char('e'),
         modifiers: KeyModifiers::CONTROL,
-        context: Context::Panel(Focus::Editor),
+        context: Context::Global,
         command: Command::ExternalEdit,
         help_key: "tui.action.external_edit",
     },
@@ -205,14 +223,14 @@ pub const BINDINGS: &[Binding] = &[
         code: KeyCode::PageUp,
         modifiers: KeyModifiers::NONE,
         context: Context::Panel(Focus::Git),
-        command: Command::GitScroll(-GIT_DIFF_PAGE),
+        command: Command::GitPage(-1),
         help_key: "tui.action.git_scroll",
     },
     Binding {
         code: KeyCode::PageDown,
         modifiers: KeyModifiers::NONE,
         context: Context::Panel(Focus::Git),
-        command: Command::GitScroll(GIT_DIFF_PAGE),
+        command: Command::GitPage(1),
         help_key: "tui.action.git_scroll",
     },
     Binding {
@@ -223,7 +241,7 @@ pub const BINDINGS: &[Binding] = &[
         help_key: "tui.action.git_refresh",
     },
     Binding {
-        code: KeyCode::Char('s'),
+        code: KeyCode::Char(' '),
         modifiers: KeyModifiers::NONE,
         context: Context::Panel(Focus::Git),
         command: Command::GitStage,
@@ -289,14 +307,14 @@ pub const BINDINGS: &[Binding] = &[
         code: KeyCode::PageUp,
         modifiers: KeyModifiers::NONE,
         context: Context::Help,
-        command: Command::HelpMove(-HELP_PAGE),
+        command: Command::HelpPage(-1),
         help_key: "tui.action.help_scroll",
     },
     Binding {
         code: KeyCode::PageDown,
         modifiers: KeyModifiers::NONE,
         context: Context::Help,
-        command: Command::HelpMove(HELP_PAGE),
+        command: Command::HelpPage(1),
         help_key: "tui.action.help_scroll",
     },
     Binding {
@@ -527,14 +545,14 @@ pub const BINDINGS: &[Binding] = &[
         code: KeyCode::Up,
         modifiers: KeyModifiers::NONE,
         context: Context::Panel(Focus::Editor),
-        command: Command::EditorUp,
+        command: Command::EditorMove(-1),
         help_key: "tui.action.editor_up",
     },
     Binding {
         code: KeyCode::Down,
         modifiers: KeyModifiers::NONE,
         context: Context::Panel(Focus::Editor),
-        command: Command::EditorDown,
+        command: Command::EditorMove(1),
         help_key: "tui.action.editor_down",
     },
     Binding {
@@ -667,15 +685,15 @@ pub const BINDINGS: &[Binding] = &[
         code: KeyCode::Left,
         modifiers: KeyModifiers::NONE,
         context: Context::Panel(Focus::Response),
-        command: Command::ResponseTab(-1),
-        help_key: "tui.action.response_tab",
+        command: Command::ResponseSide(-1),
+        help_key: "tui.action.response_side",
     },
     Binding {
         code: KeyCode::Right,
         modifiers: KeyModifiers::NONE,
         context: Context::Panel(Focus::Response),
-        command: Command::ResponseTab(1),
-        help_key: "tui.action.response_tab",
+        command: Command::ResponseSide(1),
+        help_key: "tui.action.response_side",
     },
     Binding {
         code: KeyCode::Up,
@@ -747,7 +765,520 @@ pub const BINDINGS: &[Binding] = &[
         command: Command::ResponseMatch(-1),
         help_key: "tui.action.response_match",
     },
+    // The other keys of a command come after its first one, which the key hints show.
+    key(
+        KeyCode::Char('k'),
+        KeyModifiers::NONE,
+        TREE,
+        Command::TreeUp,
+        "tui.action.tree_up",
+    ),
+    key(
+        KeyCode::Char('j'),
+        KeyModifiers::NONE,
+        TREE,
+        Command::TreeDown,
+        "tui.action.tree_down",
+    ),
+    key(
+        KeyCode::Char('h'),
+        KeyModifiers::NONE,
+        TREE,
+        Command::TreeCollapse,
+        "tui.action.tree_collapse",
+    ),
+    key(
+        KeyCode::Char('l'),
+        KeyModifiers::NONE,
+        TREE,
+        Command::TreeExpand,
+        "tui.action.tree_expand",
+    ),
+    key(
+        KeyCode::Char('g'),
+        KeyModifiers::NONE,
+        TREE,
+        Command::TreeHome,
+        "tui.action.tree_home",
+    ),
+    key(
+        KeyCode::Char('G'),
+        KeyModifiers::NONE,
+        TREE,
+        Command::TreeEnd,
+        "tui.action.tree_end",
+    ),
+    key(
+        KeyCode::PageUp,
+        KeyModifiers::NONE,
+        TREE,
+        Command::TreePage(-1),
+        "tui.action.page_up",
+    ),
+    key(
+        KeyCode::PageDown,
+        KeyModifiers::NONE,
+        TREE,
+        Command::TreePage(1),
+        "tui.action.page_down",
+    ),
+    key(
+        KeyCode::Left,
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorPart(-1),
+        "tui.action.editor_part",
+    ),
+    key(
+        KeyCode::Right,
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorPart(1),
+        "tui.action.editor_part",
+    ),
+    key(
+        KeyCode::Char('k'),
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorMove(-1),
+        "tui.action.editor_up",
+    ),
+    key(
+        KeyCode::Char('j'),
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorMove(1),
+        "tui.action.editor_down",
+    ),
+    key(
+        KeyCode::Char('h'),
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorPart(-1),
+        "tui.action.editor_part",
+    ),
+    key(
+        KeyCode::Char('l'),
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorPart(1),
+        "tui.action.editor_part",
+    ),
+    key(
+        KeyCode::PageUp,
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorPage(-1),
+        "tui.action.page_up",
+    ),
+    key(
+        KeyCode::PageDown,
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorPage(1),
+        "tui.action.page_down",
+    ),
+    key(
+        KeyCode::Home,
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::Char('g'),
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::End,
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Char('G'),
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::EditorMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Char('['),
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseTab(-1),
+        "tui.action.response_tab",
+    ),
+    key(
+        KeyCode::Char(']'),
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseTab(1),
+        "tui.action.response_tab",
+    ),
+    key(
+        KeyCode::Char('h'),
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseSide(-1),
+        "tui.action.response_side",
+    ),
+    key(
+        KeyCode::Char('l'),
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseSide(1),
+        "tui.action.response_side",
+    ),
+    key(
+        KeyCode::Char('k'),
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseMove(-1),
+        "tui.action.response_move",
+    ),
+    key(
+        KeyCode::Char('j'),
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseMove(1),
+        "tui.action.response_move",
+    ),
+    key(
+        KeyCode::Home,
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseHome,
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::Char('g'),
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseHome,
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::End,
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseEnd,
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Char('G'),
+        KeyModifiers::NONE,
+        RESPONSE,
+        Command::ResponseEnd,
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Char('k'),
+        KeyModifiers::NONE,
+        GIT,
+        Command::GitMove(-1),
+        "tui.action.git_move",
+    ),
+    key(
+        KeyCode::Char('j'),
+        KeyModifiers::NONE,
+        GIT,
+        Command::GitMove(1),
+        "tui.action.git_move",
+    ),
+    key(
+        KeyCode::Home,
+        KeyModifiers::NONE,
+        GIT,
+        Command::GitMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::Char('g'),
+        KeyModifiers::NONE,
+        GIT,
+        Command::GitMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::End,
+        KeyModifiers::NONE,
+        GIT,
+        Command::GitMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Char('G'),
+        KeyModifiers::NONE,
+        GIT,
+        Command::GitMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::BackTab,
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogPrevious,
+        "tui.action.dialog_previous",
+    ),
+    key(
+        KeyCode::Tab,
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogNext,
+        "tui.action.dialog_next",
+    ),
+    key(
+        KeyCode::Char('h'),
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogPrevious,
+        "tui.action.dialog_previous",
+    ),
+    key(
+        KeyCode::Char('l'),
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogNext,
+        "tui.action.dialog_next",
+    ),
+    key(
+        KeyCode::Char('k'),
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogPrevious,
+        "tui.action.dialog_previous",
+    ),
+    key(
+        KeyCode::Char('j'),
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogNext,
+        "tui.action.dialog_next",
+    ),
+    key(
+        KeyCode::PageUp,
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogMove(-10),
+        "tui.action.page_up",
+    ),
+    key(
+        KeyCode::PageDown,
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogMove(10),
+        "tui.action.page_down",
+    ),
+    key(
+        KeyCode::Home,
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::Char('g'),
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::End,
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Char('G'),
+        KeyModifiers::NONE,
+        Context::Dialog,
+        Command::DialogMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::BackTab,
+        KeyModifiers::NONE,
+        Context::Form,
+        Command::FormPrevious,
+        "tui.action.form_previous",
+    ),
+    key(
+        KeyCode::Tab,
+        KeyModifiers::NONE,
+        Context::Form,
+        Command::FormNext,
+        "tui.action.form_next",
+    ),
+    key(
+        KeyCode::Char('k'),
+        KeyModifiers::NONE,
+        Context::Form,
+        Command::FormPrevious,
+        "tui.action.form_previous",
+    ),
+    key(
+        KeyCode::Char('j'),
+        KeyModifiers::NONE,
+        Context::Form,
+        Command::FormNext,
+        "tui.action.form_next",
+    ),
+    key(
+        KeyCode::Home,
+        KeyModifiers::NONE,
+        Context::Form,
+        Command::FormMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::Char('g'),
+        KeyModifiers::NONE,
+        Context::Form,
+        Command::FormMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::End,
+        KeyModifiers::NONE,
+        Context::Form,
+        Command::FormMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Char('G'),
+        KeyModifiers::NONE,
+        Context::Form,
+        Command::FormMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Char('k'),
+        KeyModifiers::NONE,
+        Context::Help,
+        Command::HelpMove(-1),
+        "tui.action.help_scroll",
+    ),
+    key(
+        KeyCode::Char('j'),
+        KeyModifiers::NONE,
+        Context::Help,
+        Command::HelpMove(1),
+        "tui.action.help_scroll",
+    ),
+    key(
+        KeyCode::Home,
+        KeyModifiers::NONE,
+        Context::Help,
+        Command::HelpMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::Char('g'),
+        KeyModifiers::NONE,
+        Context::Help,
+        Command::HelpMove(isize::MIN),
+        "tui.action.first_row",
+    ),
+    key(
+        KeyCode::End,
+        KeyModifiers::NONE,
+        Context::Help,
+        Command::HelpMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Char('G'),
+        KeyModifiers::NONE,
+        Context::Help,
+        Command::HelpMove(isize::MAX),
+        "tui.action.last_row",
+    ),
+    key(
+        KeyCode::Up,
+        KeyModifiers::NONE,
+        Context::Name,
+        Command::DialogPrevious,
+        "tui.action.dialog_previous",
+    ),
+    key(
+        KeyCode::Down,
+        KeyModifiers::NONE,
+        Context::Name,
+        Command::DialogNext,
+        "tui.action.dialog_next",
+    ),
+    key(
+        KeyCode::BackTab,
+        KeyModifiers::NONE,
+        Context::Name,
+        Command::DialogPrevious,
+        "tui.action.dialog_previous",
+    ),
+    key(
+        KeyCode::Tab,
+        KeyModifiers::NONE,
+        Context::Name,
+        Command::DialogNext,
+        "tui.action.dialog_next",
+    ),
+    key(
+        KeyCode::Up,
+        KeyModifiers::NONE,
+        Context::LongText,
+        Command::TextUp,
+        "tui.action.text_up",
+    ),
+    key(
+        KeyCode::Down,
+        KeyModifiers::NONE,
+        Context::LongText,
+        Command::TextDown,
+        "tui.action.text_down",
+    ),
+    key(
+        KeyCode::Tab,
+        KeyModifiers::NONE,
+        Context::LongText,
+        Command::TextTab,
+        "tui.action.text_tab",
+    ),
+    key(
+        KeyCode::Enter,
+        KeyModifiers::CONTROL,
+        Context::Global,
+        Command::Send,
+        "tui.action.send",
+    ),
 ];
+
+const TREE: Context = Context::Panel(Focus::Tree);
+const EDITOR: Context = Context::Panel(Focus::Editor);
+const RESPONSE: Context = Context::Panel(Focus::Response);
+const GIT: Context = Context::Panel(Focus::Git);
+
+/// One row of the table.
+const fn key(
+    code: KeyCode,
+    modifiers: KeyModifiers,
+    context: Context,
+    command: Command,
+    help_key: &'static str,
+) -> Binding {
+    Binding {
+        code,
+        modifiers,
+        context,
+        command,
+        help_key,
+    }
+}
 
 /// The text of a key for the help list, for example `Ctrl+S` or `F5`.
 pub fn label(code: KeyCode, modifiers: KeyModifiers) -> String {
@@ -776,21 +1307,28 @@ pub fn label(code: KeyCode, modifiers: KeyModifiers) -> String {
     }
 }
 
+/// The one form of a key that terminals send in different forms. A capital letter or a sign can
+/// come with or without `Shift`, and `Shift+Tab` has its own code.
+pub fn normal(code: KeyCode, modifiers: KeyModifiers) -> (KeyCode, KeyModifiers) {
+    let plain = modifiers - KeyModifiers::SHIFT;
+    match code {
+        KeyCode::BackTab => (KeyCode::BackTab, plain),
+        KeyCode::Tab if modifiers.contains(KeyModifiers::SHIFT) => (KeyCode::BackTab, plain),
+        KeyCode::Char(character) if modifiers == KeyModifiers::SHIFT => {
+            (KeyCode::Char(character.to_ascii_uppercase()), plain)
+        }
+        _ => (code, modifiers),
+    }
+}
+
 /// The command of a key in one of the contexts. The contexts are tried in order.
-/// The rows that a page of the help moves.
-pub const HELP_PAGE: isize = 10;
-
-/// Rows of the diff that a page key moves.
-pub const GIT_DIFF_PAGE: isize = 10;
-
 pub fn find(code: KeyCode, modifiers: KeyModifiers, contexts: &[Context]) -> Option<Command> {
+    let key = normal(code, modifiers);
     contexts.iter().find_map(|context| {
         BINDINGS
             .iter()
             .find(|binding| {
-                binding.context == *context
-                    && binding.code == code
-                    && binding.modifiers == modifiers
+                binding.context == *context && normal(binding.code, binding.modifiers) == key
             })
             .map(|binding| binding.command)
     })
@@ -806,7 +1344,7 @@ mod tests {
     fn no_context_has_the_same_key_two_times() {
         let mut seen = HashSet::new();
         for binding in BINDINGS {
-            let key = (binding.code, binding.modifiers, binding.context);
+            let key = (normal(binding.code, binding.modifiers), binding.context);
             assert!(seen.insert(key), "{key:?}");
         }
     }
@@ -819,6 +1357,27 @@ mod tests {
                 "{}",
                 binding.help_key
             );
+        }
+    }
+
+    #[test]
+    fn a_key_works_in_each_form_that_a_terminal_sends() {
+        let shift = KeyModifiers::SHIFT;
+        let outside = &[Context::Outside, Context::Global];
+        for (code, modifiers, command) in [
+            (KeyCode::Char('?'), KeyModifiers::NONE, Command::OpenHelp),
+            (KeyCode::Char('?'), shift, Command::OpenHelp),
+            (KeyCode::BackTab, shift, Command::PreviousPanel),
+            (KeyCode::Tab, shift, Command::PreviousPanel),
+        ] {
+            assert_eq!(find(code, modifiers, outside), Some(command), "{code:?}");
+        }
+        for (code, modifiers) in [
+            (KeyCode::Char('A'), KeyModifiers::NONE),
+            (KeyCode::Char('A'), shift),
+            (KeyCode::Char('a'), shift),
+        ] {
+            assert_eq!(find(code, modifiers, &[TREE]), Some(Command::NewFolder));
         }
     }
 

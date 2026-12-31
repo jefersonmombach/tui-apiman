@@ -13,6 +13,32 @@ use apiman_tui::tasks::files::execute_open;
 
 use super::fake;
 
+/// A collection with these requests of the fake protocol: the file name and the mode.
+pub fn requests(files: &[(&str, &str)]) -> (tempfile::TempDir, AppState) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("opencollection.yml"),
+        "info:\n  name: Live\n",
+    )
+    .unwrap();
+    for (name, mode) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, fake::request_text(mode)).unwrap();
+    }
+    let state = scanned(dir.path());
+    (dir, state)
+}
+
+/// The state of a workspace that has read the collection in the directory.
+pub fn scanned(dir: &std::path::Path) -> AppState {
+    let collection = Collection::scan(dir, &PathAccess::default()).unwrap();
+    let mut state = AppState::new(Preferences::default());
+    state.registry = Arc::new(fake::registry());
+    state.workspace = Some(Workspace::new(Arc::new(collection), None));
+    state
+}
+
 /// A collection with one request and one folder.
 pub fn state() -> (tempfile::TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();
@@ -49,6 +75,15 @@ pub fn open(state: &mut AppState) {
     state.focus = Focus::Editor;
 }
 
+/// A click on the row of a field.
+pub fn click_field(field: usize) -> Action {
+    Action::EditorClick {
+        field,
+        entry: None,
+        part: apiman_tui::app::EntryPart::Value,
+    }
+}
+
 /// The states of the workspace that have their own hints.
 pub fn places() -> Vec<(&'static str, tempfile::TempDir, AppState)> {
     let mut places = Vec::new();
@@ -65,7 +100,7 @@ pub fn places() -> Vec<(&'static str, tempfile::TempDir, AppState)> {
     });
     add("edit", &|state| {
         open(state);
-        update(state, Action::EditorClick(1));
+        update(state, click_field(1));
         assert!(
             state
                 .workspace

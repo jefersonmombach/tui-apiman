@@ -21,7 +21,7 @@ to a user interface. [research.md](./research.md) gives the reason for each deci
 | Crate | New normal dependencies |
 |-------|-------------------------|
 | `apiman-core`, `apiman-engine`, `apiman-proto-http` | none |
-| `apiman-tui` | `apiman-core`, `apiman-engine`, `ratatui`, `crossterm`, `tokio`, `futures-core`, `arboard`, `base64`, `aho-corasick`, `tempfile`, `unicode-width`, `unicode-segmentation` |
+| `apiman-tui` | `apiman-core`, `apiman-engine`, `ratatui`, `crossterm`, `tokio`, `futures-core`, `arboard`, `base64`, `tempfile`, `unicode-width`, `unicode-segmentation` |
 | `apiman-cli` with `tui` | `apiman-tui` |
 
 R2 gives the versions and the enabled features.

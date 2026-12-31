@@ -11,6 +11,7 @@ use std::time::Duration;
 use apiman_core::collection::{Collection, PathAccess};
 use apiman_core::yaml::Node;
 use apiman_engine::report::StepStatus;
+use apiman_tui::app::responses::BodyState;
 use apiman_tui::app::{Action, AppState, Effect, TaskKind, Workspace, update};
 use apiman_tui::input::Input;
 use apiman_tui::preferences::Preferences;
@@ -18,7 +19,8 @@ use apiman_tui::runtime::action_for;
 use apiman_tui::tasks::engine;
 use apiman_tui::tasks::files::execute_open;
 use crossterm::event::{KeyCode, KeyModifiers};
-use support::fake;
+use support::places::{requests, scanned};
+use support::{Screen, fake};
 
 fn collection_with(files: &[(&str, &str)]) -> (tempfile::TempDir, Collection) {
     let dir = tempfile::tempdir().unwrap();
@@ -186,7 +188,8 @@ fn while_a_run_is_active_create_and_delete_are_refused() {
         state.name_draft.is_none(),
         "the name prompt opened during a run"
     );
-    assert_eq!(state.status.as_ref().unwrap().message.key, "tui.error.busy");
+    let notice = |state: &AppState| state.status.as_ref().unwrap().message.key;
+    assert_eq!(notice(&state), "tui.notice.refused_run");
     update(&mut state, Action::DeleteItem);
     assert!(dir.path().join("a.yml").exists());
     drive(&mut state, effects, None);
@@ -258,4 +261,168 @@ fn the_run_keys_are_bound_to_their_actions() {
         action(KeyCode::Char('c'), KeyModifiers::CONTROL),
         Some(Action::CancelRun)
     ));
+}
+
+// The tests below use the real event loop and the engine thread, with keys only.
+
+#[test]
+fn a_key_works_before_the_response_of_a_slow_request_and_a_cancel_is_fast() {
+    let (_dir, state) = requests(&[("a.yml", "fast"), ("b.yml", "slow")]);
+    let mut screen = Screen::new(120, 30, state);
+    screen.live(async |user| {
+        user.key(KeyCode::F(6));
+        // The first result is on the screen while the second request runs.
+        user.sees("1. Fake — passed").await;
+        user.sees("Run: 1 of 2 steps finished.").await;
+        user.key(KeyCode::F(1));
+        user.sees("Help ════").await;
+        user.key(KeyCode::Esc);
+        user.loses("Help ════").await;
+        let started = std::time::Instant::now();
+        user.ctrl('c');
+        user.sees("The run was cancelled").await;
+        assert!(started.elapsed() < Duration::from_secs(1), "SC-012");
+    });
+    let results = screen.state.results.as_ref().unwrap().entries();
+    assert_eq!(results[0].result.status, StepStatus::Passed);
+    assert_eq!(results[1].result.status, StepStatus::Cancelled);
+}
+
+#[test]
+fn the_results_of_a_folder_run_appear_one_at_a_time() {
+    let (_dir, state) = requests(&[
+        ("users/a.yml", "wait-150"),
+        ("users/b.yml", "wait-150"),
+        ("users/c.yml", "wait-150"),
+        ("z.yml", "fast"),
+    ]);
+    let mut screen = Screen::new(120, 30, state);
+    screen.live(async |user| {
+        user.sees("users").await;
+        user.key(KeyCode::F(6));
+        for count in 0..3 {
+            user.sees(&format!("Run: {count} of 3")).await;
+            assert!(!user.text().contains(&format!("{}. Fake", count + 1)));
+        }
+        user.sees("The run passed.").await;
+        // The request outside the folder did not run.
+        user.sees("3. Fake — passed").await;
+        assert!(!user.text().contains("4. Fake"));
+        // An older result shows its own headers and assertions (FR-106).
+        user.key(KeyCode::Tab);
+        user.key(KeyCode::Tab);
+        user.key(KeyCode::Down);
+        user.key(KeyCode::Enter);
+        user.sees("1 ok").await;
+        user.typed("[");
+        user.sees("content-type").await;
+        user.typed("]]");
+        user.sees("The request has no assertions.").await;
+    });
+    assert_eq!(screen.state.response.as_ref().unwrap().entry, 1);
+}
+
+#[test]
+fn a_captured_token_is_used_until_the_environment_changes() {
+    let (dir, _) = requests(&[("login.yml", "token"), ("profile.yml", "fast")]);
+    let login = fake::request_text("token").replace("name: Fake", "name: Login")
+        + "runtime:\n  actions:\n    - {type: set-variable, phase: after-response, selector: {expression: res.body.token, method: jsonq}, variable: {name: session, scope: runtime}}\n";
+    fs::write(dir.path().join("login.yml"), login).unwrap();
+    let profile = fake::request_text("fast").replace("secret-token", "\"{{session}}\"");
+    fs::write(dir.path().join("profile.yml"), profile).unwrap();
+    fs::create_dir(dir.path().join("environments")).unwrap();
+    fs::write(dir.path().join("environments/dev.yml"), "name: dev\n").unwrap();
+    let mut state = scanned(dir.path());
+    let (registry, probe) = fake::probed(fake::kind());
+    state.registry = Arc::new(registry);
+    let mut screen = Screen::new(120, 30, state);
+    screen.live(async |user| {
+        user.key(KeyCode::Enter);
+        user.sees("╔ Login").await;
+        user.settle().await;
+        assert!(probe.tokens().is_empty(), "nothing runs before Send");
+        user.key(KeyCode::F(5));
+        user.sees("The run passed.").await;
+        user.key(KeyCode::BackTab);
+        user.key(KeyCode::Down);
+        user.key(KeyCode::Enter);
+        user.sees("╔ Fake").await;
+        user.key(KeyCode::F(5));
+        user.sees("2 B · Raw · Fake").await;
+        user.key(KeyCode::F(4));
+        user.sees("dev").await;
+        user.key(KeyCode::Down);
+        user.key(KeyCode::Enter);
+        user.sees("env: dev").await;
+        user.key(KeyCode::F(5));
+        user.settle().await;
+        user.until("the end of the run", |screen| !screen.contains("Stop"))
+            .await;
+    });
+    let tokens = probe.tokens();
+    assert_eq!(tokens[1], "captured-token");
+    assert!(tokens[2..].iter().all(|token| token != "captured-token"));
+}
+
+#[test]
+fn the_bodies_of_a_large_run_stay_below_the_limits() {
+    // 10 bodies of 10 MiB: at most 4 MiB in RAM, and at most 60 MiB in total.
+    let names: Vec<String> = (0..10).map(|index| format!("r{index}.yml")).collect();
+    let files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "size-10240"))
+        .collect();
+    let (_dir, mut state) = requests(&files);
+    let tmp = tempfile::tempdir().unwrap();
+    state.options.temp_dir = Some(tmp.path().to_path_buf());
+    state.preferences.ram_limit = 4 * 1024 * 1024;
+    state.options.ram_limit = 4 * 1024 * 1024;
+    state.preferences.run_size_limit = 60 * 1024 * 1024;
+    let effects = update(&mut state, Action::Run).effects;
+    drive(&mut state, effects, None);
+    let entries = state.results.as_ref().unwrap().entries();
+    assert_eq!(entries.len(), 10);
+    let mut in_ram = 0;
+    for (index, entry) in entries.iter().enumerate() {
+        match &entry.body {
+            // The oldest bodies are removed first (FR-108).
+            BodyState::Removed => assert!(index < 4, "{index}"),
+            BodyState::Kept(body) => {
+                assert!(index >= 4, "{index}");
+                in_ram += if body.is_on_disk() { 0 } else { body.len() };
+            }
+            BodyState::None => panic!("the step {index} has no body"),
+        }
+    }
+    assert!(in_ram <= 4 * 1024 * 1024, "{in_ram}");
+    assert!(fs::read_dir(tmp.path()).unwrap().count() > 0);
+    // A new run deletes the old bodies and their files (FR-077, SC-014).
+    let effects = update(&mut state, Action::Run).effects;
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
+    drop(effects);
+}
+
+#[test]
+fn each_change_during_a_run_shows_a_notice_and_changes_nothing() {
+    let (dir, mut state) = requests(&[("a.yml", "fast")]);
+    let run = update(&mut state, Action::Run).effects;
+    for action in [
+        Action::NewRequest,
+        Action::NewFolder,
+        Action::RenameItem,
+        Action::DeleteItem,
+        Action::OpenEnvironment,
+        Action::Reload,
+        Action::OpenCollection,
+    ] {
+        state.status = None;
+        let name = format!("{action:?}");
+        let result = update(&mut state, action);
+        assert!(result.effects.is_empty(), "{name}");
+        assert!(state.overlay.is_none(), "{name}");
+        let key = state.status.as_ref().expect(&name).message.key;
+        assert_eq!(key, "tui.notice.refused_run", "{name}");
+    }
+    assert!(dir.path().join("a.yml").is_file());
+    drive(&mut state, run, None);
 }

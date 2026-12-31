@@ -2,6 +2,7 @@
 //! keeps the responses in a store, and it gives back the session and the store when the run ends.
 //! The user interface reads the results only after that, so the bodies never cross threads.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
@@ -21,8 +22,9 @@ use apiman_engine::runner::{CollectionRunner, RunControl, SessionRun};
 use apiman_engine::session::{RunSession, StepObserver};
 
 use crate::app::responses::{BodyState, ResponseStore, StoredResult};
-use crate::app::runs::{RunDone, RunStart};
+use crate::app::runs::{RunDone, RunStart, id_of};
 use crate::app::{Action, TaskEvent, TaskKind};
+use crate::paths::create_private_dir;
 
 /// What one run needs. The draft replaces the file of a request target (FR-069).
 pub struct RunJob {
@@ -105,6 +107,59 @@ pub fn start(
     }
 }
 
+/// What a new redactor of the session needs. The values are copies, so the job runs on another
+/// thread while the user continues.
+pub struct RedactorJob {
+    pub generation: u64,
+    pub registry: Arc<ExecutorRegistry>,
+    pub collection: Arc<Collection>,
+    pub options: RunOptions,
+    pub session: RunSession,
+    /// The open request, with its path in the collection.
+    pub open: Option<(PathBuf, Box<RequestDocument>)>,
+}
+
+/// Builds the redactor on the blocking pool, because it reads the environment and the `.env`
+/// files. Its answer is an `Action::Task`.
+pub fn spawn_redactor(jobs: &UnboundedSender<Action>, job: RedactorJob) {
+    let answers = jobs.clone();
+    tokio::task::spawn_blocking(move || {
+        let _ = answers.send(Action::Task {
+            kind: TaskKind::Redactor,
+            generation: job.generation,
+            event: TaskEvent::Redactor(Box::new(redactor(&job))),
+        });
+    });
+}
+
+/// The redactor of the session. A damaged file must not remove all masks, so a failed read leaves
+/// out the environment first, and then the request.
+pub fn redactor(job: &RedactorJob) -> Redactor {
+    let runner = CollectionRunner::new(Arc::clone(&job.registry));
+    let open = job.open.as_ref().and_then(|(path, document)| {
+        Some((id_of(job.collection.items(), path)?, document.as_ref()))
+    });
+    let without_environment = RunOptions {
+        environment: None,
+        environment_file: None,
+        dotenv_file: None,
+        ..job.options.clone()
+    };
+    let attempts = [
+        (open, &job.options),
+        (open, &without_environment),
+        (None, &without_environment),
+    ];
+    attempts
+        .into_iter()
+        .find_map(|(open, options)| {
+            runner
+                .redactor(&job.collection, open, options, &job.session)
+                .ok()
+        })
+        .unwrap_or_else(|| crate::app::secrets::redactor(&[]))
+}
+
 /// Starts the run on its own thread.
 pub fn spawn(job: RunJob) -> std::io::Result<JoinHandle<RunOutcome>> {
     thread::Builder::new()
@@ -123,6 +178,11 @@ fn execute(job: RunJob) -> RunOutcome {
         mut session,
         total_limit,
     } = job;
+    // The first large response needs the directory. If this fails, the write of that response gives
+    // the error of its step.
+    if let Some(directory) = &options.temp_dir {
+        let _ = create_private_dir(directory);
+    }
     let mut observer = StoreObserver {
         store: ResponseStore::new(options.ram_limit, total_limit),
     };

@@ -72,7 +72,11 @@ pub fn search_in_chunks(
         // Only the matches that start in this chunk are counted here.
         let first = (owned - read_from) as usize;
         let last = ((owned_end - read_from) as usize).min(lowered.len());
-        for start in first..last {
+        for (offset, byte) in lowered[first..last].iter().enumerate() {
+            if *byte != needle[0] {
+                continue;
+            }
+            let start = first + offset;
             let end = start + needle.len();
             if end > lowered.len() {
                 break;

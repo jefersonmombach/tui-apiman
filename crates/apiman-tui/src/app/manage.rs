@@ -9,7 +9,7 @@ use apiman_engine::report::Message;
 
 use super::action::Action;
 use super::dialog::{Dialog, DialogKind};
-use super::state::{AppState, Overlay};
+use super::state::{AppState, Overlay, Work};
 use super::update;
 use super::update::Update;
 use crate::input::text_input::TextInput;
@@ -72,8 +72,8 @@ fn open_name(
     initial: &str,
 ) {
     result.changed = true;
-    if state.busy {
-        state.set_status(Level::Warning, Message::new("tui.error.busy", Vec::new()));
+    if let Some(refusal) = state.refusal(Work::Change) {
+        state.set_status(Level::Warning, refusal);
         return;
     }
     if state.workspace.is_none() {
@@ -108,8 +108,13 @@ fn open_name(
     state.overlay = Some(Overlay::NameInput);
 }
 
-/// Opens the prompt for a new request in the target folder.
+/// Opens the prompt for a new request in the target folder. The new request replaces the open one
+/// in the editor, so the prompt for unsaved edits comes first (FR-014).
 pub fn new_request(state: &mut AppState, result: &mut Update) {
+    let allowed = state.workspace.is_some() && state.refusal(Work::Change).is_none();
+    if allowed && super::edits::must_wait(state, result, Action::NewRequest) {
+        return;
+    }
     let parent = target_folder(state);
     open_name(state, result, NameAction::NewRequest, parent, "");
 }
@@ -125,20 +130,6 @@ pub fn rename(state: &mut AppState, result: &mut Update) {
     let Some((path, kind)) = selected(state) else {
         return;
     };
-    // A folder rename moves the open request with it, which is not supported with unsaved edits.
-    let edited = state
-        .workspace
-        .as_ref()
-        .and_then(|workspace| workspace.open.as_ref())
-        .is_some_and(|open| open.modified() && open.path.starts_with(&path));
-    if kind == ItemKind::Folder && edited {
-        state.set_status(
-            Level::Error,
-            Message::new("tui.error.unsaved_edits", Vec::new()),
-        );
-        result.changed = true;
-        return;
-    }
     let initial = match kind {
         ItemKind::Folder => path.file_name(),
         _ => path.file_stem(),
@@ -240,8 +231,8 @@ fn tally(item: &IndexItem, requests: &mut usize, folders: &mut usize) {
 /// when the open request has unsaved edits that the delete discards.
 pub fn delete(state: &mut AppState, result: &mut Update) {
     result.changed = true;
-    if state.busy {
-        state.set_status(Level::Warning, Message::new("tui.error.busy", Vec::new()));
+    if let Some(refusal) = state.refusal(Work::Change) {
+        state.set_status(Level::Warning, refusal);
         return;
     }
     let Some((path, _)) = selected(state) else {
@@ -340,7 +331,7 @@ pub fn on_scanned(state: &mut AppState, result: &mut Update) {
 }
 
 /// Called after a rename. An unmodified open request is read again from the new path. An edited
-/// one is rebased, so its edits stay (FR-097). A folder rename closes the request in the folder.
+/// one is rebased, so its edits stay (FR-097). A folder rename moves the open request with it.
 pub fn on_renamed(
     state: &mut AppState,
     from: &Path,
@@ -366,15 +357,21 @@ pub fn on_renamed(
         if open.modified() {
             let name = document.model().name.clone();
             open.document
-                .rebase(to.clone(), &name, document.fingerprint());
+                .rebase(document.path().to_path_buf(), &name, document.fingerprint());
             open.path = to;
             return;
         }
         workspace.open = None;
         let inner = update(state, Action::OpenRequest(to));
         result.effects.extend(inner.effects);
-    } else if open.path.starts_with(from) {
-        workspace.open = None;
+    } else if let Ok(rest) = open.path.strip_prefix(from) {
+        // The rename moved the file and did not change its content.
+        let moved = to.join(rest);
+        let name = open.document.model().name.clone();
+        let fingerprint = open.document.fingerprint();
+        let file = workspace.collection.root().join(&moved);
+        open.document.rebase(file, &name, fingerprint);
+        open.path = moved;
     }
 }
 

@@ -177,6 +177,18 @@ impl RequestDocument {
             .is_some_and(|saved| *saved != self.tree)
     }
 
+    /// Goes back to the saved content. A document without changes stays the same.
+    pub fn discard_edits(&mut self) -> Result<(), CoreError> {
+        let Some(saved) = self.saved_tree.clone() else {
+            return Ok(());
+        };
+        self.model = read_model(&saved, &self.path, self.model.folder_path.clone())?;
+        self.warnings = schema::unknown_fields(&saved, FileKind::Request, &self.path);
+        self.tree = saved;
+        self.saved_tree = None;
+        Ok(())
+    }
+
     /// Writes the file atomically.
     pub fn save(&mut self, options: WriteOptions) -> Result<WriteOutcome, CoreError> {
         if self

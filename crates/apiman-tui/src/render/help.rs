@@ -17,7 +17,7 @@ use crate::text;
 use unicode_width::UnicodeWidthStr;
 
 /// The contexts in the order of the overlay, each with its title key.
-const GROUPS: [(Context, &str); 10] = [
+const GROUPS: [(Context, &str); 12] = [
     (Context::Global, "tui.context.global"),
     (Context::Outside, "tui.context.outside"),
     (Context::Panel(Focus::Tree), "tui.context.tree"),
@@ -26,7 +26,9 @@ const GROUPS: [(Context, &str); 10] = [
     (Context::Panel(Focus::Git), "tui.context.git"),
     (Context::Dialog, "tui.context.dialog"),
     (Context::Form, "tui.context.form"),
+    (Context::Name, "tui.context.name"),
     (Context::TextField, "tui.context.text"),
+    (Context::LongText, "tui.context.long_text"),
     (Context::Help, "tui.context.help"),
 ];
 
@@ -48,6 +50,8 @@ pub fn draw(
     let rows = rows(catalog, theme, width);
     // The scroll stays inside the rows, so that the last row can always be read.
     let height = usize::from(inner.height);
+    cache.view.help = height;
+    cache.view.help_total = rows.len();
     let first = scroll.min(rows.len().saturating_sub(height));
     let visible: Vec<Line<'static>> = rows.into_iter().skip(first).take(height).collect();
     frame.render_widget(Paragraph::new(visible), inner);

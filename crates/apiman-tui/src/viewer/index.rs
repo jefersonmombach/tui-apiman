@@ -21,11 +21,25 @@ pub struct Row {
 /// Finds the row that begins at `start`. It returns the row and the offset of the next row. The
 /// row is empty only when `start` is at the end of the stored bytes.
 pub fn next_row(stored: &ResponseBody, start: u64) -> Result<(Row, u64), CoreError> {
-    let limit = MAX_ROW_BYTES;
-    let mut buffer = vec![0u8; limit + 2];
+    let mut buffer = vec![0u8; ROW_WINDOW];
     let read = stored.read_at(start, &mut buffer)?;
-    let window = &buffer[..read];
-    let scan = &window[..read.min(limit + 1)];
+    Ok(row_in(&buffer[..read], start))
+}
+
+/// The bytes that decide where a row ends: the longest row, and a line end after it.
+const ROW_WINDOW: usize = MAX_ROW_BYTES + 2;
+/// The bytes that a scan reads at one time.
+const SCAN_BYTES: usize = 256 * 1024;
+
+/// The first row of the window, which has `ROW_WINDOW` bytes from `start`, or fewer at the end of
+/// the stored bytes.
+fn row_in(window: &[u8], start: u64) -> (Row, u64) {
+    let limit = MAX_ROW_BYTES;
+    let scan = &window[..window.len().min(limit + 1)];
+    let row = |end: usize| Row {
+        start,
+        end: start + end as u64,
+    };
     if let Some(index) = scan.iter().position(|&byte| byte == b'\n') {
         // A carriage return before the line end is part of the line end.
         let end = if index > 0 && window[index - 1] == b'\r' {
@@ -33,18 +47,10 @@ pub fn next_row(stored: &ResponseBody, start: u64) -> Result<(Row, u64), CoreErr
         } else {
             index
         };
-        let row = Row {
-            start,
-            end: start + end as u64,
-        };
-        return Ok((row, start + index as u64 + 1));
+        return (row(end), start + index as u64 + 1);
     }
-    if read <= limit {
-        let row = Row {
-            start,
-            end: start + read as u64,
-        };
-        return Ok((row, start + read as u64));
+    if window.len() <= limit {
+        return (row(window.len()), start + window.len() as u64);
     }
     // Move the cut back while it would split a character. If no boundary is found, cut at the limit.
     let mut cut = limit;
@@ -54,11 +60,7 @@ pub fn next_row(stored: &ResponseBody, start: u64) -> Result<(Row, u64), CoreErr
     if cut == 0 {
         cut = limit;
     }
-    let row = Row {
-        start,
-        end: start + cut as u64,
-    };
-    Ok((row, start + cut as u64))
+    (row(cut), start + cut as u64)
 }
 
 fn is_continuation(byte: u8) -> bool {
@@ -85,21 +87,62 @@ impl RowIndex {
 
     /// Reads up to `max_rows` more rows. The index is complete at the end of the stored bytes.
     pub fn scan(&mut self, stored: &ResponseBody, max_rows: u64) -> Result<(), CoreError> {
-        let mut done = 0;
-        while !self.complete && done < max_rows {
+        let max_rows = self.rows.saturating_add(max_rows);
+        self.scan_while(stored, |index| index.rows < max_rows)
+    }
+
+    /// Reads rows while the condition is true. One read supplies many rows, so a large body with
+    /// short rows needs few reads.
+    fn scan_while(
+        &mut self,
+        stored: &ResponseBody,
+        wanted: impl Fn(&Self) -> bool,
+    ) -> Result<(), CoreError> {
+        let mut chunk = Vec::new();
+        let mut chunk_start = self.next;
+        while !self.complete && wanted(self) {
             if self.next >= stored.len() {
                 self.complete = true;
                 break;
             }
+            let mut at = (self.next - chunk_start) as usize;
+            let chunk_end = chunk_start + chunk.len() as u64;
+            if chunk.len() < at + ROW_WINDOW && chunk_end < stored.len() {
+                chunk.resize(SCAN_BYTES, 0);
+                chunk_start = self.next;
+                let read = stored.read_at(chunk_start, &mut chunk)?;
+                chunk.truncate(read);
+                at = 0;
+            }
             if self.rows.is_multiple_of(INDEX_EVERY) {
                 self.anchors.push(self.next);
             }
-            let (_, next) = next_row(stored, self.next)?;
-            self.next = next;
+            let window = &chunk[at..chunk.len().min(at + ROW_WINDOW)];
+            self.next = row_in(window, self.next).1;
             self.rows += 1;
-            done += 1;
         }
         Ok(())
+    }
+
+    /// The row that holds a byte. It reads the rows up to that byte if they are not read yet.
+    pub fn row_at(&mut self, stored: &ResponseBody, offset: u64) -> Result<u64, CoreError> {
+        let offset = offset.min(stored.len().saturating_sub(1));
+        self.scan_while(stored, |index| index.next <= offset)?;
+        let slot = self
+            .anchors
+            .partition_point(|anchor| *anchor <= offset)
+            .saturating_sub(1);
+        let mut row = slot as u64 * INDEX_EVERY;
+        let mut start = self.anchors.get(slot).copied().unwrap_or(0);
+        while start < stored.len() {
+            let (_, next) = next_row(stored, start)?;
+            if offset < next {
+                break;
+            }
+            start = next;
+            row += 1;
+        }
+        Ok(row)
     }
 
     /// The number of rows read so far.

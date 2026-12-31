@@ -37,6 +37,7 @@ pub fn draw(
     cache: &mut LayoutCache,
 ) {
     cache.clear();
+    cache.view = state.view;
     let area = frame.area();
     // The tree width comes from the workspace, and a hidden tree has the width 0.
     let tree_width = state
@@ -91,6 +92,7 @@ pub fn draw(
                 frame,
                 inner,
                 &workspace.tree,
+                state.view.tree_top,
                 focused,
                 &state.redactor,
                 catalog,
@@ -159,8 +161,9 @@ fn draw_overlay(
             }
         }
         Some(Overlay::LogViewer) => {
-            log_viewer::draw(frame, area, &state.logger, catalog, theme);
             cache.push(area, HitTarget::ScrollArea);
+            let scroll = state.log_scroll;
+            cache.view.log = log_viewer::draw(frame, area, &state.logger, scroll, catalog, theme);
         }
         Some(Overlay::Help) => help::draw(frame, area, state.help_scroll, catalog, theme, cache),
         Some(Overlay::PathInput) => {

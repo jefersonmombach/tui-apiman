@@ -142,7 +142,7 @@ fn the_focus_and_the_surfaces_have_their_own_colors() {
 fn an_edit_shows_its_cursor_and_its_own_color() {
     let (_dir, mut state) = state();
     open(&mut state);
-    update(&mut state, Action::EditorClick(1));
+    update(&mut state, support::places::click_field(1));
     for (theme, plain) in [(COLOR, false), (PLAIN, true)] {
         let (buffer, cache) = draw(&state, &theme);
         let target = HitTarget::Field(1);

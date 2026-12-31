@@ -1,8 +1,10 @@
 //! The response panel: the tabs, the status line, the list of results, the headers, the body
 //! window, the assertions, and the search line. It draws only the prepared state (FR-021, FR-074).
 
+use std::ops::Range;
+
 use apiman_core::i18n::I18nCatalog;
-use apiman_engine::report::StepStatus;
+use apiman_engine::report::{Message, StepResult, StepStatus};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -12,9 +14,10 @@ use ratatui::widgets::{Paragraph, Wrap};
 use super::layout::{HitTarget, LayoutCache};
 use super::parts::{input_line, json_spans, size_text};
 use super::theme::{Theme, Tone};
-use crate::app::response_view::{BodyKind, BodyMode, ResponseTab, ResponseView};
-use crate::app::responses::StoredResult;
-use crate::app::{AppState, Focus};
+use crate::app::response_view::{BodyKind, BodyMode, ResponseTab, ResponseView, assertion_text};
+use crate::app::responses::{BodyState, StoredResult};
+use crate::app::runs::RunState;
+use crate::app::{AppState, Focus, window_start};
 use crate::text;
 use unicode_width::UnicodeWidthStr;
 
@@ -28,8 +31,13 @@ pub fn draw(
     cache: &mut LayoutCache,
 ) {
     let Some(view) = state.response.as_ref() else {
-        let empty = Paragraph::new(catalog.get("tui.response.empty").to_owned());
-        frame.render_widget(empty.wrap(Wrap { trim: true }), area);
+        match &state.run {
+            Some(run) => draw_steps(frame, area, state, run, catalog, theme),
+            None => {
+                let empty = Paragraph::new(catalog.get("tui.response.empty").to_owned());
+                frame.render_widget(empty.wrap(Wrap { trim: true }), area);
+            }
+        }
         return;
     };
     let stored = state
@@ -37,61 +45,93 @@ pub fn draw(
         .as_ref()
         .and_then(|results| results.entries().get(view.entry));
     let search_line = view.search.is_some() || view.search_input.is_some();
-    let footer = u16::from(search_line);
-    let [header, content, bottom] = Layout::vertical([
+    // A step can fail after its response came, for example in a capture.
+    let problem = stored.filter(|stored| stored.result.response.is_some() && !view.list);
+    let problem = problem.and_then(|stored| Some((stored, problem_of(&stored.result)?)));
+    let title = u16::from(view.list);
+    let [header, note, title, content, bottom] = Layout::vertical([
         Constraint::Length(2),
+        Constraint::Length(u16::from(problem.is_some())),
+        Constraint::Length(title),
         Constraint::Min(0),
-        Constraint::Length(footer),
+        Constraint::Length(u16::from(search_line)),
     ])
     .areas(area);
 
     draw_header(frame, header, view, stored, catalog, theme, cache);
+    if let Some((stored, message)) = problem {
+        let text = text::line(
+            &stored.redactor,
+            &message.translate(catalog),
+            usize::from(note.width.saturating_sub(2)),
+        );
+        let line = Line::styled(format!(" {text} "), theme.chip(Tone::Bad));
+        frame.render_widget(Paragraph::new(line), note);
+    }
     let body = !view.list && view.tab == ResponseTab::Body;
     let surface = if body { theme.canvas() } else { theme.paper() };
-    frame.buffer_mut().set_style(content, surface);
-    let focused = state.focus == Focus::Response;
-    let lines = if view.list {
-        list_lines(state, view, catalog, theme)
-    } else {
-        match (view.tab, stored) {
-            (ResponseTab::Headers, Some(stored)) => headers_lines(stored, view, catalog, theme),
-            (ResponseTab::Assertions, Some(stored)) => {
-                assertion_lines(stored, view, catalog, theme)
-            }
-            (ResponseTab::Body, Some(_)) => body_lines(view, content, catalog, theme),
-            _ => vec![Line::raw(
-                catalog.get("tui.response.no_response").to_owned(),
-            )],
-        }
-    };
-    // The rows before the selected one: a list of results has a title row.
-    let selected = match (view.list, view.tab, stored) {
-        (true, _, _) => Some(view.list_cursor + 1),
-        (_, ResponseTab::Headers, Some(stored)) if !stored.headers.is_empty() => {
-            Some(view.selected)
-        }
-        (_, ResponseTab::Assertions, Some(stored)) if !stored.result.assertions.is_empty() => {
-            Some(view.selected)
-        }
-        _ => None,
-    };
-    // A long list scrolls, so the selected row is always visible.
+    frame.buffer_mut().set_style(title.union(content), surface);
     let height = usize::from(content.height);
-    let top = selected.map_or(0, |row| (row + 1).saturating_sub(height));
-    if let Some(row) = selected
-        && height > 0
-    {
-        let row = Rect {
-            y: content.y + (row - top) as u16,
-            height: 1,
-            ..content
-        };
-        frame
-            .buffer_mut()
-            .set_style(row.intersection(content), theme.selection(focused));
+    cache.view.response = height;
+    cache.view.response_width = usize::from(content.width).saturating_sub(NUMBER_WIDTH);
+
+    let total = match (view.list, view.tab, stored) {
+        (true, ..) => state.results.as_ref().map_or(0, |r| r.entries().len()),
+        (_, ResponseTab::Headers, Some(stored)) => stored.headers.len(),
+        (_, ResponseTab::Assertions, Some(stored)) => stored.result.assertions.len(),
+        _ => 0,
+    };
+    if view.list {
+        let text = catalog.get("tui.response.list").to_owned();
+        let style = theme.dim().add_modifier(Modifier::BOLD);
+        frame.render_widget(Paragraph::new(Line::styled(text, style)), title);
     }
-    let lines: Vec<Line<'static>> = lines.into_iter().skip(top).collect();
-    frame.render_widget(Paragraph::new(lines), content);
+    let lines = if total > 0 {
+        let selected = if view.list {
+            view.list_cursor
+        } else {
+            view.selected
+        };
+        let top = window_start(selected, state.view.response_top, total, height);
+        cache.view.response_top = top;
+        let shown = top..total.min(top + height);
+        for index in shown.clone() {
+            let row = Rect::new(
+                content.x,
+                content.y + (index - top) as u16,
+                content.width,
+                1,
+            );
+            cache.push(row, HitTarget::ResultRow(index));
+            if index == selected {
+                let style = theme.selection(state.focus == Focus::Response);
+                frame.buffer_mut().set_style(row, style);
+            }
+        }
+        match (view.list, view.tab, stored) {
+            (true, ..) => list_lines(state, view, shown, catalog, theme),
+            (_, ResponseTab::Headers, Some(stored)) => headers_lines(stored, view, shown, theme),
+            (_, _, Some(stored)) => assertion_lines(stored, view, shown, catalog, theme),
+            _ => Vec::new(),
+        }
+    } else {
+        let notice = |key| vec![Line::raw(catalog.get(key).to_owned())];
+        match (view.tab, stored) {
+            (ResponseTab::Body, Some(stored)) => body_lines(view, stored, content, catalog, theme),
+            (ResponseTab::Headers, Some(_)) => notice("tui.response.no_headers"),
+            (ResponseTab::Assertions, Some(_)) => notice("tui.response.no_assertions"),
+            _ => notice("tui.response.no_response"),
+        }
+    };
+    let mut paragraph = Paragraph::new(lines);
+    if view.kind == BodyKind::NoResponse {
+        // The reason of a failure can need more than one row.
+        paragraph = paragraph.wrap(Wrap { trim: true });
+    }
+    frame.render_widget(paragraph, content);
+    if let Some(mark) = mark_area(view, content).filter(|_| body && view.kind == BodyKind::Text) {
+        frame.buffer_mut().set_style(mark, theme.selection(true));
+    }
     if search_line {
         let line = search_line_of(view, state, bottom, catalog, theme);
         let style = if view.search_input.is_some() {
@@ -101,6 +141,37 @@ pub fn draw(
         };
         frame.render_widget(Paragraph::new(line).style(style), bottom);
     }
+}
+
+/// Why a step has no complete result: the error of the step, or of a capture.
+fn problem_of(step: &StepResult) -> Option<&Message> {
+    let capture = || step.captures.iter().find_map(|c| c.error.as_ref());
+    step.error.as_ref().or_else(capture)
+}
+
+/// The steps of a run in progress. Each one appears when it ends, and the newest one is always
+/// visible (FR-019).
+fn draw_steps(
+    frame: &mut Frame,
+    area: Rect,
+    state: &AppState,
+    run: &RunState,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+) {
+    frame.buffer_mut().set_style(area, theme.paper());
+    let title = catalog.get("tui.response.list").to_owned();
+    let mut lines = vec![Line::styled(
+        title,
+        theme.dim().add_modifier(Modifier::BOLD),
+    )];
+    let height = usize::from(area.height).saturating_sub(1);
+    let first = run.steps.len().saturating_sub(height);
+    for (index, (name, status)) in run.steps.iter().enumerate().skip(first) {
+        let name = text::line(&state.redactor, name, 60);
+        lines.push(step_row(false, index, name, status, catalog, theme));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
 }
 
 fn draw_header(
@@ -221,49 +292,54 @@ fn row(selected: bool, parts: Vec<(String, Style)>) -> Line<'static> {
     Line::from(spans)
 }
 
+/// One result: its number, its name, and its status.
+fn step_row(
+    selected: bool,
+    index: usize,
+    name: String,
+    status: &StepStatus,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+) -> Line<'static> {
+    let parts = vec![
+        (format!("{:>3}. ", index + 1), theme.dim()),
+        (name, Style::new()),
+        (
+            format!(" — {}", status_label(status, catalog)),
+            theme.tone(status_tone(status)),
+        ),
+    ];
+    row(selected, parts)
+}
+
 fn list_lines(
     state: &AppState,
     view: &ResponseView,
+    shown: Range<usize>,
     catalog: &I18nCatalog,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
     let Some(results) = state.results.as_ref() else {
         return Vec::new();
     };
-    let title = catalog.get("tui.response.list").to_owned();
-    let mut lines = vec![Line::styled(
-        title,
-        theme.dim().add_modifier(Modifier::BOLD),
-    )];
-    for (index, stored) in results.entries().iter().enumerate() {
-        let name = text::line(&stored.redactor, &stored.result.name, 60);
-        let status = &stored.result.status;
-        let parts = vec![
-            (format!("{:>3}. ", index + 1), theme.dim()),
-            (name, Style::new()),
-            (
-                format!(" — {}", status_label(status, catalog)),
-                theme.tone(status_tone(status)),
-            ),
-        ];
-        lines.push(row(index == view.list_cursor, parts));
-    }
-    lines
+    shown
+        .map(|index| {
+            let stored = &results.entries()[index];
+            let name = text::line(&stored.redactor, &stored.result.name, 60);
+            let selected = index == view.list_cursor;
+            step_row(selected, index, name, &stored.result.status, catalog, theme)
+        })
+        .collect()
 }
 
 fn headers_lines(
     stored: &StoredResult,
     view: &ResponseView,
-    catalog: &I18nCatalog,
+    shown: Range<usize>,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let headers = &stored.headers;
-    if headers.is_empty() {
-        return vec![Line::raw(catalog.get("tui.response.no_headers").to_owned())];
-    }
-    headers
-        .iter()
-        .enumerate()
+    shown
+        .map(|index| (index, &stored.headers[index]))
         .map(|(index, (name, value))| {
             let shown = if view.revealed {
                 text::sanitize(value)
@@ -283,31 +359,34 @@ fn headers_lines(
 fn assertion_lines(
     stored: &StoredResult,
     view: &ResponseView,
+    shown: Range<usize>,
     catalog: &I18nCatalog,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let assertions = &stored.result.assertions;
-    if assertions.is_empty() {
-        return vec![Line::raw(
-            catalog.get("tui.response.no_assertions").to_owned(),
-        )];
-    }
-    assertions
-        .iter()
-        .enumerate()
-        .map(|(index, assertion)| {
+    shown
+        .map(|index| {
+            let assertion = &stored.result.assertions[index];
             let (mark, key, tone) = if assertion.passed {
                 ("✓", "tui.response.assert_passed", Tone::Good)
             } else {
                 ("✗", "tui.response.assert_failed", Tone::Bad)
             };
-            let expression = text::line(&stored.redactor, &assertion.expression, 80);
-            let operator = text::sanitize(&assertion.operator.to_string());
-            let parts = vec![
+            let line = |content: &str| text::line(&stored.redactor, content, 200);
+            let mut parts = vec![
                 (format!("{mark} {}  ", catalog.get(key)), theme.tone(tone)),
-                (format!("{expression} "), Style::new()),
-                (operator, theme.dim()),
+                (line(&assertion_text(assertion)), Style::new()),
             ];
+            // A failed assertion tells why: its error, or the value that the response had.
+            if let Some(error) = &assertion.error {
+                parts.push((
+                    format!("  {}", line(&error.translate(catalog))),
+                    theme.dim(),
+                ));
+            } else if let (false, Some(actual)) = (assertion.passed, &assertion.actual) {
+                let actual =
+                    catalog.format("tui.response.assert_actual", &[("value", &line(actual))]);
+                parts.push((format!("  {actual}"), theme.dim()));
+            }
             row(index == view.selected, parts)
         })
         .collect()
@@ -317,6 +396,7 @@ fn assertion_lines(
 /// its notice instead.
 fn body_lines(
     view: &ResponseView,
+    stored: &StoredResult,
     area: Rect,
     catalog: &I18nCatalog,
     theme: &Theme,
@@ -329,11 +409,49 @@ fn body_lines(
         BodyKind::NoResponse => "tui.response.no_response",
         BodyKind::Binary => "tui.response.binary",
     };
-    vec![Line::raw(catalog.get(key).to_owned())]
+    let mut lines = vec![Line::raw(catalog.get(key).to_owned())];
+    if view.kind == BodyKind::NoResponse
+        && let Some(message) = problem_of(&stored.result)
+    {
+        let text = text::line(&stored.redactor, &message.translate(catalog), usize::MAX);
+        lines.push(Line::styled(text, theme.canvas_tone(Tone::Bad)));
+    }
+    if let (BodyKind::Binary, BodyState::Kept(kept)) = (view.kind, &stored.body) {
+        let kind = stored
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+            .map_or("-", |(_, value)| value.as_str());
+        let kind = text::line(&stored.redactor, kind, 80);
+        let size = size_text(kept.len());
+        let values = [("size", size.as_str()), ("type", kind.as_str())];
+        lines.push(Line::raw(
+            catalog.format("tui.response.binary_info", &values),
+        ));
+    }
+    lines
+}
+
+/// The columns of the row number before the text.
+const NUMBER_WIDTH: usize = 7;
+
+/// The current match of the search, if the area shows it.
+fn mark_area(view: &ResponseView, area: Rect) -> Option<Rect> {
+    let (row, column, width) = view.mark?;
+    let y = row
+        .checked_sub(view.top)
+        .filter(|y| *y < u64::from(area.height))?;
+    let room = usize::from(area.width).saturating_sub(NUMBER_WIDTH);
+    let x = column.checked_sub(view.left).filter(|x| *x < room)?;
+    Some(Rect::new(
+        area.x + (NUMBER_WIDTH + x) as u16,
+        area.y + y as u16,
+        width.min(room - x) as u16,
+        1,
+    ))
 }
 
 fn text_rows(view: &ResponseView, area: Rect, theme: &Theme) -> Vec<Line<'static>> {
-    const NUMBER_WIDTH: usize = 7;
     let room = usize::from(area.width).saturating_sub(NUMBER_WIDTH);
     view.window
         .iter()
@@ -343,10 +461,11 @@ fn text_rows(view: &ResponseView, area: Rect, theme: &Theme) -> Vec<Line<'static
             let number = format!("{:>6} ", row.number + 1);
             let mut spans = vec![Span::styled(number, theme.canvas_dim())];
             // Only the visible part is colored, so a very long row costs the same.
-            let shown = text::fit(&row.text, room);
+            let shown = text::fit(text::skip(&row.text, view.left), room);
             match view.shown {
-                BodyMode::Formatted => spans.extend(json_spans(&shown, theme)),
-                BodyMode::Raw => spans.push(Span::raw(shown)),
+                // A row without its start can begin inside a text, so it has no JSON colors.
+                BodyMode::Formatted if view.left == 0 => spans.extend(json_spans(&shown, theme)),
+                _ => spans.push(Span::raw(shown)),
             }
             Line::from(spans)
         })

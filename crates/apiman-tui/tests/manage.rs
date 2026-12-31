@@ -335,7 +335,7 @@ fn a_name_prompt_takes_the_typed_keys_before_the_tree_keys() {
 fn unused(_: &Path) {}
 
 #[test]
-fn a_create_with_unsaved_edits_keeps_the_edits_and_opens_nothing_else() {
+fn a_create_with_unsaved_edits_opens_the_prompt_before_the_name() {
     let (dir, mut state) = setup();
     act(&mut state, Action::OpenRequest(PathBuf::from("fake.yml")));
     {
@@ -353,17 +353,19 @@ fn a_create_with_unsaved_edits_keeps_the_edits_and_opens_nothing_else() {
     select(&mut state, "fake.yml");
 
     act(&mut state, Action::NewRequest);
+    assert_eq!(state.overlay, Some(apiman_tui::app::Overlay::Confirmation));
+    act(&mut state, Action::CloseOverlay);
+    assert!(state.name_draft.is_none(), "a cancel changes nothing");
+    let open = state.workspace.as_ref().unwrap().open.as_ref().unwrap();
+    assert!(open.modified(), "the edits stay");
+
+    // After Discard, the name prompt comes.
+    act(&mut state, Action::NewRequest);
+    act(&mut state, Action::DialogChoose(1));
+    assert_eq!(state.overlay, Some(apiman_tui::app::Overlay::NameInput));
     type_name(&mut state, "fresh");
     act(&mut state, Action::TextConfirm);
-
     assert!(dir.path().join("fresh.yml").is_file());
-    let open = state.workspace.as_ref().unwrap().open.as_ref().unwrap();
-    assert_eq!(
-        open.path,
-        PathBuf::from("fake.yml"),
-        "the edited request stays open"
-    );
-    assert!(open.modified(), "the edits stay");
 }
 
 #[test]

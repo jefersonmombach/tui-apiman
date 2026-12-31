@@ -32,7 +32,7 @@ pub fn hints(state: &AppState) -> &'static [Hint] {
     if let Some(overlay) = state.overlay {
         return match overlay {
             Overlay::Help => &[(Command::HelpMove(1), "tui.hint.scroll"), CLOSE],
-            Overlay::LogViewer => &[CLOSE],
+            Overlay::LogViewer => &[(Command::HelpMove(-1), "tui.hint.scroll"), CLOSE],
             Overlay::Preferences => &[
                 (Command::FormChange, "tui.hint.change"),
                 (Command::FormSave, "tui.hint.save"),

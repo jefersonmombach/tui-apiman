@@ -18,31 +18,37 @@ pub fn allocations<T>(closure: impl FnOnce() -> T) -> (T, u64) {
 #[cfg(unix)]
 pub mod pty;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use apiman_core::i18n::I18nCatalog;
 use apiman_tui::app::AppState;
+use apiman_tui::clipboard::{Copy, Writer};
 use apiman_tui::input::Input;
 use apiman_tui::preferences::Preferences;
 use apiman_tui::render::layout::LayoutCache;
 use apiman_tui::render::theme::Theme;
-use apiman_tui::runtime::{Exit, LoopContext, Summary, run_loop};
+use apiman_tui::runtime::{Exit, InputSource, LoopContext, Summary, run_loop};
+use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use futures_core::Stream;
 use ratatui::Terminal;
 use ratatui::backend::{Backend, ClearType, TestBackend, WindowSize};
 use ratatui::buffer::{Buffer, Cell as BufferCell};
 use ratatui::layout::{Position, Size};
 use tokio::sync::mpsc;
+use unicode_width::UnicodeWidthStr;
 
 /// A backend that counts the frames. Each frame ends with one `flush`.
 pub struct Counting {
     pub inner: TestBackend,
     pub frames: Rc<Cell<usize>>,
+    /// The last frame, for a test that reads the screen while the loop runs.
+    pub shown: Rc<RefCell<Buffer>>,
 }
 
 impl Backend for Counting {
@@ -89,6 +95,7 @@ impl Backend for Counting {
 
     fn flush(&mut self) -> Result<(), Self::Error> {
         self.frames.set(self.frames.get() + 1);
+        *self.shown.borrow_mut() = self.inner.buffer().clone();
         self.inner.flush()
     }
 }
@@ -104,6 +111,19 @@ impl Stream for Scripted {
     }
 }
 
+impl InputSource for Scripted {}
+
+/// A clipboard that keeps each write, so a test can count them.
+#[derive(Default)]
+pub struct Written(pub Vec<Copy>);
+
+impl Writer for Written {
+    fn write(&mut self, copy: &Copy) -> Result<(), String> {
+        self.0.push(copy.clone());
+        Ok(())
+    }
+}
+
 /// A stream that never has an input.
 pub struct Silent;
 
@@ -115,6 +135,21 @@ impl Stream for Silent {
     }
 }
 
+impl InputSource for Silent {}
+
+/// The inputs that a test sends while the loop runs.
+pub struct Typed(pub mpsc::UnboundedReceiver<Input>);
+
+impl Stream for Typed {
+    type Item = Input;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Input>> {
+        self.0.poll_recv(cx)
+    }
+}
+
+impl InputSource for Typed {}
+
 /// A screen of the given size with a state, a catalog, and a theme.
 pub struct Screen {
     pub terminal: Terminal<Counting>,
@@ -124,6 +159,7 @@ pub struct Screen {
     pub theme: Theme,
     pub cache: LayoutCache,
     pub dirs: apiman_tui::paths::UserDirs,
+    pub clipboard: Written,
     /// The sender of the file jobs. Its receiver is dropped, so a job result is discarded.
     pub jobs: tokio::sync::mpsc::UnboundedSender<apiman_tui::app::Action>,
 }
@@ -134,6 +170,7 @@ impl Screen {
         let backend = Counting {
             inner: TestBackend::new(width, height),
             frames: Rc::clone(&frames),
+            shown: Rc::default(),
         };
         Self {
             terminal: Terminal::new(backend).unwrap(),
@@ -144,6 +181,7 @@ impl Screen {
             cache: LayoutCache::default(),
             jobs: tokio::sync::mpsc::unbounded_channel().0,
             dirs: apiman_tui::paths::UserDirs::default(),
+            clipboard: Written::default(),
         }
     }
 
@@ -172,10 +210,33 @@ impl Screen {
         runtime.block_on(self.run_with(Scripted(inputs.into()), &mut tasks, std::future::pending()))
     }
 
+    /// Runs the real loop, its background tasks, and the script at the same time. The script is the
+    /// user: it types keys, clicks, and reads the screen. The loop ends when the script ends.
+    pub fn live(&mut self, script: impl AsyncFnOnce(User)) -> Summary {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (jobs, mut tasks) = mpsc::unbounded_channel();
+        self.jobs = jobs;
+        let (inputs, receiver) = mpsc::unbounded_channel();
+        let user = User {
+            inputs,
+            shown: Rc::clone(&self.terminal.backend().shown),
+            frames: Rc::clone(&self.frames),
+        };
+        let summary = runtime.block_on(async {
+            let run = self.run_with(Typed(receiver), &mut tasks, std::future::pending());
+            tokio::join!(run, script(user)).0
+        });
+        runtime.shutdown_timeout(Duration::from_secs(5));
+        summary
+    }
+
     /// Runs the loop with any input stream and any shutdown future.
     pub async fn run_with(
         &mut self,
-        inputs: impl Stream<Item = Input> + Unpin,
+        inputs: impl InputSource,
         tasks: &mut mpsc::UnboundedReceiver<apiman_tui::app::Action>,
         shutdown: impl Future<Output = ()>,
     ) -> Summary {
@@ -188,6 +249,7 @@ impl Screen {
                 cache: &mut self.cache,
                 dirs: &self.dirs,
                 jobs: &self.jobs,
+                clipboard: &mut self.clipboard,
             },
             inputs,
             tasks,
@@ -195,6 +257,106 @@ impl Screen {
         )
         .await
         .unwrap()
+    }
+}
+
+/// The user of a live test.
+pub struct User {
+    inputs: mpsc::UnboundedSender<Input>,
+    shown: Rc<RefCell<Buffer>>,
+    pub frames: Rc<Cell<usize>>,
+}
+
+/// The longest time that a live test waits for a text on the screen.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+impl User {
+    pub fn key(&self, code: KeyCode) {
+        self.input(Input::Key(code, KeyModifiers::NONE));
+    }
+
+    pub fn ctrl(&self, letter: char) {
+        self.input(Input::Key(KeyCode::Char(letter), KeyModifiers::CONTROL));
+    }
+
+    /// Types each character as its own key. A capital letter comes with Shift, as terminals do.
+    pub fn typed(&self, text: &str) {
+        for letter in text.chars() {
+            let modifiers = if letter.is_uppercase() {
+                KeyModifiers::SHIFT
+            } else {
+                KeyModifiers::NONE
+            };
+            self.input(Input::Key(KeyCode::Char(letter), modifiers));
+        }
+    }
+
+    pub fn input(&self, input: Input) {
+        // After the end of the loop, nobody reads the inputs.
+        let _ = self.inputs.send(input);
+    }
+
+    /// The text of the screen now.
+    pub fn text(&self) -> String {
+        buffer_text(&self.shown.borrow())
+    }
+
+    /// The first position of a text on the screen.
+    pub fn find(&self, text: &str) -> Option<(u16, u16)> {
+        let screen = self.text();
+        screen.lines().enumerate().find_map(|(row, line)| {
+            let column = line[..line.find(text)?].width();
+            Some((column as u16, row as u16))
+        })
+    }
+
+    pub fn click(&self, text: &str) {
+        self.mouse(MouseEventKind::Down(MouseButton::Left), text);
+    }
+
+    pub fn wheel_down(&self, text: &str) {
+        self.mouse(MouseEventKind::ScrollDown, text);
+    }
+
+    fn mouse(&self, kind: MouseEventKind, text: &str) {
+        let (column, row) = self
+            .find(text)
+            .unwrap_or_else(|| panic!("no {text:?} on the screen:\n{}", self.text()));
+        self.input(Input::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }));
+    }
+
+    /// Waits until the screen has the text.
+    pub async fn sees(&self, text: &str) {
+        self.until(&format!("{text:?}"), |screen| screen.contains(text))
+            .await;
+    }
+
+    /// Waits until the screen does not have the text.
+    pub async fn loses(&self, text: &str) {
+        self.until(&format!("no {text:?}"), |screen| !screen.contains(text))
+            .await;
+    }
+
+    pub async fn until(&self, what: &str, done: impl Fn(&str) -> bool) {
+        let started = std::time::Instant::now();
+        while !done(&self.text()) {
+            assert!(
+                started.elapsed() < PATIENCE,
+                "the screen never shows {what}:\n{}",
+                self.text()
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Lets the loop handle the inputs that were sent, also when they change nothing.
+    pub async fn settle(&self) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 

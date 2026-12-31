@@ -56,9 +56,12 @@ A body on disk keeps the path and the length. It keeps no open file. A drop dele
 | `status` | optional message | The last status text and its level |
 | `preferences` | `Preferences` | The values after the priority rule of FR-055 |
 | `revealed` | optional item | The one item whose secrets are visible |
+| `waiting` | optional action | It continues after the prompt for unsaved edits. |
+| `git_action` | optional active action | At most one (FR-085). It continues when the panel closes. |
+| `view` | `ViewRows` | The heights and the first rows of the areas in the last frame. A move by a page uses them. |
 | `generations` | one number for each task type | A new task increases only the number of its own type. |
 
-The task types are open, file change, scan, redactor, row index, search, run, and Git.
+The task types are open, file change, scan, redactor, row index, search, copy, run, and Git.
 
 `Overlay` is one of these values: help, environment selector, preferences, log viewer, name input, path input, or
 confirmation.
@@ -156,7 +159,8 @@ After "save" in the last dialog, the waiting action continues only when the save
 | `kind` | `Text`, `Binary`, or `Empty` | |
 | `index` | `RowIndex` | The offset of each 256th row, and the row count when it is known |
 | `window` | list of prepared rows | The visible rows and a margin |
-| `top`, `left` | row and column | |
+| `top`, `left` | row and column | `left` changes only for a text that is wider than the panel. |
+| `mark` | optional row, column, and width | The current match of the search |
 | `selected` | optional position | The selected row in the `Headers` tab or the `Tests` tab. `y` copies it. |
 | `search` | optional `SearchState` | Text, match positions, count, current match, and progress |
 
@@ -168,9 +172,8 @@ After "save" in the last dialog, the waiting action continues only when the save
 | `status` | `GitStatus` | The full repository (FR-082) |
 | `selected` | group and path | The groups are conflicted, staged, unstaged, and untracked. |
 | `diff` | optional text with row offsets | At most the output limit of `GitClient` |
-| `list_top`, `diff_top` | rows | The first visible row of the file list and of the diff |
+| `diff_top` | row | The first visible row of the diff. The first row of the file list is in `ViewRows`. |
 | `message` | `TextInput` | The commit message. It stays after a failed commit. |
-| `action` | optional active action | At most one (FR-085) |
 
 An active action does not permit a reload or a different collection. An active pull also does not permit a run, a
 create, a rename, or a delete (FR-101).
@@ -215,5 +218,6 @@ A single-line field replaces each pasted line end with a space.
 |-------|------|------|
 | `regions` | list of `Rect` and `HitTarget` | Each frame empties the list and uses its memory again. |
 
-`HitTarget` is one of these values: panel, tree row, tab, field, list entry, button, environment selector, result row,
-Git file, key hint, scroll area, or dialog background.
+`HitTarget` is one of these values: panel, tree row, tab, response tab, field, list entry, button, environment selector,
+result row, Git file, Git diff, Git message, key hint, scroll area, or dialog background. The last region below the
+pointer applies.

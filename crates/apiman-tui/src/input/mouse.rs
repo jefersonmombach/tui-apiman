@@ -6,7 +6,7 @@
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
-use crate::app::{Action, AppState, Focus, Overlay};
+use crate::app::{Action, AppState, EntryPart, Focus, Overlay};
 use crate::render::layout::{HitTarget, LayoutCache};
 
 /// The rows that one turn of the wheel moves.
@@ -47,20 +47,34 @@ fn click(target: HitTarget, state: &AppState) -> Option<Action> {
         return Some(command.action());
     }
     match state.overlay {
-        Some(Overlay::Confirmation) => match target {
-            HitTarget::Button(position) => Some(Action::DialogChoose(position)),
-            _ => None,
-        },
+        Some(Overlay::Confirmation | Overlay::EnvironmentSelector | Overlay::Preferences) => {
+            match target {
+                HitTarget::Button(position) => Some(Action::DialogChoose(position)),
+                _ => None,
+            }
+        }
         Some(_) => None,
         None => match target {
             HitTarget::Panel(panel) => Some(Action::FocusPanel(panel)),
             HitTarget::TreeRow(index) => Some(Action::TreeClick(index)),
             HitTarget::ResponseTab(position) => Some(Action::ResponseTabAt(position)),
+            HitTarget::ResultRow(index) => Some(Action::ResponseRow(index)),
             HitTarget::Tab(position) => {
                 Some(Action::TabMove(position as isize - current_tab(state)))
             }
-            HitTarget::Field(index) => Some(Action::EditorClick(index)),
+            HitTarget::Field(field) => Some(Action::EditorClick {
+                field,
+                entry: None,
+                part: EntryPart::Value,
+            }),
+            HitTarget::ListEntry { field, entry, part } => Some(Action::EditorClick {
+                field,
+                entry: Some(entry),
+                part,
+            }),
             HitTarget::GitFile(index) => Some(Action::GitSelect(index)),
+            HitTarget::GitDiff => Some(Action::FocusPanel(Focus::Git)),
+            HitTarget::GitMessage => Some(Action::GitEdit),
             HitTarget::EnvironmentSelector => Some(Action::OpenEnvironment),
             _ => None,
         },
@@ -79,12 +93,20 @@ fn current_tab(state: &AppState) -> isize {
 /// A turn of the wheel. It moves the area under the pointer and keeps the focus where it is.
 fn wheel(target: Option<HitTarget>, state: &AppState, delta: isize) -> Option<Action> {
     match state.overlay {
-        Some(Overlay::Help) => Some(Action::HelpMove(delta)),
+        Some(Overlay::Help | Overlay::LogViewer) => Some(Action::HelpMove(delta)),
+        Some(Overlay::EnvironmentSelector) => Some(Action::DialogMove(delta)),
         Some(_) => None,
         None => match target? {
-            HitTarget::Panel(Focus::Response) => Some(Action::ResponseMove(delta)),
-            HitTarget::Panel(Focus::Git) | HitTarget::GitFile(_) => Some(Action::GitMove(delta)),
             HitTarget::Panel(Focus::Tree) | HitTarget::TreeRow(_) => Some(Action::TreeMove(delta)),
+            HitTarget::Panel(Focus::Editor)
+            | HitTarget::Tab(_)
+            | HitTarget::Field(_)
+            | HitTarget::ListEntry { .. } => Some(Action::EditorMove(delta)),
+            HitTarget::Panel(Focus::Response)
+            | HitTarget::ResponseTab(_)
+            | HitTarget::ResultRow(_) => Some(Action::ResponseMove(delta)),
+            HitTarget::Panel(Focus::Git) | HitTarget::GitFile(_) => Some(Action::GitMove(delta)),
+            HitTarget::GitDiff => Some(Action::GitScroll(delta)),
             _ => None,
         },
     }

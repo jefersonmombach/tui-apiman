@@ -55,7 +55,8 @@ pub const EVENTS: &[(&str, Level, &[&str])] = &[
     ),
     ("step_failed", Level::Warning, &["request", "error"]),
     ("editor_failed", Level::Warning, &["error"]),
-    ("clipboard_failed", Level::Warning, &["error"]),
+    ("clipboard_failed", Level::Warning, &["error", "detail"]),
+    ("terminal_failed", Level::Warning, &["error", "detail"]),
     ("git_finished", Level::Info, &["action", "duration_ms"]),
     ("git_failed", Level::Error, &["action", "error"]),
 ];

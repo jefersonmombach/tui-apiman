@@ -14,24 +14,10 @@ use super::layout::{HitTarget, LayoutCache};
 use super::parts;
 use super::theme::{Theme, Tone};
 use crate::app::tree::{Row, TreeState};
+use crate::app::window_start;
 use crate::input::keys::Command;
 use crate::text;
 use apiman_core::redact::Redactor;
-
-/// The first row of the window for a height. The window starts at the stored offset, and it
-/// moves only as far as needed to keep the selection visible.
-pub fn window_start(tree: &TreeState, height: usize) -> usize {
-    if height == 0 || tree.rows.is_empty() {
-        return 0;
-    }
-    let last_start = tree.rows.len().saturating_sub(height);
-    let start = match tree.selected_index() {
-        Some(selected) if selected < tree.offset => selected,
-        Some(selected) if selected >= tree.offset + height => selected + 1 - height,
-        _ => tree.offset,
-    };
-    start.min(last_start)
-}
 
 /// The text of one row: the indent, a marker for a folder or an error, and the name. The name
 /// is untrusted, so it goes through `text::line`.
@@ -82,6 +68,7 @@ pub fn draw(
     frame: &mut Frame,
     area: Rect,
     tree: &TreeState,
+    top: usize,
     focused: bool,
     redactor: &Redactor,
     catalog: &I18nCatalog,
@@ -103,8 +90,10 @@ pub fn draw(
     let finding = tree.find.is_some();
     let rows_height = usize::from(area.height) - usize::from(finding);
     let width = usize::from(area.width);
-    let start = window_start(tree, rows_height);
     let selected = tree.selected_index();
+    let start = window_start(selected.unwrap_or(0), top, tree.rows.len(), rows_height);
+    cache.view.tree = rows_height;
+    cache.view.tree_top = start;
     for offset in 0..rows_height.min(tree.rows.len().saturating_sub(start)) {
         let row = Rect::new(area.x, area.y + offset as u16, area.width, 1);
         cache.push(row, HitTarget::TreeRow(start + offset));
@@ -141,42 +130,6 @@ mod tests {
     use apiman_core::collection::{Collection, PathAccess};
     use std::fs;
     use std::path::PathBuf;
-
-    fn tree_with_rows(count: usize) -> TreeState {
-        let mut tree = TreeState::new(&[]);
-        tree.rows = (0..count)
-            .map(|index| Row {
-                path: PathBuf::from(format!("r{index}.yml")),
-                depth: 0,
-                kind: ItemKind::Request,
-                name: format!("r{index}"),
-                error: false,
-                open: false,
-            })
-            .collect();
-        tree.selected = Some(PathBuf::from("r0.yml"));
-        tree
-    }
-
-    #[test]
-    fn the_window_follows_the_selection_down_and_up() {
-        let mut tree = tree_with_rows(50);
-        tree.selected = Some(PathBuf::from("r30.yml"));
-        assert_eq!(window_start(&tree, 10), 21);
-        tree.offset = 21;
-        tree.selected = Some(PathBuf::from("r5.yml"));
-        assert_eq!(window_start(&tree, 10), 5);
-    }
-
-    #[test]
-    fn the_window_stays_inside_the_rows() {
-        let mut tree = tree_with_rows(3);
-        tree.offset = 40;
-        assert_eq!(window_start(&tree, 10), 0);
-        assert_eq!(window_start(&tree, 0), 0);
-        let empty = tree_with_rows(0);
-        assert_eq!(window_start(&empty, 10), 0);
-    }
 
     #[test]
     fn a_hostile_name_is_drawn_without_control_characters() {

@@ -198,14 +198,14 @@ fn a_text_edit_writes_the_value_when_it_ends() {
 }
 
 #[test]
-fn escape_ends_an_edit_without_a_write() {
+fn escape_ends_an_edit_and_keeps_the_text() {
     let (_dir, mut state) = editing("json");
     select_field(&mut state, "target");
     send(&mut state, Action::EditorActivate);
     send(&mut state, Action::Text(TextEdit::Insert('z')));
     send(&mut state, Action::CloseOverlay);
     assert!(open_of(&state).input.is_none());
-    assert!(!open_of(&state).modified());
+    assert!(open_of(&state).modified());
 }
 
 #[test]

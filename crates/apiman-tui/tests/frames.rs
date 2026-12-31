@@ -154,3 +154,117 @@ fn the_counter_counts_the_allocations_of_its_own_thread_only() {
     });
     assert!(other < 100, "the other thread was counted: {other}");
 }
+
+/// The bytes that one full frame sends to a terminal, with a response of some KiB on the screen.
+fn frame_bytes(mode: &str) -> usize {
+    use apiman_core::i18n::I18nCatalog;
+    use apiman_tui::render::layout::LayoutCache;
+    use apiman_tui::render::theme::Theme;
+    use ratatui::backend::CrosstermBackend;
+    use ratatui::layout::Rect;
+    use ratatui::{Terminal, TerminalOptions, Viewport};
+    let (_dir, state) = support::places::requests(&[("a.yml", mode)]);
+    let mut screen = Screen::new(120, 34, state);
+    screen.live(async |user| {
+        user.key(KeyCode::F(6));
+        user.sees("xxxx").await;
+        user.sees("The run passed.").await;
+        user.settle().await;
+    });
+    let mut bytes = Vec::new();
+    let options = TerminalOptions {
+        viewport: Viewport::Fixed(Rect::new(0, 0, 120, 34)),
+    };
+    let backend = CrosstermBackend::new(&mut bytes);
+    let mut terminal = Terminal::with_options(backend, options).unwrap();
+    let (catalog, theme) = (I18nCatalog::english(), Theme::new(true, true));
+    let mut cache = LayoutCache::default();
+    terminal
+        .draw(|frame| apiman_tui::render::draw(frame, &screen.state, &catalog, &theme, &mut cache))
+        .unwrap();
+    drop(terminal);
+    bytes.len()
+}
+
+#[test]
+fn a_large_response_makes_no_larger_frame() {
+    let (small, large) = (frame_bytes("size-100"), frame_bytes("size-9000"));
+    assert!(small > 1000, "{small}");
+    // Only the text of the size differs, such as `100.0 KiB` and `8.8 MiB`.
+    assert!(small.abs_diff(large) < 32, "{small} and {large}");
+}
+
+/// The longest time from a key to its frame. Each key changes the panel with the focus.
+async fn longest_reaction(user: &support::User) -> Duration {
+    let mut longest = Duration::ZERO;
+    for _ in 0..10 {
+        let before = user.text();
+        let started = std::time::Instant::now();
+        user.key(KeyCode::Tab);
+        while user.text() == before {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        longest = longest.max(started.elapsed());
+    }
+    longest
+}
+
+const LIMIT: Duration = Duration::from_millis(100);
+
+#[test]
+#[ignore = "timing test: run with --release and --ignored on a quiet machine"]
+fn a_key_is_fast_during_a_run_and_during_a_search() {
+    let (_dir, state) = support::places::requests(&[("a.yml", "size-204800"), ("b.yml", "slow")]);
+    let mut screen = Screen::new(120, 34, state);
+    screen.live(async |user| {
+        user.key(KeyCode::F(6));
+        user.sees("Run: 1 of 2").await;
+        assert!(longest_reaction(&user).await < LIMIT);
+        user.ctrl('c');
+        user.sees("The run was cancelled").await;
+        while !user.text().contains("╔ Response") {
+            user.key(KeyCode::Tab);
+            user.settle().await;
+        }
+        user.key(KeyCode::Up);
+        user.key(KeyCode::Enter);
+        user.sees("xxxx").await;
+        user.typed("/not there");
+        user.key(KeyCode::Enter);
+        assert!(longest_reaction(&user).await < LIMIT);
+    });
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "timing test: run with --release and --ignored on a quiet machine"]
+fn a_key_is_fast_during_a_git_action() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, state) = support::places::requests(&[("a.yml", "fast")]);
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    let hook = dir.path().join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nexec sleep 20\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    git(&["add", "-A"]);
+    let mut screen = Screen::new(120, 34, state);
+    screen.live(async |user| {
+        user.ctrl('g');
+        user.sees("Staged").await;
+        user.typed("c");
+        user.typed("slow");
+        user.key(KeyCode::F(10));
+        user.sees("Running commit...").await;
+        assert!(longest_reaction(&user).await < LIMIT);
+    });
+}

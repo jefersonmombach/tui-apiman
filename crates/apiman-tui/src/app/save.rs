@@ -39,8 +39,8 @@ pub fn literal_secret(
                             continue;
                         };
                         let sensitive = field.secret || redactor.is_sensitive_header(&parts.name);
-                        let changed = open.saved_entry_value(field, index).as_deref()
-                            != Some(parts.value.as_str());
+                        // An entry can move, so the saved list decides and not the position.
+                        let changed = !open.saved_has_entry(field, &parts.name, &parts.value);
                         if sensitive && changed && is_literal(&parts.value) {
                             let header = if parts.name.is_empty() {
                                 name.clone()

@@ -30,6 +30,11 @@ pub enum GitOp {
 }
 
 impl GitOp {
+    /// True when the action changes nothing: the status and the diff.
+    pub fn read_only(&self) -> bool {
+        matches!(self, Self::Refresh | Self::Diff { .. })
+    }
+
     /// The name of the command, for the log and the messages.
     pub fn name(&self) -> &'static str {
         match self {
@@ -70,11 +75,6 @@ impl GitOutcome {
     /// True when the commit was made, so the message can be cleared.
     pub fn committed(&self) -> bool {
         matches!(self.op, GitOp::Commit(_)) && self.error.is_none()
-    }
-
-    /// True when a pull succeeded, so the collection must be read again (FR-066).
-    pub fn pulled(&self) -> bool {
-        matches!(self.op, GitOp::Pull) && self.error.is_none()
     }
 }
 

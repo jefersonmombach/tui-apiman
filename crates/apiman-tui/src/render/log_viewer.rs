@@ -12,18 +12,28 @@ use super::theme::{Theme, Tone};
 use crate::log::{Level, Logger};
 use crate::text;
 
-/// Draws the newest entries that fit in the area.
-pub fn draw(frame: &mut Frame, area: Rect, logger: &Logger, catalog: &I18nCatalog, theme: &Theme) {
+/// Draws the entries that fit in the area. `scroll` is the number of newer entries below them. It
+/// returns the height of the list.
+pub fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    logger: &Logger,
+    scroll: usize,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+) -> usize {
     frame.render_widget(Clear, area);
     let inner = parts::window(frame, area, catalog.get("tui.panel.log"), true, theme);
     frame.buffer_mut().set_style(inner, theme.canvas());
 
     let rows = usize::from(inner.height);
     let width = usize::from(inner.width);
-    let entries: Vec<&crate::log::LogEntry> = logger.entries().collect();
-    let first = entries.len().saturating_sub(rows);
-    let lines: Vec<Line<'static>> = entries[first..]
-        .iter()
+    let total = logger.entries().len();
+    let first = total.saturating_sub(rows).saturating_sub(scroll);
+    let lines: Vec<Line<'static>> = logger
+        .entries()
+        .skip(first)
+        .take(rows)
         .map(|entry| {
             let style = match entry.level {
                 Level::Error => theme.canvas_tone(Tone::Bad),
@@ -34,4 +44,5 @@ pub fn draw(frame: &mut Frame, area: Rect, logger: &Logger, catalog: &I18nCatalo
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);
+    rows
 }

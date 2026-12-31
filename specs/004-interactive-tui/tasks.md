@@ -339,7 +339,7 @@ terminal.
 
 ### Tests for User Story 3
 
-- [ ] T069 [P] [US3] Write `crates/apiman-tui/tests/runs.rs` with the fake protocol. Depends on T067. Test these items:
+- [X] T069 [P] [US3] Write `crates/apiman-tui/tests/runs.rs` with the fake protocol. Depends on T067. Test these items:
   - A Send with unsaved edits, and an unchanged file on disk (FR-069)
   - A key press during a slow request, which changes the screen before the response comes (FR-018)
   - A cancel, which ends the run in less than 1 second and keeps the completed results (SC-012, FR-020)
@@ -350,21 +350,21 @@ terminal.
   - A run above the total limit, with the delete order of FR-108
   - Zero calls of the executor before the first Send (FR-093)
   - A create, a rename, a delete, an environment change, `Ctrl+R`, and `Ctrl+O` during a run, which each show a notice and change nothing (FR-101)
-- [ ] T070 [P] [US3] Write `crates/apiman-tui/tests/viewer.rs`. Depends on T068. Test these items:
+- [X] T070 [P] [US3] Write `crates/apiman-tui/tests/viewer.rs`. Depends on T068. Test these items:
   - The scroll to the end of a body on disk, a very long line, a binary body, and an empty body
   - The formatted view and the raw view, and the search with next and previous
   - The peak RAM for a body of 20 MiB and of 200 MiB. The difference is at most 10 MiB (SC-004).
   - The time of one scroll step in a body of 200 MiB. Mark this test with `#[ignore]` (SC-004).
   - Zero files in the `tmp` directory after a new run and after the exit (SC-014)
   - A directory that refuses new files, which ends the run with a translated error
-- [ ] T071 [P] [US3] Extend `crates/apiman-tui/tests/safety.rs`, `tests/frames.rs`, and `tests/panic.rs`. Depends on T068.
+- [X] T071 [P] [US3] Extend `crates/apiman-tui/tests/safety.rs`, `tests/frames.rs`, and `tests/panic.rs`. Depends on T068.
   - Test a hostile response, a secret that crosses a row edge, and a secret in an error message (FR-088).
   - Compare the bytes of one frame for a small body and a large body.
   - Measure the time from a key to the frame during a run and during a search. Mark this test with `#[ignore]` (SC-011).
   - Cause a panic in the executor on the engine thread (SC-006).
   - Cause a panic while the store keeps a body on disk. Confirm zero files in the `tmp` directory (SC-014).
   - After a run with a failed step, confirm the `step_failed` entry and search the log for secrets (SC-007).
-- [ ] T072 [US3] Extend `crates/apiman-cli/tests/workspace.rs` with the HTTP mock server. Send one request, and close the workspace during a slow request with `Ctrl+Q` and with `SIGTERM`. Confirm the exit code, the terminal mode, and zero temporary files (SC-014). Depends on T058 and T068.
+- [X] T072 [US3] Extend `crates/apiman-cli/tests/workspace.rs` with the HTTP mock server. Send one request, and close the workspace during a slow request with `Ctrl+Q` and with `SIGTERM`. Confirm the exit code, the terminal mode, and zero temporary files (SC-014). Depends on T058 and T068.
 
 **Checkpoint**: The three P1 stories are complete. This is the MVP of the workspace.
 
@@ -380,13 +380,13 @@ terminal.
 
 - [X] T073 [P] [US2] Implement the help overlay (`F1`, `?`) in `crates/apiman-tui/src/app/help.rs` and `crates/apiman-tui/src/render/help.rs`. The key table supplies each row, with the groups of `tui.context.*`. The overlay scrolls and draws only the visible rows (FR-028).
 - [X] T074 [P] [US2] Implement the mouse in `crates/apiman-tui/src/input/mouse.rs` with the "Mouse" section of `workspace-ui.md` (R10, FR-029, FR-030). A click uses the last region that contains the position. The wheel moves only the area below the pointer by 3 rows, and the focus stays.
-- [ ] T075 [US2] Complete the regions in the files of `crates/apiman-tui/src/render/`. Each tab, tree row, field, list entry, button, result row, and scroll area adds its `HitTarget` to `LayoutCache.regions` of `data-model.md`. The buttons in the status bar and in the dialogs send the same action as their keys (FR-005, FR-029). Depends on T073 and T074.
+- [X] T075 [US2] Complete the regions in the files of `crates/apiman-tui/src/render/`. Each tab, tree row, field, list entry, button, result row, and scroll area adds its `HitTarget` to `LayoutCache.regions` of `data-model.md`. The buttons in the status bar and in the dialogs send the same action as their keys (FR-005, FR-029). Depends on T073 and T074.
 - [X] T076 [US2] Apply the mouse preference in `crates/apiman-tui/src/runtime.rs` and `crates/apiman-tui/src/terminal.rs`. A change of `Preferences.mouse` starts or stops the mouse capture immediately (FR-079). Depends on T075.
 
 ### Tests for User Story 2
 
-- [ ] T077 [P] [US2] Write `crates/apiman-tui/tests/keyboard.rs` (SC-002). Prove that each `Action` of a user has a key and a help text. Prove that no context has the same key two times. Do the full set of tasks of User Stories 1 and 3 with keys only (FR-026, FR-027, FR-028, FR-078). Depends on T075.
-- [ ] T078 [P] [US2] Write `crates/apiman-tui/tests/mouse.rs` (SC-003). Do the same tasks with the mouse. Test each row of the "Mouse" section of `workspace-ui.md`, a click outside an open dialog, and the wheel above a panel without the focus. Depends on T076.
+- [X] T077 [P] [US2] Write `crates/apiman-tui/tests/keyboard.rs` (SC-002). Prove that each `Action` of a user has a key and a help text. Prove that no context has the same key two times. Do the full set of tasks of User Stories 1 and 3 with keys only (FR-026, FR-027, FR-028, FR-078). Depends on T075.
+- [X] T078 [P] [US2] Write `crates/apiman-tui/tests/mouse.rs` (SC-003). Do the same tasks with the mouse. Test each row of the "Mouse" section of `workspace-ui.md`, a click outside an open dialog, and the wheel above a panel without the focus. Depends on T076.
 
 ### Visual clarity (added after the first manual test, 2026-12-31)
 
@@ -407,7 +407,7 @@ terminal.
 
 ### Implementation for User Story 4
 
-- [ ] T079 [P] [US4] Implement `crates/apiman-tui/src/external_editor.rs`, and connect `Ctrl+E` in `crates/apiman-tui/src/runtime.rs` with the steps of R12 (FR-016, FR-017, FR-067). Add `tempfile` to the crate.
+- [X] T079 [P] [US4] Implement `crates/apiman-tui/src/external_editor.rs`, and connect `Ctrl+E` in `crates/apiman-tui/src/runtime.rs` with the steps of R12 (FR-016, FR-017, FR-067). Add `tempfile` to the crate.
   - Select the field with the "Target" rule of R12. If no field is visible, show `tui.error.editor_no_body`.
   - Log `editor_failed` after an error (FR-046).
   - Split `VISUAL` or `EDITOR` without a shell. Unit tests cover quotes, spaces, and an empty value.
@@ -420,17 +420,17 @@ terminal.
   - Write the OSC 52 sequence between two frames. Above 74,994 encoded bytes, copy nothing and show a notice.
   - Keep one `arboard` object until the exit. A native copy accepts at most 32 MiB.
   - Log `clipboard_failed` after an error, without the text (FR-046).
-- [ ] T081 [US4] Implement the copy actions `y` and `Y` in `crates/apiman-tui/src/app/copy.rs` with the "Copy" section of `workspace-ui.md`. Copy the selected value, a header, the full body, or the visible rows. The status message tells when the text contains a secret, but it never shows the value (FR-031, FR-080). Depends on T080.
+- [X] T081 [US4] Implement the copy actions `y` and `Y` in `crates/apiman-tui/src/app/copy.rs` with the "Copy" section of `workspace-ui.md`. Copy the selected value, a header, the full body, or the visible rows. The status message tells when the text contains a secret, but it never shows the value (FR-031, FR-080). Depends on T080.
 
 ### Tests for User Story 4
 
-- [ ] T082 [P] [US4] Write `crates/apiman-tui/tests/external_editor.rs` with small editor scripts, for Unix only (SC-005). Run the workspace in the pseudo-terminal of T035, and confirm the terminal mode and the screen after each editor exit. Depends on T079. Test these items:
+- [X] T082 [P] [US4] Write `crates/apiman-tui/tests/external_editor.rs` with small editor scripts, for Unix only (SC-005). Run the workspace in the pseudo-terminal of T035, and confirm the terminal mode and the screen after each editor exit. Depends on T079. Test these items:
   - Text with CRLF, Unicode characters, no last line end, and an empty text, which all return without a change
   - An editor with an error code, a missing editor, invalid UTF-8, and text above 32 MiB
   - A run that ends during the edit, and `Ctrl+C` in the editor
   - The mode `0600` of the file, and zero files after the edit (SC-014)
   - The selected text field, the first visible text field, and a request without a text field (FR-016)
-- [ ] T083 [P] [US4] Extend `crates/apiman-tui/tests/safety.rs` and `crates/apiman-tui/tests/keyboard.rs` with the copy actions. Use a fake writer for both clipboard methods. Confirm exactly one write for each copy, the real value, and the mask on the screen (FR-034, FR-080). Confirm that a text above the limit causes a notice and no write (FR-081). Depends on T081.
+- [X] T083 [P] [US4] Extend `crates/apiman-tui/tests/safety.rs` and `crates/apiman-tui/tests/keyboard.rs` with the copy actions. Use a fake writer for both clipboard methods. Confirm exactly one write for each copy, the real value, and the mask on the screen (FR-034, FR-080). Confirm that a text above the limit causes a notice and no write (FR-081). Depends on T081.
 
 **Checkpoint**: Large bodies and remote sessions work. The screen still shows only masks.
 
@@ -450,14 +450,14 @@ terminal.
   - Unstage before the first commit, for a new file, a deleted file, and a renamed file. The working files stay the same.
   - Unstage of a list with a conflicted file, which gives `Conflict` and changes nothing
   - An untracked text file, an empty file, a binary file, and a name with a leading dash
-- [ ] T086 [US5] Implement the Git tasks in `crates/apiman-tui/src/tasks/git.rs` with `spawn_blocking` and one `GitCancel` for each action. After each action, read the status again. After a pull, also reload the collection with the rules of T049 (FR-040, FR-066). Log `git_finished` and `git_failed` (FR-046). Depends on T085.
-- [ ] T087 [US5] Implement the panel state in `crates/apiman-tui/src/app/git.rs` with the Git keys of `workspace-ui.md`. Depends on T086.
+- [X] T086 [US5] Implement the Git tasks in `crates/apiman-tui/src/tasks/git.rs` with `spawn_blocking` and one `GitCancel` for each action. After each action, read the status again. After a pull, also reload the collection with the rules of T049 (FR-040, FR-066). Log `git_finished` and `git_failed` (FR-046). Depends on T085.
+- [X] T087 [US5] Implement the panel state in `crates/apiman-tui/src/app/git.rs` with the Git keys of `workspace-ui.md`. Depends on T086.
   - Follow `Workspace.git`, `GitPanelState.availability`, `GitPanelState.status`, `GitPanelState.selected`, `GitPanelState.diff`, `GitPanelState.list_top`, `GitPanelState.diff_top`, `GitPanelState.message`, and `GitPanelState.action` in `data-model.md`.
   - Show the changes of the full repository. Put files with a conflict in their own group (FR-036, FR-082, FR-083).
   - Stage, unstage, and commit. A failed commit keeps the message (FR-038).
   - A pull with unsaved edits opens the prompt of T048 first (FR-086). Obey each rule of FR-101: refuse a pull during a run. During a pull, refuse a run, a create, a rename, and a delete. During each Git action, refuse a reload and a different collection.
   - Quit during an action opens the dialog with wait, stop, and cancel (FR-085). Add the Git action to the `Ctrl+C` rule of T068.
-- [ ] T088 [US5] Implement `crates/apiman-tui/src/render/git.rs`. The panel replaces the editor and the response viewer (`Ctrl+G`). Depends on T087.
+- [X] T088 [US5] Implement `crates/apiman-tui/src/render/git.rs`. The panel replaces the editor and the response viewer (`Ctrl+G`). Depends on T087.
   - Show the branch, the file groups, the diff, the commit message, and the result of the last action (FR-035, FR-037, FR-039).
   - Draw only the visible rows of the diff. Mask the secrets and escape the control characters (FR-044, FR-088).
   - Show a translated text without a repository, without `git`, and without a remote branch (FR-041).
@@ -465,7 +465,7 @@ terminal.
 
 ### Tests for User Story 5
 
-- [ ] T089 [US5] Write `crates/apiman-tui/tests/git_panel.rs` with temporary repositories and a local remote. Depends on T088. Test these items:
+- [X] T089 [US5] Write `crates/apiman-tui/tests/git_panel.rs` with temporary repositories and a local remote. Depends on T088. Test these items:
   - Status, diff, stage, unstage, commit, push, and pull with keys only (SC-002)
   - A key press during a slow push, and the cancel of a push (FR-040)
   - A pull that changes request files. The selected item stays selected, and an open request without edits shows the new content (FR-066).
@@ -474,7 +474,7 @@ terminal.
   - A staged file outside the collection, which the panel shows (FR-082)
   - No repository, no `git` program, no remote branch, and an unavailable remote (FR-041)
   - A quit during an action, with each choice of the dialog (FR-085)
-- [ ] T090 [US5] Extend the test files `safety.rs`, `keyboard.rs`, `mouse.rs`, and `frames.rs` in `crates/apiman-tui/tests/` with the Git panel. Use a diff and a file name with control characters and known secrets. Measure the reaction time during a Git action (SC-007, SC-008, SC-011). Depends on T089.
+- [X] T090 [US5] Extend the test files `safety.rs`, `keyboard.rs`, `mouse.rs`, and `frames.rs` in `crates/apiman-tui/tests/` with the Git panel. Use a diff and a file name with control characters and known secrets. Measure the reaction time during a Git action (SC-007, SC-008, SC-011). Depends on T089.
 
 **Checkpoint**: Users can share collection changes without a different terminal.
 
@@ -515,12 +515,12 @@ terminal.
 
 **Purpose**: Complete the documentation and verify the full feature.
 
-- [ ] T095 [P] Update `README.md` with ASD-STE100 rules. Add `apiman-tui` to the crate list, the use of the workspace, the user files, and the build commands for each preset. Update the quality commands and the exit codes. State the clipboard limit of X11 and Wayland from the "Risks" table of the plan. Remove the statement that the terminal interface is not built.
-- [ ] T096 [P] In `crates/apiman-tui/tests/boundaries.rs` and `crates/apiman-cli/tests/boundaries.rs`, require that the direct dependencies are equal to the plan table. Remove each unused dependency and feature from `crates/apiman-tui/Cargo.toml` (FR-094).
-- [ ] T097 [P] Add `cargo test -p apiman-cli --no-default-features` to the "Quality checks" section of `specs/004-interactive-tui/quickstart.md`. The tests in `crates/apiman-cli/tests/no_protocols.rs` need this command (SC-017).
-- [ ] T098 Run `cargo +1.88 test --workspace --locked`. Correct each dependency version in `Cargo.toml` that needs a newer compiler.
-- [ ] T099 Run `cargo test --release --workspace -- --ignored`. For each test above its time limit, correct the related code in `crates/apiman-tui/src/` or `crates/apiman-core/src/` (SC-001, SC-004, SC-011). Do not change a limit.
-- [ ] T100 Do all steps in `specs/004-interactive-tui/quickstart.md`, with the manual scenarios and the copy table. Compare the size of the two program files (SC-010). Correct each difference between the result and the guide. Record each manual scenario that you cannot do, for example on macOS, on Windows, or without tmux.
+- [X] T095 [P] Update `README.md` with ASD-STE100 rules. Add `apiman-tui` to the crate list, the use of the workspace, the user files, and the build commands for each preset. Update the quality commands and the exit codes. State the clipboard limit of X11 and Wayland from the "Risks" table of the plan. Remove the statement that the terminal interface is not built.
+- [X] T096 [P] In `crates/apiman-tui/tests/boundaries.rs` and `crates/apiman-cli/tests/boundaries.rs`, require that the direct dependencies are equal to the plan table. Remove each unused dependency and feature from `crates/apiman-tui/Cargo.toml` (FR-094).
+- [X] T097 [P] Add `cargo test -p apiman-cli --no-default-features` to the "Quality checks" section of `specs/004-interactive-tui/quickstart.md`. The tests in `crates/apiman-cli/tests/no_protocols.rs` need this command (SC-017).
+- [X] T098 Run `cargo +1.88 test --workspace --locked`. Correct each dependency version in `Cargo.toml` that needs a newer compiler.
+- [X] T099 Run `cargo test --release --workspace -- --ignored`. For each test above its time limit, correct the related code in `crates/apiman-tui/src/` or `crates/apiman-core/src/` (SC-001, SC-004, SC-011). Do not change a limit.
+- [X] T100 Do all steps in `specs/004-interactive-tui/quickstart.md`, with the manual scenarios and the copy table. Compare the size of the two program files (SC-010). Correct each difference between the result and the guide. Record each manual scenario that you cannot do, for example on macOS, on Windows, or without tmux.
 
 ---
 

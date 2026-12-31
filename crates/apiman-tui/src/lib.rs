@@ -26,12 +26,8 @@ use paths::UserDirs;
 use preferences::Preferences;
 use render::layout::LayoutCache;
 use render::theme::Theme;
-use runtime::{Exit, LoopContext};
+use runtime::{Exit, InputSource, LoopContext};
 use terminal::TerminalGuard;
-
-// The workspace depends on these crates from its first code on. The lines below keep the
-// unused-dependency lint quiet until the modules that use them exist.
-use apiman_core as _;
 
 #[doc(hidden)]
 pub mod app;
@@ -144,6 +140,19 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
     } = launch;
     let _ = collection_path;
 
+    let failed = |error: io::Error| TuiError::Terminal {
+        detail: error.to_string(),
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(failed)?;
+    // The signals are registered before the terminal changes, so a signal at any time after the
+    // start closes the workspace with its exit code (R3, FR-048).
+    let signals = runtime.block_on(async { Signals::register() });
+
+    // The state comes after the runtime. After a panic it is thus dropped first, which stops the
+    // run and the Git action, and the runtime does not wait for them without an end.
     let mut state = AppState::new(preferences.clone());
     // The clipboard facts are read once, before the loop, so a copy never waits for a process.
     state.clipboard_env = crate::clipboard::environment_from_process();
@@ -156,14 +165,17 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
     state.logger.record(
         "workspace_started",
         &[("version", version.to_owned())],
-        &empty_redactor(),
+        &state.redactor,
     );
     for warning in &warnings {
         state.logger.record(
             "start_warning",
-            &[("error", warning.translate(&catalog))],
-            &empty_redactor(),
+            &[("error", warning.key.to_owned())],
+            &state.redactor,
         );
+    }
+    if let Some(warning) = warnings.into_iter().next() {
+        state.set_status(Level::Warning, warning);
     }
     match collection {
         Ok(collection) => {
@@ -174,31 +186,24 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
         }
         Err(error) => {
             let message = Message::new(error.key(), error.args());
+            let (event, values) = runtime::file_failed("scan", &message);
+            state.logger.record(event, &values, &state.redactor);
             state.set_status(Level::Error, message);
         }
     }
     // The temporary directory of the runs is the one of the user (user-files.md). The CLI has
     // already chosen the RAM limit, with the flag before the preference (FR-055).
     options.temp_dir.get_or_insert_with(|| dirs.tmp());
+    state.options = options;
 
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| TuiError::Terminal {
-            detail: error.to_string(),
-        })?;
-    // The signals are registered before the terminal changes, so a signal at any time after the
-    // start closes the workspace with its exit code (R3, FR-048).
-    let signals = runtime.block_on(async { Signals::register() });
-    let mut guard =
-        TerminalGuard::enter(preferences.mouse).map_err(|error| TuiError::Terminal {
-            detail: error.to_string(),
-        })?;
-    let mut terminal = TerminalGuard::backend().map_err(|error| TuiError::Terminal {
-        detail: error.to_string(),
-    })?;
+    let mut guard = TerminalGuard::enter(preferences.mouse).map_err(failed)?;
+    let mut terminal = TerminalGuard::backend().map_err(failed)?;
     let (jobs, mut tasks) = mpsc::unbounded_channel();
     let mut cache = LayoutCache::default();
+    let mut clipboard = clipboard::System {
+        native: clipboard::Native::default(),
+        output: io::stdout(),
+    };
     let summary = runtime
         .block_on(runtime::run_loop(
             &mut terminal,
@@ -209,21 +214,27 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
                 cache: &mut cache,
                 dirs: &dirs,
                 jobs: &jobs,
+                clipboard: &mut clipboard,
             },
-            Inputs::new(EventStream::new()),
+            Inputs::new(),
             &mut tasks,
             signals.wait(),
         ))
-        .map_err(|error| TuiError::Terminal {
-            detail: error.to_string(),
-        })?;
+        .map_err(failed);
+    let reason = match &summary {
+        Ok(summary) => format!("{:?}", summary.exit),
+        Err(_) => "TerminalFailed".to_owned(),
+    };
+    state
+        .logger
+        .record("workspace_stopped", &[("reason", reason)], &state.redactor);
+    // The responses of the last run can have files, and the messages that wait can hold them too.
+    drop(state);
+    drop(tasks);
+    // A job of the blocking pool has ended or was stopped. A short wait lets it clean up (SC-014).
+    runtime.shutdown_timeout(runtime::EXIT_WAIT);
     guard.suspend();
-    state.logger.record(
-        "workspace_stopped",
-        &[("reason", format!("{:?}", summary.exit))],
-        &empty_redactor(),
-    );
-    match summary.exit {
+    match summary?.exit {
         Exit::Quit => Ok(()),
         Exit::Signal => Err(TuiError::Signal),
         Exit::Panicked => Err(TuiError::Panicked),
@@ -233,25 +244,28 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
     }
 }
 
-/// A redactor without secrets. The log entries of the start and the stop pass through it. Later
-/// tasks pass the redactor of the open session, so that the secrets of a run are masked too.
-fn empty_redactor() -> apiman_core::redact::Redactor {
-    apiman_core::redact::Redactor::new(
-        std::iter::empty::<&str>(),
-        std::iter::empty::<&str>(),
-        std::iter::empty::<&str>(),
-    )
-}
-
 /// The terminal events of crossterm as inputs. A key release, a focus change, and other events
 /// that have no meaning here are dropped.
 struct Inputs {
-    events: EventStream,
+    /// `None` while an external program reads the terminal.
+    events: Option<EventStream>,
 }
 
 impl Inputs {
-    fn new(events: EventStream) -> Self {
-        Self { events }
+    fn new() -> Self {
+        Self {
+            events: Some(EventStream::new()),
+        }
+    }
+}
+
+impl InputSource for Inputs {
+    fn pause(&mut self) {
+        self.events = None;
+    }
+
+    fn resume(&mut self) {
+        self.events = Some(EventStream::new());
     }
 }
 
@@ -263,8 +277,11 @@ impl Stream for Inputs {
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Input>> {
         use std::task::Poll;
+        let Some(events) = self.events.as_mut() else {
+            return Poll::Pending;
+        };
         loop {
-            match std::pin::Pin::new(&mut self.events).poll_next(cx) {
+            match std::pin::Pin::new(&mut *events).poll_next(cx) {
                 Poll::Ready(Some(Ok(event))) => {
                     if let Some(input) = input::convert(event) {
                         return Poll::Ready(Some(input));
@@ -311,10 +328,13 @@ impl Signals {
             std::future::pending::<()>().await;
             return;
         };
-        tokio::select! {
-            _ = interrupt.recv() => {}
-            _ = terminate.recv() => {}
-            _ = hangup.recv() => {}
+        loop {
+            tokio::select! {
+                // Ctrl+C in the external editor also sends the signal to this process (R12).
+                _ = interrupt.recv() => if !terminal::suspended() { return },
+                _ = terminate.recv() => return,
+                _ = hangup.recv() => return,
+            }
         }
     }
 }
@@ -330,7 +350,12 @@ impl Signals {
     }
 
     async fn wait(self) {
-        let _ = tokio::signal::ctrl_c().await;
+        loop {
+            let _ = tokio::signal::ctrl_c().await;
+            if !terminal::suspended() {
+                return;
+            }
+        }
     }
 }
 

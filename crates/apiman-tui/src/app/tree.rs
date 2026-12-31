@@ -35,12 +35,12 @@ pub struct TreeState {
     pub rows: Vec<Row>,
     pub expanded: BTreeSet<PathBuf>,
     pub selected: Option<PathBuf>,
-    /// The first visible row. The renderer keeps the selection inside the window.
-    pub offset: usize,
     pub width: u16,
     pub visible: bool,
     /// The find box. It is open while the user types a name to find.
     pub find: Option<TextInput>,
+    /// The folders that the text of the find box opened.
+    pub found: Vec<PathBuf>,
 }
 
 impl TreeState {
@@ -50,10 +50,10 @@ impl TreeState {
             rows: Vec::new(),
             expanded: BTreeSet::new(),
             selected: None,
-            offset: 0,
             width: DEFAULT_WIDTH,
             visible: true,
             find: None,
+            found: Vec::new(),
         };
         tree.rebuild(items);
         tree
@@ -79,7 +79,6 @@ impl TreeState {
                 .map(|row| row.path.clone())
         });
         self.rows = rows;
-        self.offset = self.offset.min(self.rows.len().saturating_sub(1));
     }
 
     /// The index of the selected row.
@@ -93,20 +92,30 @@ impl TreeState {
         self.selected_index().map(|index| &self.rows[index])
     }
 
-    /// Selects the first visible row whose name contains the text, without regard to case. An
-    /// empty text or no match leaves the selection as it is.
-    pub fn select_matching(&mut self, query: &str) {
+    /// Selects the first item whose name contains the text, without regard to case. A visible row
+    /// comes first. Without one, the folders of a hidden item open. The folders that the last
+    /// text opened close again. An empty text or no match leaves the selection as it is.
+    pub fn select_matching(&mut self, items: &[IndexItem], query: &str) {
         let query = query.to_lowercase();
         if query.is_empty() {
             return;
         }
-        if let Some(row) = self
-            .rows
-            .iter()
-            .find(|row| row.name.to_lowercase().contains(&query))
-        {
-            self.selected = Some(row.path.clone());
+        let matches = |name: &str| name.to_lowercase().contains(&query);
+        if !self.found.is_empty() {
+            for folder in std::mem::take(&mut self.found) {
+                self.expanded.remove(&folder);
+            }
+            self.rows.clear();
+            flatten(items, 0, &self.expanded, &mut self.rows);
         }
+        if let Some(row) = self.rows.iter().find(|row| matches(&row.name)) {
+            self.selected = Some(row.path.clone());
+        } else if let Some(mut folders) = path_to(items, &matches) {
+            self.selected = folders.pop();
+            folders.retain(|folder| self.expanded.insert(folder.clone()));
+            self.found = folders;
+        }
+        self.rebuild(items);
     }
 
     /// Moves the selection by some rows. It stops at the first and the last row.
@@ -170,4 +179,16 @@ fn flatten(items: &[IndexItem], depth: usize, expanded: &BTreeSet<PathBuf>, rows
             flatten(&item.children, depth + 1, expanded, rows);
         }
     }
+}
+
+/// The paths from the root to the first item whose name matches: its folders, and then the item.
+fn path_to(items: &[IndexItem], matches: &impl Fn(&str) -> bool) -> Option<Vec<PathBuf>> {
+    items.iter().find_map(|item| {
+        if matches(&item.name) {
+            return Some(vec![item.path.clone()]);
+        }
+        let mut path = path_to(&item.children, matches)?;
+        path.insert(0, item.path.clone());
+        Some(path)
+    })
 }

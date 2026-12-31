@@ -18,7 +18,8 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use support::Screen;
+use support::places::requests;
+use support::{Screen, fake};
 
 const SECRET: &str = "hunter22-secret";
 
@@ -186,4 +187,130 @@ fn a_reveal_ends_when_another_item_is_opened() {
         state.revealed.is_none(),
         "the reveal stays on the other item"
     );
+}
+
+/// A state with one request of the fake protocol, and a log file.
+fn with_log(mode: &str) -> (tempfile::TempDir, AppState, PathBuf) {
+    let (dir, mut state) = requests(&[("a.yml", mode)]);
+    let logs = dir.path().join("logs");
+    let dirs = UserDirs {
+        logs: Some(logs.clone()),
+        ..UserDirs::default()
+    };
+    state.logger = Logger::new(&dirs);
+    (dir, state, logs.join(FILE_NAME))
+}
+
+/// The screen has no control character and no secret of the requests.
+fn assert_safe(text: &str) {
+    assert_clean(text);
+    for secret in ["secret-token", "-token", "secret-"] {
+        assert!(!text.contains(secret), "{secret} is on the screen:\n{text}");
+    }
+}
+
+#[test]
+fn a_hostile_response_never_reaches_the_screen() {
+    let (_dir, state, _) = with_log("hostile");
+    let mut screen = Screen::new(120, 34, state);
+    screen.live(async |user| {
+        user.key(KeyCode::F(6));
+        user.sees("[REDACTED]").await;
+        assert_safe(&user.text());
+        user.key(KeyCode::Tab);
+        user.key(KeyCode::Tab);
+        user.typed("[");
+        user.sees("x-").await;
+        assert_safe(&user.text());
+    });
+    // The secret crosses the edge of the row, and both rows hide their part.
+    let window = &screen.state.response.as_ref().unwrap().window;
+    assert_eq!(window.len(), 3);
+    assert!(window[1].text.ends_with("y[REDACTED]"));
+    assert!(window[2].text.starts_with("[REDACTED]"));
+    for row in window {
+        assert!(!row.text.contains("token"));
+        assert!(!row.text.chars().any(char::is_control));
+    }
+}
+
+#[test]
+fn a_failed_step_is_logged_and_its_error_shows_no_secret() {
+    let (_dir, state, log) = with_log("fail");
+    let mut screen = Screen::new(120, 34, state);
+    screen.live(async |user| {
+        user.key(KeyCode::F(6));
+        user.sees("the server refused").await;
+        assert_safe(&user.text());
+        user.key(KeyCode::F(8));
+        user.sees("step_failed").await;
+        assert_safe(&user.text());
+    });
+    let text = fs::read_to_string(log).unwrap();
+    let entry = text.lines().find(|line| line.contains("step_failed"));
+    let entry = entry.expect("the step is in the log");
+    assert!(
+        entry.contains("a.yml") && entry.contains("error.io"),
+        "{entry}"
+    );
+    assert!(text.contains("run_finished"), "{text}");
+    assert_safe(&text);
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+        .status()
+        .unwrap();
+    assert!(status.success(), "{args:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_git_panel_masks_a_diff_and_escapes_its_names() {
+    let (dir, state) = requests(&[("a.yml", "fast"), ("b.yml", "fast")]);
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main"]);
+    // The old text has secrets that the workspace does not use now.
+    let old = fake::request_text("fast").replace("secret-token", "older-token");
+    let old = old + "  headers:\n    - name: Authorization\n      value: Bearer older-value\n";
+    fs::write(root.join("a.yml"), old).unwrap();
+    fs::write(root.join(".env"), "PASSWORD=older-password\n").unwrap();
+    git(root, &["add", "-A", "-f"]);
+    git(root, &["commit", "-q", "-m", "first"]);
+    let new = fake::request_text("fast") + "\u{1b}[31m# red\u{202e}\n";
+    fs::write(root.join("a.yml"), new).unwrap();
+    fs::write(root.join(".env"), "PASSWORD=newer-password\n").unwrap();
+    fs::write(root.join("x\u{1b}[31m-secret-token\u{202e}"), "text\n").unwrap();
+    let mut screen = Screen::new(120, 34, state);
+    let check = |text: &str| {
+        assert_safe(text);
+        for secret in ["older", "newer"] {
+            assert!(!text.contains(secret), "{secret}:\n{text}");
+        }
+    };
+    screen.live(async |user| {
+        // The open request gives its secret to the masks of the session.
+        user.key(KeyCode::Down);
+        user.key(KeyCode::Enter);
+        user.sees("https://fake.test").await;
+        user.settle().await;
+        user.ctrl('g');
+        user.sees("PASSWORD=[REDACTED]").await;
+        check(&user.text());
+        user.key(KeyCode::Down);
+        user.sees("token: [REDACTED]").await;
+        user.sees("# red").await;
+        check(&user.text());
+        user.key(KeyCode::Down);
+        user.sees("+text").await;
+        check(&user.text());
+    });
 }

@@ -102,16 +102,21 @@ pub enum Refusal {
 
 /// Checks the text against the limit of the method. The text is never copied in part.
 pub fn check(method: Method, text: &str) -> Result<(), Refusal> {
+    check_length(method, text.len() as u64)
+}
+
+/// Checks a text of this many bytes, before it is read.
+pub fn check_length(method: Method, bytes: u64) -> Result<(), Refusal> {
     match method {
         Method::Blocked => Err(Refusal::Blocked),
-        Method::Native if text.len() > NATIVE_LIMIT => Err(Refusal::TooLarge),
-        Method::Osc52(_) if encoded_len(text.len()) > OSC52_LIMIT => Err(Refusal::TooLarge),
+        Method::Native if bytes > NATIVE_LIMIT as u64 => Err(Refusal::TooLarge),
+        Method::Osc52(_) if encoded_len(bytes) > OSC52_LIMIT as u64 => Err(Refusal::TooLarge),
         _ => Ok(()),
     }
 }
 
 /// The length of the base64 text of this many bytes.
-fn encoded_len(bytes: usize) -> usize {
+fn encoded_len(bytes: u64) -> u64 {
     bytes.div_ceil(3) * 4
 }
 
@@ -124,15 +129,44 @@ pub fn osc52_sequence(text: &str, wrap: Wrap) -> String {
     }
 }
 
+/// Puts a copied text in a clipboard. The tests use a different one than the workspace.
+pub trait Writer {
+    /// Writes the text one time. The error does not contain the text.
+    fn write(&mut self, copy: &Copy) -> Result<(), String>;
+}
+
+/// A clipboard of the system that takes a text.
+pub trait NativeWriter {
+    fn write(&mut self, text: &str) -> Result<(), String>;
+}
+
+/// The clipboard of the workspace: the native one, and the output of the terminal for OSC 52.
+pub struct System<N, W> {
+    pub native: N,
+    pub output: W,
+}
+
+impl<N: NativeWriter, W: Write> Writer for System<N, W> {
+    fn write(&mut self, copy: &Copy) -> Result<(), String> {
+        match copy.method {
+            Method::Native => self.native.write(&copy.text),
+            Method::Osc52(wrap) => {
+                write_osc52(&mut self.output, &copy.text, wrap).map_err(|error| error.to_string())
+            }
+            Method::Blocked => Ok(()),
+        }
+    }
+}
+
 /// The native clipboard, kept until the exit.
 #[derive(Default)]
 pub struct Native {
     clipboard: Option<arboard::Clipboard>,
 }
 
-impl Native {
+impl NativeWriter for Native {
     /// Puts the text in the native clipboard. The error does not contain the text.
-    pub fn write(&mut self, text: &str) -> Result<(), String> {
+    fn write(&mut self, text: &str) -> Result<(), String> {
         if self.clipboard.is_none() {
             let clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
             self.clipboard = Some(clipboard);

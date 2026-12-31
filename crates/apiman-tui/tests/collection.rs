@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use apiman_core::collection::{Collection, PathAccess};
 use apiman_core::protocol::ProtocolKind;
-use apiman_tui::app::{Action, AppState, Effect, TaskKind, TextEdit, Workspace, update};
+use apiman_tui::app::{
+    Action, AppState, DialogKind, Effect, TaskKind, TextEdit, Workspace, update,
+};
 use apiman_tui::preferences::Preferences;
 use apiman_tui::tasks::files::{execute, execute_open};
 use support::fake;
@@ -207,10 +209,10 @@ fn unsaved_edits_block_the_change_of_folder() {
         update(&mut state, Action::Text(TextEdit::Insert(character)));
     }
     let result = update(&mut state, Action::TextConfirm);
-    assert!(result.effects.is_empty());
+    assert!(result.effects.is_empty(), "the prompt comes first");
     assert_eq!(
-        state.status.as_ref().unwrap().message.key,
-        "tui.error.unsaved_edits"
+        state.dialog.as_ref().map(|dialog| dialog.kind),
+        Some(DialogKind::UnsavedEdits)
     );
     assert_eq!(
         state.workspace.as_ref().unwrap().collection.root(),

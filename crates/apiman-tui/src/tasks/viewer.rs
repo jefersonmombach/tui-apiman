@@ -9,10 +9,13 @@ use apiman_core::redact::Redactor;
 use apiman_core::response::{ResponseBody, ResponseBodyWriter};
 use apiman_engine::report::Message;
 use tokio::sync::mpsc::UnboundedSender;
+use unicode_width::UnicodeWidthStr;
 
+use crate::app::copy::CopyJob;
 use crate::app::response_view::{BodyKind, BodyMode, Source};
 use crate::app::{Action, Slot, TaskEvent, TaskKind};
-use crate::viewer::index::{RowIndex, next_row};
+use crate::text;
+use crate::viewer::index::RowIndex;
 use crate::viewer::json;
 use crate::viewer::search;
 use crate::viewer::window::{PreparedRow, read_window};
@@ -24,7 +27,7 @@ pub const FORMAT_LIMIT: u64 = 8 * 1024 * 1024;
 /// The bytes that decide whether a body is binary (FR-025).
 const PROBE_BYTES: usize = 8 * 1024;
 
-/// One window to load. `seek` moves the window to the row that holds the byte offset.
+/// One window to load. `seek` moves the window to another place.
 pub struct LoadJob {
     pub generation: u64,
     pub stored: Arc<ResponseBody>,
@@ -34,7 +37,16 @@ pub struct LoadJob {
     pub formatted_source: Option<Source>,
     pub formatted_tried: bool,
     pub first: u64,
-    pub seek: Option<u64>,
+    pub seek: Option<Seek>,
+}
+
+/// Where a window moves to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seek {
+    /// The row that holds this byte, for a match of a search.
+    Byte(u64),
+    /// The last rows of the body: a full area of this height.
+    End(u64),
 }
 
 /// The result of a load. It keeps the sources, so the next window needs no new scan.
@@ -50,6 +62,8 @@ pub struct Loaded {
     pub window_end: bool,
     /// The row that a seek found.
     pub top: Option<u64>,
+    /// The column of the byte that a seek looked for, in the masked row.
+    pub column: Option<usize>,
 }
 
 /// One search to run over the displayed bytes.
@@ -80,6 +94,21 @@ pub fn spawn_load(jobs: &UnboundedSender<Action>, slot: Slot<LoadJob>) {
             kind: TaskKind::RowIndex,
             generation,
             event,
+        });
+    });
+}
+
+/// Reads a body for a copy on the blocking pool. The answer is an `Action::Task`.
+pub fn spawn_copy(jobs: &UnboundedSender<Action>, slot: Slot<CopyJob>) {
+    let Some(job) = slot.take() else {
+        return;
+    };
+    let answers = jobs.clone();
+    tokio::task::spawn_blocking(move || {
+        let _ = answers.send(Action::Task {
+            kind: TaskKind::Copy,
+            generation: job.generation,
+            event: TaskEvent::CopyReady(Slot::new(crate::app::copy::read(&job))),
         });
     });
 }
@@ -160,8 +189,14 @@ pub fn load(job: LoadJob) -> Result<Loaded, CoreError> {
     };
     let mut first = first;
     let mut top = None;
-    if let (Some(offset), BodyKind::Text) = (seek, kind) {
-        let row = row_of(&source.stored, offset)?;
+    if let (Some(seek), BodyKind::Text) = (seek, kind) {
+        let row = match seek {
+            Seek::Byte(offset) => source.index.row_at(&source.stored, offset)?,
+            Seek::End(height) => {
+                let last = source.index.row_at(&source.stored, u64::MAX)?;
+                (last + 1).saturating_sub(height.max(1))
+            }
+        };
         first = row;
         top = Some(row);
     }
@@ -178,6 +213,15 @@ pub fn load(job: LoadJob) -> Result<Loaded, CoreError> {
     } else {
         (Vec::new(), true)
     };
+    let column = match (seek, window.first(), &formatted_source) {
+        (Some(Seek::Byte(offset)), Some(row), Some(formatted)) if use_formatted => {
+            Some(column_of(&formatted.stored, &redactor, row.start, offset)?)
+        }
+        (Some(Seek::Byte(offset)), Some(row), _) => {
+            Some(column_of(&raw.stored, &redactor, row.start, offset)?)
+        }
+        _ => None,
+    };
     Ok(Loaded {
         raw,
         formatted: formatted_source,
@@ -188,7 +232,25 @@ pub fn load(job: LoadJob) -> Result<Loaded, CoreError> {
         first,
         window_end,
         top,
+        column,
     })
+}
+
+/// The screen columns between the start of a row and a byte in it.
+fn column_of(
+    stored: &ResponseBody,
+    redactor: &Redactor,
+    start: u64,
+    offset: u64,
+) -> Result<usize, CoreError> {
+    let margin = redactor.longest_pattern() as u64;
+    let from = start.saturating_sub(margin);
+    let mut bytes = vec![0u8; (offset + margin).min(stored.len()).saturating_sub(from) as usize];
+    let read = stored.read_at(from, &mut bytes)?;
+    bytes.truncate(read);
+    let end = ((offset - from) as usize).min(read);
+    let before = ((start - from) as usize).min(end)..end;
+    Ok(text::row(redactor, &bytes, before).width())
 }
 
 /// Decides what the body is from its first bytes: empty, binary (a NUL byte or invalid UTF-8), or
@@ -232,19 +294,4 @@ fn format_source(stored: &Arc<ResponseBody>) -> Result<Option<Source>, CoreError
         stored: Arc::new(writer.finish()?),
         index: RowIndex::new(),
     }))
-}
-
-/// The row that holds the byte offset.
-fn row_of(stored: &ResponseBody, offset: u64) -> Result<u64, CoreError> {
-    let mut row = 0;
-    let mut start = 0;
-    while start < stored.len() {
-        let (_, next) = next_row(stored, start)?;
-        if offset < next {
-            return Ok(row);
-        }
-        start = next;
-        row += 1;
-    }
-    Ok(row)
 }

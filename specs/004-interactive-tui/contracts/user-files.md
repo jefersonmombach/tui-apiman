@@ -39,6 +39,8 @@ run_size_limit: 209715200
 - Example: `2026-12-30T10:00:00Z INFO run_finished status=passed steps=12 duration_ms=840`
 - An entry never contains a body, a header value, a variable value, or a URL.
 - The value `error` is the translation key of the error. It is not the translated text.
+- `detail` is the text of the operating system, redacted.
+- `git_finished` and `git_failed` are for actions of the user. A read of the status or of a diff is not in the log.
 - If a write fails, the workspace stops the file log and shows one warning. The log viewer continues to work.
 
 The workspace writes only these events:
@@ -53,7 +55,8 @@ The workspace writes only these events:
 | `run_finished` | Info | `status`, `steps`, `duration_ms` |
 | `step_failed` | Warning | `request`, `error` |
 | `editor_failed` | Warning | `error` |
-| `clipboard_failed` | Warning | `error` |
+| `clipboard_failed` | Warning | `error`, `detail` |
+| `terminal_failed` | Warning | `error`, `detail` |
 | `git_finished` | Info | `action`, `duration_ms` |
 | `git_failed` | Error | `action`, `error` |
 
