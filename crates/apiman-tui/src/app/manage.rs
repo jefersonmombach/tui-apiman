@@ -77,6 +77,11 @@ fn open_name(
         return;
     }
     if state.workspace.is_none() {
+        // Without a collection there is no folder to create in. Say so, so the key is not silent.
+        state.set_status(
+            Level::Error,
+            Message::new("tui.error.no_collection", Vec::new()),
+        );
         return;
     }
     if action == NameAction::NewRequest && kinds(state).is_empty() {
