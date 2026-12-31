@@ -101,8 +101,10 @@ After a success, these messages can also appear:
 
 - POSIX shell syntax, without Bash extensions. The last line is `{ main "$@"; }`.
 - The options accept `--name value` and `--name=value`. `--help` prints the options.
-- The necessary tools are `uname`, `mktemp`, `tar`, `gzip`, `chmod`, `cp`, and `mv`. It also needs `curl` or `wget`,
-  and `sha256sum` or `shasum`.
+- The necessary tools are `uname`, `mktemp`, `tar`, `gzip`, `chmod`, `cp`, `mv`, `mkdir`, and `rm`. It also needs `curl`
+  or `wget`, and `sha256sum` or `shasum`.
+- `--install-dir` accepts a relative path. It also accepts `~/` at the start, because `sh` does not expand
+  `--install-dir=~/bin`.
 - It never changes a shell configuration file, and it never calls `sudo`.
 - New directories have no write permission for other users.
 

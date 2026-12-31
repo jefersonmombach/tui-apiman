@@ -157,8 +157,8 @@ each merge (FR-069).
 - **Verification first**: No code reads the content of a package before the checksum is correct.
 - **One replacement**: Only one command changes the installed executable, and it is the last change.
 - **No test code in the installers**: The tests change the environment, the server, and the files.
-- **One source for each list**: `scripts/targets.txt` lists the platforms, and `scripts/presets.txt` lists the presets. The
-  data model lists the options.
+- **One source for each list**: `scripts/targets.txt` lists the platforms, and `scripts/presets.txt` lists the
+  presets. The data model lists the options.
 - **Same files**: After the `package` job, no job changes a release file. Only a planned defect in a dry run does this.
 
 ## Corrections of the Plan Input

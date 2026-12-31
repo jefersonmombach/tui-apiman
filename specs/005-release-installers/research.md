@@ -226,7 +226,9 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
 ## R17. Tests of the installers
 
 - **Decision**: A script creates the same directory tree as GitHub: `latest/download/` and `download/v<version>/`.
-  `python3 -m http.server` supplies this tree. The tests use the real packages of the release candidate (FR-061).
+  `scripts/tests/server.py` supplies this tree. It can also send a package slowly or only in part. The tests use the
+  real packages of the release candidate (FR-061). Without them, small shell scripts replace the executables, because
+  this works on each system.
 - **Defects**: A test copies the tree and changes one item, for example one byte of a package or one manifest line.
 - **Missing platform**: A fake `uname` comes first in the search path of the Unix test. The Windows test removes the
   Windows lines of the manifest. The installers thus contain no test code.

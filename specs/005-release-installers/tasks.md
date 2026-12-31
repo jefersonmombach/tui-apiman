@@ -66,7 +66,7 @@ preset.
 - [X] T007 Create `.github/workflows/ci.yml` with all jobs of "ci.yml" in `workflows.md` and the input `all_platforms`. Use only the permission `contents: read`. Start the macOS and Windows jobs only for the label `all-platforms` or for the input. The `scripts` job examines only the scripts that exist now (R15, FR-069, FR-070). Depends on T002, T003, and T006.
 - [X] T008 [P] Create `crates/apiman-core/tests/git_process_windows.rs` for Windows only. Windows finds only `git.exe`, so the test compiles a small fake program with `rustc`. This program starts a child process and does not end. Confirm that the time limit of `GitClient` stops both processes (FR-072).
 - [X] T009 [P] Examine all `#[cfg(unix)]` tests for functions that exist only on Linux. In `crates/apiman-core/tests/git_process.rs`, `alive` reads `/proc`, so it always returns false on macOS. Replace it with a method that works on both systems (FR-060).
-- [ ] T010 Push T002 to T009 to the pull request of this branch. Correct `.github/workflows/ci.yml` until all jobs pass on Linux. Do not merge the pull request (FR-069). Depends on T007, T008, and T009.
+- [X] T010 Push T002 to T009 to the pull request of this branch. Correct `.github/workflows/ci.yml` until all jobs pass on Linux. Do not merge the pull request (FR-069). Depends on T007, T008, and T009.
 - [ ] T011 Add the label `all-platforms` to the pull request to start `.github/workflows/ci.yml` on all systems. Remove the label between the corrections to save runner time. Correct each defect on macOS and Windows in the related crate below `crates/`. Do not skip a test without a comment that gives the reason. Repeat until all jobs pass (FR-060). Depends on T010.
 
 ### Packages
@@ -90,13 +90,13 @@ preset.
 **Independent Test**: Start a local server with a release tree. Run the documented pipe command, and then start the
 program.
 
-- [ ] T019 [US1] Create `scripts/install.sh` with the structure of R9, `--help`, and the options of `installers.md`. Obey `Preset.Value`, `Installer selection.Preset`, `Installer selection.Version`, `Installer selection.Install directory`, and `Installer selection.Base address` in `data-model.md`. Validate all options before a download, and apply the priority of the options (FR-013, FR-018, FR-019, FR-021, FR-044, FR-045, FR-046, FR-047, FR-050, FR-065).
-- [ ] T020 [US1] Add the detection to `scripts/install.sh`. Convert the names in `Platform.Processor names` of `data-model.md` for Linux. Look for all tools of `installers.md` before the first download, and name each missing tool (R11, FR-016, FR-052). Depends on T019.
-- [ ] T021 [US1] Add the downloads to `scripts/install.sh` with `curl` and `wget`. Select the version as R8 describes, and obey `Version.Installer input` in `data-model.md`. Add the messages for an unknown version, for no good release, and for a platform without a package (R10, FR-014, FR-017, FR-020, FR-022, FR-050, FR-055, FR-056). Depends on T020.
-- [ ] T022 [US1] Add the installation to `scripts/install.sh` in the sequence of "Installation states" in `data-model.md`. Compare the checksum before the extraction. Start the staged file with `--version`, replace the target with one `mv`, and print the result (R12, FR-023, FR-026, FR-027, FR-028, FR-029, FR-048, FR-049, FR-054). Depends on T021.
-- [ ] T023 [US1] Create `scripts/tests/install_test.sh`. It starts the local server and uses a separate home directory for each test. It uses real packages from `APIMAN_TEST_PACKAGES`, or packages with the small program of T017. `APIMAN_TEST_URL` and `APIMAN_TEST_TREE` select an external server (R17). Test the default installation with `curl` and with `wget` through `| sh`. Run it with `dash`, with the system `sh`, and one time with `bash` (R9). Always compare the output with `installers.md` (FR-037, FR-038, SC-002). Depends on T017, T018, and T022.
-- [ ] T024 [US1] Extend `scripts/tests/install_test.sh` with these cases: a directory with spaces, no write permission, a missing tool, an unknown version, an empty server, and a platform without a package. Refuse `http://example.com`, `http://localhost.example.com`, and `http://127.0.0.1@example.com` as the base address. Confirm that a new directory gives no write permission to other users. A fake `uname` simulates the platform (R17, FR-050, FR-054, SC-004). Depends on T023.
-- [ ] T025 [US1] Add `shellcheck -s sh` for `scripts/install.sh` to the `scripts` job in `.github/workflows/ci.yml` (R15). Depends on T022.
+- [X] T019 [US1] Create `scripts/install.sh` with the structure of R9, `--help`, and the options of `installers.md`. Obey `Preset.Value`, `Installer selection.Preset`, `Installer selection.Version`, `Installer selection.Install directory`, and `Installer selection.Base address` in `data-model.md`. Validate all options before a download, and apply the priority of the options (FR-013, FR-018, FR-019, FR-021, FR-044, FR-045, FR-046, FR-047, FR-050, FR-065).
+- [X] T020 [US1] Add the detection to `scripts/install.sh`. Convert the names in `Platform.Processor names` of `data-model.md` for Linux. Look for all tools of `installers.md` before the first download, and name each missing tool (R11, FR-016, FR-052). Depends on T019.
+- [X] T021 [US1] Add the downloads to `scripts/install.sh` with `curl` and `wget`. Select the version as R8 describes, and obey `Version.Installer input` in `data-model.md`. Add the messages for an unknown version, for no good release, and for a platform without a package (R10, FR-014, FR-017, FR-020, FR-022, FR-050, FR-055, FR-056). Depends on T020.
+- [X] T022 [US1] Add the installation to `scripts/install.sh` in the sequence of "Installation states" in `data-model.md`. Compare the checksum before the extraction. Start the staged file with `--version`, replace the target with one `mv`, and print the result (R12, FR-023, FR-026, FR-027, FR-028, FR-029, FR-048, FR-049, FR-054). Depends on T021.
+- [X] T023 [US1] Create `scripts/tests/install_test.sh`. It starts the local server and uses a separate home directory for each test. It uses real packages from `APIMAN_TEST_PACKAGES`, or packages with small shell scripts. `APIMAN_TEST_URL` and `APIMAN_TEST_TREE` select an external server (R17). Test the default installation with `curl` and with `wget` through `| sh`. Run it with `dash`, with the system `sh`, and one time with `bash` (R9). Always compare the output with `installers.md` (FR-037, FR-038, SC-002). Depends on T017, T018, and T022.
+- [X] T024 [US1] Extend `scripts/tests/install_test.sh` with these cases: a directory with spaces, no write permission, a missing tool, an unknown version, an empty server, and a platform without a package. Refuse `http://example.com`, `http://localhost.example.com`, and `http://127.0.0.1@example.com` as the base address. Confirm that a new directory gives no write permission to other users. A fake `uname` simulates the platform (R17, FR-050, FR-054, SC-004). Depends on T023.
+- [X] T025 [US1] Add `shellcheck -s sh` for `scripts/install.sh` to the `scripts` job in `.github/workflows/ci.yml` (R15). Depends on T022.
 
 **Checkpoint**: The default installation works on Linux. The MVP needs also Phase 4 before users can use it.
 
@@ -108,10 +108,10 @@ program.
 
 **Independent Test**: Run the installer against trees with a valid package, a damaged package, and a damaged manifest.
 
-- [ ] T026 [US4] Complete the manifest check in `scripts/install.sh`. Obey `Checksum manifest.Line` and `Checksum manifest.Validation` in `data-model.md`. Add the messages for a missing entry, a malformed manifest, and a different checksum (FR-024, FR-025). Depends on T022.
-- [ ] T027 [US4] Add the cleanup to `scripts/install.sh` for the exit and for the signals `INT`, `TERM`, and `HUP`. Delete the temporary directory and the staged file. Stop when `wget` prints that it cannot verify certificates (R9, R10, FR-030, FR-050). Depends on T026.
-- [ ] T028 [US4] Extend `scripts/tests/install_test.sh` with a changed package, a missing entry, a missing manifest, a malformed manifest, and an incomplete download. Do each case with an empty directory and with an old executable. Also test a fake `cp` that writes one part and then fails, as on a full disk. Test a fake `wget` that prints the certificate text of R10. Replace `tar` with a program that records its start, and confirm that it did not start (FR-029, FR-050, SC-005, SC-006, SC-013). Depends on T027.
-- [ ] T029 [US4] Extend `scripts/tests/install_test.sh` with an incomplete installer. Cut the file at each byte of the last 200 bytes and at 50 earlier positions. No cut can change a file. Also stop the installer with each signal during a slow download (FR-051, SC-006). Depends on T027.
+- [X] T026 [US4] Complete the manifest check in `scripts/install.sh`. Obey `Checksum manifest.Line` and `Checksum manifest.Validation` in `data-model.md`. Add the messages for a missing entry, a malformed manifest, and a different checksum (FR-024, FR-025). Depends on T022.
+- [X] T027 [US4] Add the cleanup to `scripts/install.sh` for the exit and for the signals `INT`, `TERM`, and `HUP`. Delete the temporary directory and the staged file. Stop when `wget` prints that it cannot verify certificates (R9, R10, FR-030, FR-050). Depends on T026.
+- [X] T028 [US4] Extend `scripts/tests/install_test.sh` with a changed package, a missing entry, a missing manifest, a malformed manifest, and an incomplete download. Do each case with an empty directory and with an old executable. Also test a fake `cp` that writes one part and then fails, as on a full disk. Test a fake `wget` that prints the certificate text of R10. Replace `tar` with a program that records its start, and confirm that it did not start (FR-029, FR-050, SC-005, SC-006, SC-013). Depends on T027.
+- [X] T029 [US4] Extend `scripts/tests/install_test.sh` with an incomplete installer. Cut the file at each byte of the last 200 bytes and at 50 earlier positions. No cut can change a file. Also stop the installer with each signal during a slow download (FR-051, SC-006). Depends on T027.
 
 **Checkpoint**: The Linux installer is safe. Stories 1 and 4 together are the MVP.
 
@@ -123,9 +123,9 @@ program.
 
 **Independent Test**: Install the headless preset in a job without a terminal. Run the smoke collection.
 
-- [ ] T030 [US2] Extend `scripts/tests/install_test.sh` with the headless preset through `sh -s -- --preset headless`, `--preset=headless`, and `APIMAN_PRESET=headless` before `sh`. Confirm that an option has priority over the environment. Correct `scripts/install.sh` if a case fails (FR-018, FR-038, FR-046). Depends on T028.
-- [ ] T031 [US2] Extend `scripts/tests/install_test.sh` with an unknown preset, an unknown option, and an option without a value. Confirm that the server receives no request. Compare the valid values with `Preset.Value` in `data-model.md` (FR-047). Depends on T030.
-- [ ] T032 [US2] Extend `scripts/tests/install_test.sh` with a run without a terminal and with a closed standard input. With real packages, run `apiman --help` and the collection in `scripts/tests/smoke/`. Then replace the headless preset with the interactive preset (FR-043, FR-044, SC-003). Depends on T012 and T031.
+- [X] T030 [US2] Extend `scripts/tests/install_test.sh` with the headless preset through `sh -s -- --preset headless`, `--preset=headless`, and `APIMAN_PRESET=headless` before `sh`. Confirm that an option has priority over the environment. Correct `scripts/install.sh` if a case fails (FR-018, FR-038, FR-046). Depends on T028.
+- [X] T031 [US2] Extend `scripts/tests/install_test.sh` with an unknown preset, an unknown option, and an option without a value. Confirm that the server receives no request. Compare the valid values with `Preset.Value` in `data-model.md` (FR-047). Depends on T030.
+- [X] T032 [US2] Extend `scripts/tests/install_test.sh` with a run without a terminal and with a closed standard input. With real packages, run `apiman --help` and the collection in `scripts/tests/smoke/`. Then replace the headless preset with the interactive preset (FR-043, FR-044, SC-003). Depends on T012 and T031.
 
 **Checkpoint**: Both presets install on Linux.
 
@@ -139,8 +139,8 @@ program.
 
 ### macOS
 
-- [ ] T033 [US3] Extend the detection in `scripts/install.sh` for macOS, for Rosetta, and for a Unix shell on Windows. Use `shasum -a 256` when `sha256sum` does not exist (R11, FR-013, FR-016). Depends on T027.
-- [ ] T034 [US3] Make `scripts/tests/install_test.sh` work on macOS with its tools. Add the fake `uname` cases for macOS, for Rosetta with a fake `sysctl`, and for `MINGW64_NT`. Link the small program of T017 normally, because macOS has no static programs. Confirm that the installed file has no `com.apple.quarantine` mark (FR-037, FR-061). Depends on T032 and T033.
+- [X] T033 [US3] Extend the detection in `scripts/install.sh` for macOS, for Rosetta, and for a Unix shell on Windows. Use `shasum -a 256` when `sha256sum` does not exist (R11, FR-013, FR-016). Depends on T027.
+- [ ] T034 [US3] Make `scripts/tests/install_test.sh` work on macOS with its tools. Add the fake `uname` cases for macOS, for Rosetta with a fake `sysctl`, and for `MINGW64_NT`. Without real packages, small shell scripts replace the executables (R17). Confirm that the installed file has no `com.apple.quarantine` mark (FR-037, FR-061). Depends on T032 and T033.
 
 ### Windows
 
@@ -161,9 +161,9 @@ program.
 
 **Independent Test**: Install with a standard account, with and without the install directory in the search path.
 
-- [ ] T041 [P] [US5] Add the search path check to `scripts/install.sh`. Print commands that the user can copy, and never change a shell file. Show a warning when a different `apiman` comes first (FR-031, FR-032, FR-033, FR-053). Depends on T033.
+- [X] T041 [P] [US5] Add the search path check to `scripts/install.sh`. Print commands that the user can copy, and never change a shell file. Show a warning when a different `apiman` comes first (FR-031, FR-032, FR-033, FR-053). Depends on T033.
 - [ ] T042 [P] [US5] Add the search path check and the optional update to `scripts/install.ps1` as R14 describes. Change only the user value, keep all other entries and the value type, and add no second entry (FR-031, FR-032, FR-034, FR-035, FR-036, FR-053). Depends on T037.
-- [ ] T043 [P] [US5] Extend `scripts/tests/install_test.sh`. Test a search path with and without the directory, and a different `apiman`. Compare all shell files before and after. Confirm that the script does not call `sudo` (FR-028, SC-007). Depends on T034 and T041.
+- [X] T043 [P] [US5] Extend `scripts/tests/install_test.sh`. Test a search path with and without the directory, and a different `apiman`. Compare all shell files before and after. Confirm that the script does not call `sudo` (FR-028, SC-007). Depends on T034 and T041.
 - [ ] T044 [P] [US5] Extend `scripts/tests/install_test.ps1`. Test the default, `-AddToPath` two times, `APIMAN_ADD_TO_PATH=1`, an entry with `%USERPROFILE%`, and an entry with a different case. Restore the old value at the end (FR-034, FR-035, FR-036, SC-007). Depends on T039 and T042.
 
 **Checkpoint**: Both installers obey the full contract in `installers.md`.
@@ -176,7 +176,7 @@ program.
 
 **Independent Test**: Start release verification with a correct candidate, and then with planned defects.
 
-- [ ] T045 [P] [US6] Add the upgrade tests to `scripts/tests/install_test.sh`: an old program that prints `apiman 0.0.1`, an earlier selected version, a new program that does not start, and a test version. When a public release exists, also upgrade from it (FR-020, FR-029, FR-038, FR-056, SC-013). Depends on T043.
+- [X] T045 [P] [US6] Add the upgrade tests to `scripts/tests/install_test.sh`: an old program that prints `apiman 0.0.1`, an earlier selected version, a new program that does not start, and a test version. When a public release exists, also upgrade from it (FR-020, FR-029, FR-038, FR-056, SC-013). Depends on T043.
 - [ ] T046 [P] [US6] Add the same upgrade tests and the change of the preset to `scripts/tests/install_test.ps1` (FR-029, FR-038, SC-013). Depends on T044.
 - [ ] T047 [US6] Create `.github/workflows/release.yml` with its start events, inputs, and the jobs `version`, `quality`, and `build` of `workflows.md`. Compare `Version.Source`, `Version.Format`, and `Version.Tag` in `data-model.md`. Compare the tag only for a start from a tag. Create the matrix from `scripts/targets.txt`, and run `scripts/check-binary.sh` for each executable. Set the macOS version of R4 (FR-003, FR-042, FR-060, FR-070). Depends on T011 and T013.
 - [ ] T048 [US6] Add the job `package` to `.github/workflows/release.yml`. It creates the notices, the packages of `Checksum manifest.Entry count` in `data-model.md`, and the manifest, and it runs `scripts/check-packages.sh`. It uploads the files in `Release.Files` of `data-model.md` as one artifact (FR-006, FR-012, FR-041, SC-014). Depends on T016 and T047.
