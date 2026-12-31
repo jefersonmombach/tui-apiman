@@ -48,7 +48,14 @@ fn sync_reveal(state: &mut AppState) {
 fn apply_action(state: &mut AppState, action: Action) -> Update {
     let mut result = Update::default();
     match action {
-        Action::Quit => result.effects.push(Effect::Quit),
+        Action::Quit => {
+            // The exit waits for the run to end, and the run ends at once after a cancel (SC-014).
+            super::runs::cancel_for_exit(state);
+            result.effects.push(Effect::Quit);
+        }
+        Action::Send => super::runs::send(state, &mut result),
+        Action::Run => super::runs::run(state, &mut result),
+        Action::CancelRun => super::runs::cancel(state, &mut result),
         Action::NextPanel => {
             state.focus = state.focus.next();
             result.changed = true;
@@ -592,6 +599,14 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                             }
                             SaveFailure::Other(message) => state.set_status(Level::Error, message),
                         }
+                        result.changed = true;
+                    }
+                    TaskEvent::RunEvent(event) => {
+                        super::runs::on_event(state, event);
+                        result.changed = true;
+                    }
+                    TaskEvent::RunFinished(done) => {
+                        super::runs::on_finished(state, done);
                         result.changed = true;
                     }
                     TaskEvent::Environments { names } => {

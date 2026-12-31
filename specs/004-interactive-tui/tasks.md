@@ -310,20 +310,20 @@ terminal.
 
 ### Implementation for User Story 3
 
-- [ ] T059 [P] [US3] Change `crates/apiman-core/src/response.rs`. A body on disk keeps the temporary path and the length, but no open file. Add `read_at` with the rule of `crate-changes.md`. Extend `crates/apiman-core/tests/response_body.rs` with `read_at` in RAM and on disk, at the end, and after the end. On Linux, confirm that 100 bodies on disk keep no open file (R7, FR-023).
-- [ ] T060 [P] [US3] Implement `RowIndex` and the window in `crates/apiman-tui/src/viewer/index.rs` and `crates/apiman-tui/src/viewer/window.rs` (FR-022, FR-023). Follow the "Row", "Row index", and "Window" rules of R8. The window read adds `longest_pattern` bytes on both sides. Unit tests cover a line above 16 KiB, a cut inside a UTF-8 character, an empty body, and a body without a last line end. Depends on T059.
-- [ ] T061 [P] [US3] Implement the JSON formatter in `crates/apiman-tui/src/viewer/json.rs` with the "Formatted view" rule of R8. It keeps the key order and the exact numbers. It refuses invalid JSON, and also output above 4 times the input (FR-075).
-- [ ] T062 [P] [US3] Implement the search in `crates/apiman-tui/src/viewer/search.rs` with the "Search" rule of R8. It sends progress messages and checks a cancel flag after each chunk. It ignores a match in masked text (FR-024, FR-076). Depends on T059.
-- [ ] T063 [P] [US3] Implement `ResponseStore` in `crates/apiman-tui/src/app/responses.rs` (R7, FR-106 to FR-109). Depends on T059.
+- [X] T059 [P] [US3] Change `crates/apiman-core/src/response.rs`. A body on disk keeps the temporary path and the length, but no open file. Add `read_at` with the rule of `crate-changes.md`. Extend `crates/apiman-core/tests/response_body.rs` with `read_at` in RAM and on disk, at the end, and after the end. On Linux, confirm that 100 bodies on disk keep no open file (R7, FR-023).
+- [X] T060 [P] [US3] Implement `RowIndex` and the window in `crates/apiman-tui/src/viewer/index.rs` and `crates/apiman-tui/src/viewer/window.rs` (FR-022, FR-023). Follow the "Row", "Row index", and "Window" rules of R8. The window read adds `longest_pattern` bytes on both sides. Unit tests cover a line above 16 KiB, a cut inside a UTF-8 character, an empty body, and a body without a last line end. Depends on T059.
+- [X] T061 [P] [US3] Implement the JSON formatter in `crates/apiman-tui/src/viewer/json.rs` with the "Formatted view" rule of R8. It keeps the key order and the exact numbers. It refuses invalid JSON, and also output above 4 times the input (FR-075).
+- [X] T062 [P] [US3] Implement the search in `crates/apiman-tui/src/viewer/search.rs` with the "Search" rule of R8. It sends progress messages and checks a cancel flag after each chunk. It ignores a match in masked text (FR-024, FR-076). Depends on T059.
+- [X] T063 [P] [US3] Implement `ResponseStore` in `crates/apiman-tui/src/app/responses.rs` (R7, FR-106 to FR-109). Depends on T059.
   - Follow `Workspace.results`, `ResponseStore.entries`, `ResponseStore.ram_limit`, and `ResponseStore.total_limit` in `data-model.md`.
   - Follow `StoredResult.result`, `StoredResult.headers`, `StoredResult.body`, and `StoredResult.redactor` in `data-model.md`.
   - The remaining RAM limit is the limit minus the bytes in RAM. Unit tests check the delete order of FR-108.
-- [ ] T064 [US3] Implement the engine thread in `crates/apiman-tui/src/tasks/engine.rs` (R3, R7). Depends on T063.
+- [X] T064 [US3] Implement the engine thread in `crates/apiman-tui/src/tasks/engine.rs` (R3, R7). Depends on T063.
   - The thread has its own current-thread runtime. It receives the session for a run and returns it at the end.
   - Its `StepObserver` puts each response into an `Arc` and sends one message for each step. It never blocks.
   - An animation timer runs only during a run. The progress shows the completed count and the total count (FR-019, FR-092).
   - Log `run_finished` and `step_failed` (FR-046).
-- [ ] T065 [US3] Implement Send (`F5`), run (`F6`), and cancel (`Ctrl+C`) in `crates/apiman-tui/src/app/runs.rs`. Depends on T048 and T064.
+- [X] T065 [US3] Implement Send (`F5`), run (`F6`), and cancel (`Ctrl+C`) in `crates/apiman-tui/src/app/runs.rs`. Depends on T048 and T064.
   - Follow `Workspace.run`, `RunState.kind`, `RunState.completed`, `RunState.total`, `RunState.cancel`, and `RunState.started` in `data-model.md`.
   - Send supplies the open document as the draft and writes no file (FR-069). A folder run uses the saved files and shows the notice of FR-071.
   - A second run command shows a notice (FR-073). During a run, refuse a create, a rename, a delete, an environment change, a reload, and a different collection with a notice (FR-101).

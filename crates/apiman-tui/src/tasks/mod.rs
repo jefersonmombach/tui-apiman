@@ -4,6 +4,7 @@
 //! generation is the current one of its kind (R3). A file operation names its item by the
 //! relative path, because an item id belongs to one scan.
 
+pub mod engine;
 pub mod files;
 
 use std::path::PathBuf;

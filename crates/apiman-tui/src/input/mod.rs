@@ -131,6 +131,9 @@ impl Command {
             Self::DeleteItem => Action::DeleteItem,
             Self::Environment => Action::OpenEnvironment,
             Self::Reveal => Action::Reveal,
+            Self::Send => Action::Send,
+            Self::Run => Action::Run,
+            Self::CancelRun => Action::CancelRun,
         }
     }
 }

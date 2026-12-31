@@ -184,6 +184,12 @@ pub struct AppState {
     /// The protocols of the engine. The editor reads the descriptors from it, and nothing else
     /// reads it.
     pub registry: Arc<ExecutorRegistry>,
+    /// The run in progress. The engine thread has the session and the store during it.
+    pub run: Option<super::runs::RunState>,
+    /// The responses of the last run. `None` during a run and before the first one.
+    pub results: Option<super::responses::ResponseStore>,
+    /// The values that the runs of this session share. It is given to the engine thread for a run.
+    pub session: apiman_engine::session::RunSession,
     generations: [u64; TaskKind::ALL.len()],
 }
 
@@ -215,6 +221,9 @@ impl AppState {
                 std::iter::empty::<&str>(),
                 std::iter::empty::<&str>(),
             ),
+            run: None,
+            results: None,
+            session: apiman_engine::session::RunSession::default(),
             generations: [0; TaskKind::ALL.len()],
         }
     }

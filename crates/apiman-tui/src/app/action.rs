@@ -95,6 +95,12 @@ pub enum Action {
     OpenEnvironment,
     /// Shows or hides the secrets of the open request (F7).
     Reveal,
+    /// Sends the open request with its unsaved edits. It writes no file (F5).
+    Send,
+    /// Runs the selected folder or request, or the whole collection (F6).
+    Run,
+    /// Cancels the run in progress (Ctrl+C). The completed steps keep their results.
+    CancelRun,
     /// A message of a background task. Its generation number decides whether it applies.
     Task {
         kind: TaskKind,
@@ -144,6 +150,10 @@ pub enum TaskEvent {
     },
     /// The names of the environments of the collection.
     Environments { names: Vec<String> },
+    /// A message of the run: the total steps, or a step that ended.
+    RunEvent(apiman_engine::event::RunEvent),
+    /// The run ended. Its session and results come back with the message.
+    RunFinished(super::runs::RunDone),
     /// The item was renamed. An open request is moved to the new path, and its edits stay.
     Renamed {
         collection: Arc<Collection>,
@@ -179,4 +189,6 @@ pub enum Effect {
     Save(crate::tasks::SaveRequest),
     /// Read a request on the blocking pool. Its answer is an `Action::Task`.
     Open(crate::tasks::OpenJob),
+    /// Start a run on its own thread. Its messages are `Action::Task` values.
+    Run(super::runs::RunStart),
 }

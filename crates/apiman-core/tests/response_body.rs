@@ -102,3 +102,112 @@ fn only_the_current_user_can_access_the_file() {
         .unwrap();
     assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
 }
+
+fn read_all_at(body: &ResponseBody, step: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut offset = 0u64;
+    let mut buffer = vec![0u8; step];
+    loop {
+        let count = body.read_at(offset, &mut buffer).unwrap();
+        if count == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buffer[..count]);
+        offset += count as u64;
+    }
+    bytes
+}
+
+#[test]
+fn read_at_gives_the_same_bytes_in_ram_and_on_disk() {
+    let directory = tempfile::tempdir().unwrap();
+    let data: Vec<u8> = (0..=255u8).cycle().take(LIMIT as usize).collect();
+    let in_ram = body(directory.path(), &[&data]);
+    assert!(!in_ram.is_on_disk());
+    let on_disk = body(directory.path(), &[&data, &[1, 2, 3]]);
+    assert!(on_disk.is_on_disk());
+
+    assert_eq!(read_all_at(&in_ram, 100), data);
+    let mut expected = data.clone();
+    expected.extend([1, 2, 3]);
+    assert_eq!(read_all_at(&on_disk, 100), expected);
+    // A read that starts inside the body and crosses the end gives the rest.
+    let mut buffer = [0u8; 10];
+    assert_eq!(on_disk.read_at(LIMIT - 2, &mut buffer).unwrap(), 5);
+    assert_eq!(
+        &buffer[..5],
+        &[(LIMIT - 2) as u8, (LIMIT - 1) as u8, 1, 2, 3]
+    );
+}
+
+#[test]
+fn read_at_at_the_end_and_after_it_gives_zero() {
+    let directory = tempfile::tempdir().unwrap();
+    let in_ram = body(directory.path(), &[b"abc"]);
+    let on_disk = body(directory.path(), &[&[0; 2 * LIMIT as usize]]);
+    let mut buffer = [0u8; 4];
+    for body in [&in_ram, &on_disk] {
+        assert_eq!(body.read_at(body.len(), &mut buffer).unwrap(), 0);
+        assert_eq!(body.read_at(body.len() + 100, &mut buffer).unwrap(), 0);
+    }
+    assert_eq!(in_ram.read_at(2, &mut buffer).unwrap(), 1);
+    assert_eq!(buffer[0], b'c');
+}
+
+#[test]
+fn read_at_an_empty_body_and_an_empty_buffer_give_zero() {
+    let directory = tempfile::tempdir().unwrap();
+    let empty = body(directory.path(), &[]);
+    assert!(empty.is_empty());
+    assert_eq!(empty.read_at(0, &mut [0u8; 8]).unwrap(), 0);
+    let text = body(directory.path(), &[b"abc"]);
+    assert_eq!(text.read_at(0, &mut []).unwrap(), 0);
+}
+
+#[test]
+fn read_at_reads_the_whole_body_in_small_steps() {
+    let directory = tempfile::tempdir().unwrap();
+    let chunks: Vec<Vec<u8>> = (0..40).map(|n| vec![n as u8; 97]).collect();
+    let slices: Vec<&[u8]> = chunks.iter().map(Vec::as_slice).collect();
+    let on_disk = body(directory.path(), &slices);
+    assert!(on_disk.is_on_disk());
+    assert_eq!(read_all_at(&on_disk, 1), chunks.concat());
+    assert_eq!(read_all_at(&on_disk, 4096), chunks.concat());
+}
+
+#[test]
+fn a_body_that_is_gone_gives_an_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let on_disk = body(directory.path(), &[&[0; 2 * LIMIT as usize]]);
+    fs::remove_dir_all(directory.path()).unwrap();
+    let error = on_disk.read_at(0, &mut [0u8; 8]).unwrap_err();
+    assert_eq!(error.key(), "error.file.not_found");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hundred_bodies_on_disk_keep_no_open_file() {
+    // Other tests run in parallel in this process, so only the descriptors that point into this
+    // test's own directory are counted.
+    fn open_files_in(directory: &Path) -> usize {
+        fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter_map(|entry| fs::read_link(entry.path()).ok())
+            .filter(|target| target.starts_with(directory))
+            .count()
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let bodies: Vec<ResponseBody> = (0..100)
+        .map(|_| body(directory.path(), &[&[0; 2 * LIMIT as usize]]))
+        .collect();
+    assert!(bodies.iter().all(ResponseBody::is_on_disk));
+    assert_eq!(files(directory.path()), 100);
+    assert_eq!(
+        open_files_in(directory.path()),
+        0,
+        "a body on disk keeps a file open"
+    );
+    drop(bodies);
+    assert_eq!(files(directory.path()), 0);
+}

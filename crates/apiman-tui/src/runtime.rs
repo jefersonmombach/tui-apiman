@@ -118,6 +118,8 @@ where
     } = context;
     let mut frames = 0;
     let mut animation: Option<Interval> = None;
+    // The thread of the run in progress. The exit waits for it.
+    let mut run_waiter: Option<tokio::task::JoinHandle<()>> = None;
     tokio::pin!(shutdown);
 
     draw(terminal, state, catalog, theme, cache, &mut frames)?;
@@ -175,10 +177,18 @@ where
             for effect in result.effects {
                 match effect {
                     Effect::Quit => {
+                        // The run was cancelled, so its thread ends soon. The store is dropped in
+                        // that thread, before the terminal is restored (SC-014).
+                        if let Some(waiter) = run_waiter.take() {
+                            let _ = waiter.await;
+                        }
                         return Ok(Summary {
                             exit: Exit::Quit,
                             frames,
                         });
+                    }
+                    Effect::Run(start) => {
+                        run_waiter = crate::tasks::engine::start(jobs, start);
                     }
                     Effect::Files(job) => files::spawn(jobs, job),
                     Effect::Open(job) => files::spawn_open(jobs, job),
@@ -260,6 +270,8 @@ fn log_task(state: &mut AppState, catalog: &I18nCatalog, action: &Action) {
         | TaskEvent::Environments { .. }
         | TaskEvent::Saved { .. }
         | TaskEvent::SaveFailed(_) => None,
+        TaskEvent::RunEvent(_) => None,
+        TaskEvent::RunFinished(done) => done.log_entry(),
     };
     if let Some((event, values)) = entry
         && let Some(message) = state.logger.record(event, &values, &state.redactor)

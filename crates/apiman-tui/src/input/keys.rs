@@ -59,6 +59,9 @@ pub enum Command {
     DeleteItem,
     Environment,
     Reveal,
+    Send,
+    Run,
+    CancelRun,
 }
 
 /// Where a key works.
@@ -454,6 +457,27 @@ pub const BINDINGS: &[Binding] = &[
         context: Context::Global,
         command: Command::Reveal,
         help_key: "tui.action.reveal",
+    },
+    Binding {
+        code: KeyCode::F(5),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Global,
+        command: Command::Send,
+        help_key: "tui.action.send",
+    },
+    Binding {
+        code: KeyCode::F(6),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Global,
+        command: Command::Run,
+        help_key: "tui.action.run",
+    },
+    Binding {
+        code: KeyCode::Char('c'),
+        modifiers: KeyModifiers::CONTROL,
+        context: Context::Global,
+        command: Command::CancelRun,
+        help_key: "tui.action.cancel_run",
     },
 ];
 

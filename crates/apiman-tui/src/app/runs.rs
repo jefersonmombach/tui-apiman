@@ -1,0 +1,341 @@
+//! Send (F5), run (F6), and cancel (Ctrl+C) (R3, R7, FR-020, FR-069 to FR-073, FR-101).
+//!
+//! `update` starts a run and reads its messages. It does no I/O: the run goes to the engine thread
+//! through an effect, and the thread sends its messages back as actions.
+
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use apiman_core::collection::{Collection, IndexItem, ItemId, RequestDocument};
+use apiman_engine::cancel::CancelToken;
+use apiman_engine::event::RunEvent;
+use apiman_engine::options::{RunOptions, RunTarget};
+use apiman_engine::registry::ExecutorRegistry;
+use apiman_engine::report::{Message, RunStatus};
+use apiman_engine::session::RunSession;
+
+use super::state::{AppState, TaskKind};
+use super::update::Update;
+use crate::log::Level;
+use crate::tasks::engine::RunOutcome;
+
+/// The total of the kept bodies of a folder run or a collection run (FR-107). It is the default
+/// until the preference is read.
+pub const RUN_TOTAL_LIMIT: u64 = 200 * 1024 * 1024;
+
+/// The kinds of run. Send runs the open request with its unsaved edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunKind {
+    Send,
+    Folder,
+    Collection,
+    Request,
+}
+
+/// The run in progress. It exists only while the engine thread runs.
+#[derive(Debug)]
+pub struct RunState {
+    pub kind: RunKind,
+    pub completed: usize,
+    pub total: usize,
+    pub cancel: CancelToken,
+    pub started: Instant,
+}
+
+/// What the engine thread needs for one run.
+pub struct RunRequest {
+    pub generation: u64,
+    pub registry: Arc<ExecutorRegistry>,
+    pub collection: Arc<Collection>,
+    pub target: RunTarget,
+    /// The open document, for Send. It replaces the file of a request target (FR-069).
+    pub draft: Option<RequestDocument>,
+    pub options: RunOptions,
+    pub session: RunSession,
+    pub cancel: CancelToken,
+    pub total_limit: Option<u64>,
+}
+
+/// A run for the runtime. The runtime takes the request out once. The slot makes the effect
+/// comparable and cloneable, which the effect type needs.
+#[derive(Clone)]
+pub struct RunStart(Arc<Mutex<Option<Box<RunRequest>>>>);
+
+impl RunStart {
+    pub fn new(request: RunRequest) -> Self {
+        Self(Arc::new(Mutex::new(Some(Box::new(request)))))
+    }
+
+    /// The request, the first time only.
+    pub fn take(&self) -> Option<Box<RunRequest>> {
+        self.0.lock().ok()?.take()
+    }
+}
+
+impl std::fmt::Debug for RunStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RunStart")
+    }
+}
+
+impl PartialEq for RunStart {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for RunStart {}
+
+/// The end of a run. The outcome has the store, which is not cloneable, so the task event shares
+/// it through a slot that the update takes out once.
+#[derive(Clone)]
+pub struct RunDone(Arc<Mutex<Option<RunOutcome>>>);
+
+impl RunDone {
+    pub fn new(outcome: RunOutcome) -> Self {
+        Self(Arc::new(Mutex::new(Some(outcome))))
+    }
+
+    pub fn take(&self) -> Option<RunOutcome> {
+        self.0.lock().ok()?.take()
+    }
+}
+
+impl RunDone {
+    /// The log entry of the end of the run. The outcome stays in the slot.
+    pub fn log_entry(&self) -> Option<(&'static str, Vec<(&'static str, String)>)> {
+        let guard = self.0.lock().ok()?;
+        let outcome = guard.as_ref()?;
+        Some(match &outcome.report {
+            Ok(report) => (
+                "run_finished",
+                vec![
+                    ("status", format!("{:?}", report.status).to_lowercase()),
+                    ("steps", report.steps.len().to_string()),
+                ],
+            ),
+            Err(error) => ("run_failed", vec![("error", error.key().to_owned())]),
+        })
+    }
+}
+
+impl std::fmt::Debug for RunDone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RunDone")
+    }
+}
+
+/// Starts a Send of the open request.
+pub fn send(state: &mut AppState, result: &mut Update) {
+    let open = state
+        .workspace
+        .as_ref()
+        .and_then(|workspace| workspace.open.as_ref())
+        .map(|open| (open.path.clone(), open.document.clone()));
+    let Some((path, document)) = open else {
+        result.changed = true;
+        state.set_status(
+            Level::Warning,
+            Message::new("tui.notice.send_no_request", Vec::new()),
+        );
+        return;
+    };
+    let Some(id) = state
+        .workspace
+        .as_ref()
+        .and_then(|w| id_of(w.collection.items(), &path))
+    else {
+        return;
+    };
+    start(
+        state,
+        result,
+        RunKind::Send,
+        RunTarget::Request(id),
+        Some(document),
+    );
+}
+
+/// Starts a run of the selected item, or of the whole collection when no item is selected (F6).
+pub fn run(state: &mut AppState, result: &mut Update) {
+    let selected = state
+        .workspace
+        .as_ref()
+        .and_then(|w| w.tree.selected_row())
+        .map(|row| (row.path.clone(), row.kind));
+    let collection_has_open_edits = state
+        .workspace
+        .as_ref()
+        .and_then(|w| w.open.as_ref())
+        .is_some_and(|open| open.document.is_modified());
+    let (kind, target) = match selected {
+        None => (RunKind::Collection, RunTarget::Collection),
+        Some((path, kind)) => {
+            let Some(id) = state
+                .workspace
+                .as_ref()
+                .and_then(|w| id_of(w.collection.items(), &path))
+            else {
+                return;
+            };
+            match kind {
+                apiman_core::collection::ItemKind::Folder => {
+                    (RunKind::Folder, RunTarget::Folder(id))
+                }
+                apiman_core::collection::ItemKind::Request => {
+                    (RunKind::Request, RunTarget::Request(id))
+                }
+            }
+        }
+    };
+    let started = start(state, result, kind, target, None);
+    // A folder run or a collection run uses the saved files, so the user must know about the edits
+    // of the open request (FR-071).
+    if started && matches!(kind, RunKind::Folder | RunKind::Collection) && collection_has_open_edits
+    {
+        state.set_status(
+            Level::Warning,
+            Message::new("tui.notice.run_saved_only", Vec::new()),
+        );
+    }
+}
+
+/// Cancels the run in progress. The completed steps keep their results (FR-020).
+pub fn cancel(state: &mut AppState, result: &mut Update) {
+    if let Some(run) = &state.run {
+        run.cancel.cancel();
+        result.changed = true;
+        state.set_status(
+            Level::Info,
+            Message::new("tui.notice.run_cancelling", Vec::new()),
+        );
+    }
+}
+
+/// Cancels the run without a message. The exit path uses it (SC-014).
+pub fn cancel_for_exit(state: &AppState) {
+    if let Some(run) = &state.run {
+        run.cancel.cancel();
+    }
+}
+
+/// Starts a run unless another one is active or a file job runs. It returns `true` when the run
+/// starts.
+fn start(
+    state: &mut AppState,
+    result: &mut Update,
+    kind: RunKind,
+    target: RunTarget,
+    draft: Option<RequestDocument>,
+) -> bool {
+    result.changed = true;
+    if state.run.is_some() {
+        // A second run command does not stop the active run (FR-073).
+        state.set_status(
+            Level::Warning,
+            Message::new("tui.notice.run_active", Vec::new()),
+        );
+        return false;
+    }
+    if state.busy {
+        state.set_status(Level::Warning, Message::new("tui.error.busy", Vec::new()));
+        return false;
+    }
+    let Some(workspace) = state.workspace.as_ref() else {
+        return false;
+    };
+    let collection = Arc::clone(&workspace.collection);
+    let options = RunOptions {
+        environment: workspace.environment.clone(),
+        ..RunOptions::default()
+    };
+    let total_limit = if kind == RunKind::Send {
+        None
+    } else {
+        Some(RUN_TOTAL_LIMIT)
+    };
+    let generation = state.begin_task(TaskKind::Run);
+    let cancel = CancelToken::new();
+    state.run = Some(RunState {
+        kind,
+        completed: 0,
+        total: 0,
+        cancel: cancel.clone(),
+        started: Instant::now(),
+    });
+    // The results of the last run are deleted when a new run starts (FR-077).
+    state.results = None;
+    state.busy = true;
+    let session = std::mem::take(&mut state.session);
+    result
+        .effects
+        .push(super::action::Effect::Run(RunStart::new(RunRequest {
+            generation,
+            registry: Arc::clone(&state.registry),
+            collection,
+            target,
+            draft,
+            options,
+            session,
+            cancel,
+            total_limit,
+        })));
+    true
+}
+
+/// A message of the engine thread: the total steps, or one step that ended.
+pub fn on_event(state: &mut AppState, event: RunEvent) {
+    let Some(run) = state.run.as_mut() else {
+        return;
+    };
+    match event {
+        RunEvent::RunStarted { total_steps } => run.total = total_steps,
+        RunEvent::StepFinished { .. } => run.completed += 1,
+        _ => return,
+    }
+    let text = [
+        ("completed", run.completed.to_string()),
+        ("total", run.total.to_string()),
+    ];
+    state.set_status(
+        Level::Info,
+        Message::new("tui.notice.run_progress", text.to_vec()),
+    );
+}
+
+/// The end of the engine thread. The session and the store come back, and the status tells the
+/// outcome.
+pub fn on_finished(state: &mut AppState, done: RunDone) {
+    state.run = None;
+    state.busy = false;
+    let Some(outcome) = done.take() else {
+        state.set_status(Level::Error, Message::new("error.run.panicked", Vec::new()));
+        return;
+    };
+    state.session = outcome.session;
+    state.results = Some(outcome.store);
+    match outcome.report {
+        Ok(report) => {
+            let (level, key) = match report.status {
+                RunStatus::Passed => (Level::Info, "tui.notice.run_passed"),
+                RunStatus::Failed => (Level::Warning, "tui.notice.run_failed"),
+                RunStatus::Cancelled => (Level::Warning, "tui.notice.run_cancelled"),
+            };
+            state.set_status(level, Message::new(key, Vec::new()));
+        }
+        Err(error) => {
+            state.set_status(Level::Error, Message::new(error.key(), Vec::new()));
+        }
+    }
+}
+
+/// The ID of the item at a path, found in the index.
+fn id_of(items: &[IndexItem], path: &std::path::Path) -> Option<ItemId> {
+    items.iter().find_map(|item| {
+        if item.path.as_path() == path {
+            Some(item.id)
+        } else {
+            id_of(&item.children, path)
+        }
+    })
+}

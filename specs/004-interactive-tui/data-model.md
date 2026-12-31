@@ -136,7 +136,8 @@ After "save" in the last dialog, the waiting action continues only when the save
 
 | `StoredResult` field | Type | Rule |
 |----------------------|------|------|
-| `result` | `StepResult` | Redacted and sanitized |
+| `index` | number | The position of the step in the run. Added on 2026-12-31: it links a stored body to the report step. |
+| `result` | `StepResult` | Redacted and sanitized. A run in progress holds only the status; the report is put in place when the run ends. |
 | `headers` | names and values | The real values, for copy and reveal |
 | `body` | `Kept`, `Removed`, or `None` | `Removed` shows a notice. `None` means that no response exists. |
 | `redactor` | `Redactor` | The secrets of the session after this step |

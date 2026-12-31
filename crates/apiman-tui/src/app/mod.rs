@@ -6,6 +6,8 @@ mod collection;
 pub mod dialog;
 pub mod editor;
 pub mod manage;
+pub mod responses;
+pub mod runs;
 mod save;
 mod state;
 pub mod tree;
