@@ -372,7 +372,7 @@ fn a_create_without_a_collection_says_so() {
     state.registry = Arc::new(fake::registry());
     update(&mut state, Action::NewRequest);
     let status = state.status.expect("a notice is shown");
-    assert_eq!(status.message.key, "tui.error.no_collection");
+    assert_eq!(status.message.key, "tui.error.create_without_collection");
     assert!(
         state.name_draft.is_none(),
         "no prompt opens without a collection"
