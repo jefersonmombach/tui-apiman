@@ -141,6 +141,7 @@ jobs:
           persist-credentials: false
       # The scripts in .specify come from Spec Kit.
       - run: git ls-files -z '*.sh' ':!.specify' | xargs -0 shellcheck -s sh
+      - run: scripts/tests/check_packages_test.sh
 
   license:
     runs-on: ubuntu-24.04
