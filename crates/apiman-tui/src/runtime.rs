@@ -17,6 +17,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::time::{Interval, interval, timeout};
 
 use crate::app::{Action, AppState, Effect, Overlay, SaveFailure, TaskEvent, TextEdit, update};
+use crate::external_editor;
 use crate::input::keys::Context;
 use crate::input::{Input, Routed, convert, route};
 use crate::log::Level;
@@ -61,6 +62,15 @@ pub struct LoopContext<'a> {
     pub jobs: &'a UnboundedSender<Action>,
 }
 
+/// Maps an input to an action. A mouse event uses the regions of the last frame, and the other
+/// events use the key table.
+fn input_action(input: &Input, state: &AppState, cache: &LayoutCache) -> Option<Action> {
+    match input {
+        Input::Mouse(event) => crate::input::mouse::action(*event, state, cache),
+        other => action_for(other, state),
+    }
+}
+
 /// Maps an input to an action. The contexts are the open panel or dialog, then the global keys.
 pub fn action_for(input: &Input, state: &AppState) -> Option<Action> {
     if let Input::Resize = input {
@@ -73,10 +83,15 @@ pub fn action_for(input: &Input, state: &AppState) -> Option<Action> {
                 .open
                 .as_ref()
                 .is_some_and(|open| open.input.is_some())
-    });
+    }) || state
+        .response
+        .as_ref()
+        .is_some_and(|view| view.search_input.is_some())
+        || state.git.as_ref().is_some_and(|panel| panel.editing);
     let focus = Context::Panel(state.focus);
     let contexts: &[Context] = match state.overlay {
         Some(Overlay::Preferences) => &[Context::Form, Context::Global],
+        Some(Overlay::Help) => &[Context::Help, Context::Global],
         // The prompt for a folder is a text field, so its keys edit the text.
         Some(Overlay::PathInput) => &[Context::TextField, Context::Global],
         // The name prompt edits its text first, then the protocol choice of the dialog.
@@ -121,6 +136,10 @@ where
     // The thread of the run in progress. The exit waits for it.
     let mut run_waiter: Option<tokio::task::JoinHandle<()>> = None;
     tokio::pin!(shutdown);
+    // The mouse capture was started with the preference, and it follows the preference after.
+    let mut mouse_on = state.preferences.mouse;
+    // The native clipboard lives until the exit, because it supplies the text on some systems.
+    let mut native = crate::clipboard::Native::default();
 
     draw(terminal, state, catalog, theme, cache, &mut frames)?;
     loop {
@@ -147,7 +166,7 @@ where
                 return Ok(Summary { exit: Exit::Signal, frames });
             }
             next = next_item(&mut inputs) => match next {
-                Some(input) => pending.extend(action_for(&input, state)),
+                Some(input) => pending.extend(input_action(&input, state, cache)),
                 None => input_closed = true,
             },
             Some(action) = tasks.recv() => pending.push(action),
@@ -157,7 +176,7 @@ where
         // Handle every event that is already waiting, without waiting for more.
         loop {
             match timeout(Duration::ZERO, next_item(&mut inputs)).await {
-                Ok(Some(input)) => pending.extend(action_for(&input, state)),
+                Ok(Some(input)) => pending.extend(input_action(&input, state, cache)),
                 Ok(None) => {
                     input_closed = true;
                     break;
@@ -190,6 +209,63 @@ where
                     Effect::Run(start) => {
                         run_waiter = crate::tasks::engine::start(jobs, start);
                     }
+                    Effect::External(edit) => {
+                        // The terminal is given back while the editor runs. The loop is blocked
+                        // meanwhile, so no key is read by the workspace. The directory of the text
+                        // is removed when the editor ends, in every case.
+                        terminal::suspend_workspace();
+                        let outcome = external_editor::command(
+                            std::env::var("VISUAL").ok().as_deref(),
+                            std::env::var("EDITOR").ok().as_deref(),
+                        )
+                        .and_then(|command| {
+                            external_editor::edit(&edit.text, edit.suffix, &command, &dirs.tmp())
+                        });
+                        if let Err(error) = &outcome {
+                            state.logger.record(
+                                "editor_failed",
+                                &[("reason", error.key().to_owned())],
+                                &state.redactor,
+                            );
+                        }
+                        if let Err(error) = terminal::resume_workspace() {
+                            state.logger.record(
+                                "terminal_failed",
+                                &[("detail", error.to_string())],
+                                &state.redactor,
+                            );
+                        }
+                        let _ = terminal.clear();
+                        queue.push_back(Action::ExternalEdited {
+                            path: edit.path,
+                            outcome,
+                        });
+                    }
+                    Effect::Clipboard(copy) => {
+                        let outcome = match copy.method {
+                            crate::clipboard::Method::Native => native.write(&copy.text),
+                            crate::clipboard::Method::Osc52(wrap) => {
+                                crate::clipboard::write_osc52(&mut io::stdout(), &copy.text, wrap)
+                                    .map_err(|error| error.to_string())
+                            }
+                            crate::clipboard::Method::Blocked => Ok(()),
+                        };
+                        if let Err(detail) = outcome {
+                            // The text is never logged, only the reason of the failure.
+                            state.logger.record(
+                                "clipboard_failed",
+                                &[("detail", detail.clone())],
+                                &state.redactor,
+                            );
+                            state.set_status(
+                                Level::Error,
+                                Message::new("tui.error.clipboard", Vec::new()),
+                            );
+                        }
+                    }
+                    Effect::Load(slot) => crate::tasks::viewer::spawn_load(jobs, slot),
+                    Effect::Search(slot) => crate::tasks::viewer::spawn_search(jobs, slot),
+                    Effect::Git(slot) => crate::tasks::git::spawn(jobs, slot),
                     Effect::Files(job) => files::spawn(jobs, job),
                     Effect::Open(job) => files::spawn_open(jobs, job),
                     Effect::Save(request) => {
@@ -211,6 +287,16 @@ where
                         queue.push_back(Action::PreferencesSaved(failure));
                     }
                 }
+            }
+        }
+        if state.preferences.mouse != mouse_on {
+            mouse_on = state.preferences.mouse;
+            if let Err(error) = crate::terminal::set_mouse_capture(mouse_on) {
+                state.logger.record(
+                    "mouse_failed",
+                    &[("detail", error.to_string())],
+                    &state.redactor,
+                );
             }
         }
         if changed {
@@ -270,7 +356,26 @@ fn log_task(state: &mut AppState, catalog: &I18nCatalog, action: &Action) {
         | TaskEvent::Environments { .. }
         | TaskEvent::Saved { .. }
         | TaskEvent::SaveFailed(_) => None,
-        TaskEvent::RunEvent(_) => None,
+        TaskEvent::GitFinished(outcome) => match &outcome.error {
+            Some(message) => Some((
+                "git_failed",
+                vec![
+                    ("action", outcome.op.name().to_owned()),
+                    ("error", message.translate(catalog)),
+                ],
+            )),
+            None => Some((
+                "git_finished",
+                vec![
+                    ("action", outcome.op.name().to_owned()),
+                    ("duration_ms", outcome.duration_ms.to_string()),
+                ],
+            )),
+        },
+        TaskEvent::RunEvent(_)
+        | TaskEvent::Loaded(_)
+        | TaskEvent::SearchProgress(_)
+        | TaskEvent::SearchFinished(_) => None,
         TaskEvent::RunFinished(done) => done.log_entry(),
     };
     if let Some((event, values)) = entry

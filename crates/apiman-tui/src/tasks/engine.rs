@@ -195,7 +195,7 @@ impl StepObserver for StoreObserver {
             error: None,
         };
         let (headers, body) = match response {
-            Some(response) => (response.headers, BodyState::Kept(response.body)),
+            Some(response) => (response.headers, BodyState::Kept(Arc::new(response.body))),
             None => (Vec::new(), BodyState::None),
         };
         self.store.push(StoredResult {

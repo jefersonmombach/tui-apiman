@@ -12,8 +12,8 @@ use apiman_engine::report::{StepResult, StepStatus};
 
 /// The body of one stored step.
 pub enum BodyState {
-    /// The bytes, in RAM or on disk.
-    Kept(ResponseBody),
+    /// The bytes, in RAM or on disk. The viewer reads them on another thread, so they are shared.
+    Kept(Arc<ResponseBody>),
     /// Removed to keep the total limit. The result stays, and the screen shows a notice.
     Removed,
     /// The step had no response.
@@ -182,7 +182,7 @@ mod tests {
                 error: None,
             },
             headers: vec![("x-name".to_owned(), name.to_owned())],
-            body: BodyState::Kept(body(size, DEFAULT_RAM_LIMIT)),
+            body: BodyState::Kept(Arc::new(body(size, DEFAULT_RAM_LIMIT))),
             redactor: redactor(),
         }
     }
@@ -262,7 +262,7 @@ mod tests {
         let mut writer = ResponseBodyWriter::new(0, Some(directory.path()));
         writer.write_chunk(&[0; 50]).unwrap();
         store.push(StoredResult {
-            body: BodyState::Kept(writer.finish().unwrap()),
+            body: BodyState::Kept(Arc::new(writer.finish().unwrap())),
             ..step("disk", StepStatus::Passed, 0)
         });
         assert_eq!(store.ram_left(), 70);

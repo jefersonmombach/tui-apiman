@@ -63,9 +63,12 @@ fn direct_dependencies_match_the_plan() {
     let expected = BTreeSet::from([
         "apiman-core",
         "apiman-engine",
+        "arboard",
+        "base64",
         "crossterm",
         "futures-core",
         "ratatui",
+        "tempfile",
         "tokio",
         "unicode-segmentation",
         "unicode-width",

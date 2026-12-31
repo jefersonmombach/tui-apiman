@@ -7,11 +7,14 @@ rust-version.workspace = true
 [dependencies]
 apiman-core.workspace = true
 apiman-engine.workspace = true
+arboard.workspace = true
+base64.workspace = true
 crossterm.workspace = true
 futures-core.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "signal"] }
 ratatui.workspace = true
 unicode-segmentation.workspace = true
+tempfile.workspace = true
 unicode-width.workspace = true
 
 [lints]

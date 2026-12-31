@@ -140,7 +140,7 @@ mod keys {
                 KeyModifiers::NONE,
                 &[Context::Panel(Focus::Response)]
             ),
-            None
+            Some(Command::ResponseMove(1))
         );
         assert_eq!(
             find(

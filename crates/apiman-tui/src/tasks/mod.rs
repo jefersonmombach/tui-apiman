@@ -6,6 +6,8 @@
 
 pub mod engine;
 pub mod files;
+pub mod git;
+pub mod viewer;
 
 use std::path::PathBuf;
 

@@ -35,7 +35,7 @@ The keys in this table work in all contexts, also in a text field. There is one 
 | `F1` | Open the help overlay |
 | `F5`, `Ctrl+Enter` | Send the open request |
 | `F6` | Run the selected folder. Without a folder, run the collection. |
-| `Ctrl+C` | Cancel the active run, search, or Git action |
+| `Ctrl+C` | Cancel the operation of the panel that has the focus first, such as a search in the response. If that panel has none, cancel the active run or Git action |
 | `Ctrl+S` | Save the open request |
 | `Ctrl+E` | Edit the body in the external text editor |
 | `Ctrl+G` | Open or close the Git panel |

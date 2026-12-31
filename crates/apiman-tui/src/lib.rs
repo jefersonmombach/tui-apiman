@@ -145,6 +145,8 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
     let _ = collection_path;
 
     let mut state = AppState::new(preferences.clone());
+    // The clipboard facts are read once, before the loop, so a copy never waits for a process.
+    state.clipboard_env = crate::clipboard::environment_from_process();
     state.registry = registry;
     // The permanent warning of `--insecure` stays in the status bar (FR-054).
     state.tls_check_off = options.tls.allow_insecure_tls;

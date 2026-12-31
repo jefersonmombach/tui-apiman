@@ -10,6 +10,7 @@ use super::layout::{HitTarget, LayoutCache, centered};
 use super::theme::Theme;
 use crate::app::Dialog;
 use crate::text;
+use unicode_width::UnicodeWidthStr;
 
 /// The width and the height of a dialog, before the screen cuts them.
 const WIDTH: u16 = 52;
@@ -44,8 +45,16 @@ pub fn draw(
     frame.render_widget(Paragraph::new(content).wrap(Wrap { trim: true }), text_area);
 
     let mut spans = Vec::new();
+    let mut column = 0u16;
     for (index, choice) in dialog.kind.choices().iter().enumerate() {
         let label = format!(" {} ", catalog.get(choice.key()));
+        let width = u16::try_from(label.width()).unwrap_or(u16::MAX);
+        // Each button is a click target, so a click on it chooses it, as the key does.
+        cache.push(
+            Rect::new(choice_area.x + column, choice_area.y, width, 1),
+            HitTarget::Button(index),
+        );
+        column = column.saturating_add(width).saturating_add(1);
         let style = if index == dialog.selected {
             theme.selected()
         } else {

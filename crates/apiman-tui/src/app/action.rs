@@ -6,8 +6,9 @@ use std::sync::Arc;
 use apiman_core::collection::{Collection, RequestDocument};
 use apiman_engine::report::Message;
 
+use super::Slot;
 use super::dialog::DialogKind;
-use super::state::{Overlay, TaskKind};
+use super::state::{Focus, Overlay, TaskKind};
 use crate::preferences::Preferences;
 
 /// Something that the user or a background task did.
@@ -101,6 +102,65 @@ pub enum Action {
     Run,
     /// Cancels the run in progress (Ctrl+C). The completed steps keep their results.
     CancelRun,
+    /// Moves to the previous or the next tab of the response panel.
+    ResponseTab(isize),
+    /// Moves the response list cursor, the selected row of a tab, or the top of the response text.
+    ResponseMove(isize),
+    /// Moves the body by a page.
+    ResponsePage(isize),
+    /// Shows or hides the list of results of the run.
+    ResponseList,
+    /// Opens the result under the cursor of the list.
+    ResponseOpen,
+    /// Switches the body between the raw view and the formatted view (`v`).
+    ResponseMode,
+    /// Opens the search box of the response body (`/`).
+    ResponseSearch,
+    /// Copies the selected value, header, or full body (`y`).
+    Copy,
+    /// Copies the visible rows of the response body (`Y`).
+    CopyRows,
+    /// Opens the selected multiline text in the external editor (Ctrl+E).
+    ExternalEdit,
+    /// Opens or closes the Git panel (Ctrl+G).
+    GitToggle,
+    /// Reads the status again (`r` in the panel).
+    GitRefresh,
+    /// Moves the selection of the file list by some rows.
+    GitMove(isize),
+    /// Selects a row of the file list, as a click does.
+    GitSelect(usize),
+    /// Stages the selected file, or unstages it (`s`).
+    GitStage,
+    /// Starts the edit of the commit message (`c`).
+    GitEdit,
+    /// Creates the commit with the message (F10).
+    GitCommit,
+    /// Pulls the remote branch (`p`).
+    GitPull,
+    /// Pushes the current branch (`P`).
+    GitPush,
+    /// Scrolls the diff by some rows.
+    GitScroll(isize),
+    /// The external editor ended. The text is the new value, or the error leaves the old one.
+    ExternalEdited {
+        path: String,
+        outcome: Result<String, crate::external_editor::EditorError>,
+    },
+    /// Moves to the next or the previous match (`n` and `N`).
+    ResponseMatch(isize),
+    /// Scrolls the help overlay by some rows.
+    HelpMove(isize),
+    /// Moves the focus to a panel, as a click on it does.
+    FocusPanel(Focus),
+    /// Selects the row of the collection tree, and opens it or opens and closes it as Enter does.
+    TreeClick(usize),
+    /// Chooses the tab of the response panel at this position.
+    ResponseTabAt(usize),
+    /// Chooses the button of the dialog at this position, and does what its key does.
+    DialogChoose(usize),
+    /// Chooses the field of the open request at this position, and starts its edit as Enter does.
+    EditorClick(usize),
     /// A message of a background task. Its generation number decides whether it applies.
     Task {
         kind: TaskKind,
@@ -154,6 +214,14 @@ pub enum TaskEvent {
     RunEvent(apiman_engine::event::RunEvent),
     /// The run ended. Its session and results come back with the message.
     RunFinished(super::runs::RunDone),
+    /// A window of the response body is loaded.
+    Loaded(Box<crate::tasks::viewer::Loaded>),
+    /// A Git action ended, with the status after it.
+    GitFinished(Box<crate::tasks::git::GitOutcome>),
+    /// The search has passed this many bytes.
+    SearchProgress(u64),
+    /// The search ended. `None` means it was cancelled.
+    SearchFinished(Option<crate::viewer::search::Found>),
     /// The item was renamed. An open request is moved to the new path, and its edits stay.
     Renamed {
         collection: Arc<Collection>,
@@ -191,4 +259,14 @@ pub enum Effect {
     Open(crate::tasks::OpenJob),
     /// Start a run on its own thread. Its messages are `Action::Task` values.
     Run(super::runs::RunStart),
+    /// Writes the text to the clipboard between two frames.
+    Clipboard(crate::clipboard::Copy),
+    /// Runs the external editor with the terminal in its normal mode.
+    External(crate::external_editor::ExternalEdit),
+    /// Runs one Git action on the blocking pool.
+    Git(Slot<crate::tasks::git::GitJob>),
+    /// Read a window of a response body on the blocking pool.
+    Load(super::slot::Slot<crate::tasks::viewer::LoadJob>),
+    /// Search a response body on the blocking pool.
+    Search(super::slot::Slot<crate::tasks::viewer::SearchJob>),
 }

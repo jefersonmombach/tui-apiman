@@ -4,11 +4,13 @@
 pub mod dialog;
 pub mod editor;
 pub mod environment;
+pub mod git;
 pub mod help;
 pub mod layout;
 pub mod log_viewer;
 pub mod preferences_form;
 pub mod prompt;
+pub mod response;
 pub mod status_bar;
 pub mod theme;
 pub mod tree;
@@ -67,7 +69,12 @@ pub fn draw(
         (areas.request, Focus::Editor, "tui.panel.request"),
         (areas.response, Focus::Response, "tui.panel.response"),
     ];
+    // The Git panel takes the place of the request and response panels while it is open.
+    let git_open = state.git.is_some();
     for (area, panel, title_key) in panels {
+        if git_open && panel != Focus::Tree {
+            continue;
+        }
         let focused = state.focus == panel;
         let title = panel_title(state, catalog, panel, title_key);
         let block = theme.panel(&title, focused);
@@ -84,11 +91,25 @@ pub fn draw(
                 &state.redactor,
                 catalog,
                 theme,
+                cache,
             );
         }
         if panel == Focus::Editor {
-            editor::draw(frame, inner, state, catalog, theme);
+            editor::draw(frame, inner, state, catalog, theme, cache);
         }
+        if panel == Focus::Response {
+            response::draw(frame, inner, state, catalog, theme, cache);
+        }
+    }
+    if git_open {
+        git::draw(
+            frame,
+            areas.request.union(areas.response),
+            state,
+            catalog,
+            theme,
+            cache,
+        );
     }
     status_bar::draw(frame, areas.status, state, catalog, theme);
     draw_overlay(frame, area, state, catalog, theme, cache);
@@ -131,7 +152,7 @@ fn draw_overlay(
             log_viewer::draw(frame, area, &state.logger, catalog, theme);
             cache.push(area, HitTarget::ScrollArea);
         }
-        Some(Overlay::Help) => help::draw(frame, area, catalog, theme, cache),
+        Some(Overlay::Help) => help::draw(frame, area, state.help_scroll, catalog, theme, cache),
         Some(Overlay::PathInput) => {
             if let Some(input) = &state.path_input {
                 let title = catalog.get("tui.prompt.collection.title");

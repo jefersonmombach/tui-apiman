@@ -63,6 +63,8 @@ pub struct Spawn<'a> {
     pub timeout: Duration,
     /// The bytes that each output stream can keep.
     pub output_limit: u64,
+    /// A cancel that stops the process with the same steps as the timeout (FR-085).
+    pub cancel: Option<&'a super::GitCancel>,
 }
 
 /// The result of a process that ended in time.
@@ -127,6 +129,12 @@ pub fn run(spawn: Spawn<'_>) -> Result<Finished, CoreError> {
                     detail: error.to_string(),
                 }));
             }
+        }
+        if spawn.cancel.is_some_and(super::GitCancel::is_cancelled) {
+            stop(&mut child);
+            return Err(CoreError::Git(GitError::Cancelled {
+                command: command_name,
+            }));
         }
         if started.elapsed() >= spawn.timeout {
             stop(&mut child);

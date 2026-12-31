@@ -63,6 +63,7 @@ pub enum HitTarget {
     Panel(Focus),
     TreeRow(usize),
     Tab(usize),
+    ResponseTab(usize),
     Field(usize),
     ListEntry(usize),
     Button(usize),

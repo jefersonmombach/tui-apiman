@@ -9,6 +9,7 @@ use super::editor::OpenRequest;
 use super::manage;
 use super::save::literal_secret;
 use super::state::{AppState, Focus, Overlay, TaskKind};
+use crate::external_editor::{self, ExternalEdit};
 use crate::input::text_input::TextInput;
 use crate::log::Level;
 use crate::preferences::FORM_ROWS;
@@ -48,6 +49,14 @@ fn sync_reveal(state: &mut AppState) {
 fn apply_action(state: &mut AppState, action: Action) -> Update {
     let mut result = Update::default();
     match action {
+        Action::Quit if super::git::action_running(state) => {
+            // The user chooses between waiting for the Git action, stopping it, or staying (FR-086).
+            state.dialog = Some(super::dialog::Dialog::new(
+                super::dialog::DialogKind::QuitDuringGit,
+            ));
+            state.overlay = Some(Overlay::Confirmation);
+            result.changed = true;
+        }
         Action::Quit => {
             // The exit waits for the run to end, and the run ends at once after a cancel (SC-014).
             super::runs::cancel_for_exit(state);
@@ -55,7 +64,119 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
         }
         Action::Send => super::runs::send(state, &mut result),
         Action::Run => super::runs::run(state, &mut result),
-        Action::CancelRun => super::runs::cancel(state, &mut result),
+        Action::CancelRun => {
+            // Ctrl+C stops a search that the response panel runs first. Otherwise it stops the run.
+            let stopped_search = state.focus == Focus::Response
+                && super::response_view::cancel_search(state, &mut result);
+            // The Git action of the panel stops next, then the run (FR-085).
+            let stopped_git = !stopped_search
+                && state.focus == Focus::Git
+                && super::git::cancel(state, &mut result);
+            if !stopped_search && !stopped_git {
+                super::runs::cancel(state, &mut result);
+            }
+        }
+        Action::ResponseTab(delta) => super::response_view::tab(state, &mut result, delta),
+        Action::ResponseMove(delta) => super::response_view::move_by(state, &mut result, delta),
+        Action::ResponsePage(delta) => super::response_view::page(state, &mut result, delta),
+        Action::ResponseList => super::response_view::toggle_list(state, &mut result),
+        Action::ResponseOpen => super::response_view::open_list_entry(state, &mut result),
+        Action::ResponseMode => super::response_view::toggle_mode(state, &mut result),
+        Action::ResponseSearch => super::response_view::search_open(state, &mut result),
+        Action::ResponseMatch(delta) => {
+            super::response_view::search_match(state, &mut result, delta)
+        }
+        Action::FocusPanel(panel) => {
+            state.focus = panel;
+            result.changed = true;
+        }
+        Action::TreeClick(index) => {
+            if let Some(workspace) = state.workspace.as_mut()
+                && let Some(row) = workspace.tree.rows.get(index)
+            {
+                workspace.tree.selected = Some(row.path.clone());
+            }
+            state.focus = Focus::Tree;
+            let activated = update(state, Action::TreeActivate);
+            result.effects.extend(activated.effects);
+            result.changed = true;
+        }
+        Action::ResponseTabAt(position) => {
+            super::response_view::tab_at(state, &mut result, position);
+        }
+        Action::EditorClick(index) => {
+            if let Some(open) = state.workspace.as_mut().and_then(|w| w.open.as_mut()) {
+                open.field = index;
+                open.list_entry = None;
+                state.focus = Focus::Editor;
+                result.changed = true;
+                let activated = update(state, Action::EditorActivate);
+                result.effects.extend(activated.effects);
+            }
+        }
+        Action::DialogChoose(position) => {
+            if state.overlay == Some(Overlay::Confirmation)
+                && let Some(dialog) = state.dialog.as_mut()
+            {
+                dialog.selected = position.min(dialog.kind.choices().len() - 1);
+                let confirmed = update(state, Action::DialogConfirm);
+                result.effects.extend(confirmed.effects);
+                result.changed = true;
+            }
+        }
+        Action::Copy => super::copy::copy_selected(state, &mut result),
+        Action::CopyRows => super::copy::copy_rows(state, &mut result),
+        Action::ExternalEdit => external_edit(state, &mut result),
+        Action::ExternalEdited { path, outcome } => {
+            apply_external(state, &path, outcome);
+            result.changed = true;
+        }
+        Action::HelpMove(delta) => {
+            // The draw keeps the scroll inside the rows, because only it knows the height.
+            state.help_scroll = state.help_scroll.saturating_add_signed(delta);
+            result.changed = true;
+        }
+        Action::CloseOverlay if git_editing(state) => {
+            super::git::end_edit(state, &mut result);
+        }
+        Action::Text(edit) if git_editing(state) => {
+            if let Some(panel) = state.git.as_mut() {
+                apply_edit(&mut panel.message, edit);
+            }
+            result.changed = true;
+        }
+        Action::TextConfirm if git_editing(state) => {
+            if let Some(panel) = state.git.as_mut() {
+                panel.message.insert('\n');
+            }
+            result.changed = true;
+        }
+        Action::GitToggle => super::git::toggle(state, &mut result),
+        Action::GitRefresh => super::git::refresh(state, &mut result),
+        Action::GitMove(delta) => super::git::move_by(state, &mut result, delta),
+        Action::GitSelect(index) => super::git::select(state, &mut result, index),
+        Action::GitScroll(delta) => super::git::scroll_diff(state, &mut result, delta),
+        Action::GitStage => super::git::toggle_stage(state, &mut result),
+        Action::GitEdit => super::git::edit_message(state, &mut result),
+        Action::GitCommit => super::git::commit(state, &mut result),
+        Action::GitPull => super::git::pull(state, &mut result),
+        Action::GitPush => super::git::push(state, &mut result),
+        Action::CloseOverlay if response_search_open(state) => {
+            super::response_view::search_close_input(state, &mut result)
+        }
+        Action::Text(edit) if response_search_open(state) => {
+            if let Some(input) = state
+                .response
+                .as_mut()
+                .and_then(|view| view.search_input.as_mut())
+            {
+                apply_edit(input, edit);
+            }
+            result.changed = true;
+        }
+        Action::TextConfirm if response_search_open(state) => {
+            super::response_view::search_confirm(state, &mut result)
+        }
         Action::NextPanel => {
             state.focus = state.focus.next();
             result.changed = true;
@@ -185,6 +306,9 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                 result.effects.extend(inner.effects);
             }
         }
+        Action::Reveal if state.focus == Focus::Response && state.response.is_some() => {
+            super::response_view::toggle_reveal(state, &mut result);
+        }
         Action::Reveal => {
             result.changed = true;
             if let Some(open) = state.workspace.as_ref().and_then(|w| w.open.as_ref()) {
@@ -287,6 +411,9 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                 state.preferences_draft = Some(state.preferences.clone());
                 state.form_row = 0;
             }
+            if overlay == Overlay::Help {
+                state.help_scroll = 0;
+            }
             state.overlay = Some(overlay);
             result.changed = true;
         }
@@ -314,6 +441,13 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                     .and_then(|workspace| workspace.open.as_ref())
                     .map(|open| open.path.clone());
                 match (dialog.kind, choice, path) {
+                    (DialogKind::QuitDuringGit, Choice::Wait, _) => {
+                        state.quit_after_git = true;
+                    }
+                    (DialogKind::QuitDuringGit, Choice::StopAction, _) => {
+                        state.quit_after_git = true;
+                        super::git::cancel(state, &mut result);
+                    }
                     (
                         DialogKind::DiscardEdits | DialogKind::FileChanged,
                         Choice::Discard | Choice::Reload,
@@ -608,6 +742,21 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                     TaskEvent::RunFinished(done) => {
                         super::runs::on_finished(state, done);
                         result.changed = true;
+                        if state.results.is_some() {
+                            super::response_view::open(state, 0, &mut result);
+                        }
+                    }
+                    TaskEvent::Loaded(loaded) => {
+                        super::response_view::apply_loaded(state, &mut result, *loaded);
+                    }
+                    TaskEvent::GitFinished(outcome) => {
+                        super::git::on_finished(state, &mut result, *outcome);
+                    }
+                    TaskEvent::SearchProgress(done) => {
+                        super::response_view::search_progress(state, &mut result, done);
+                    }
+                    TaskEvent::SearchFinished(found) => {
+                        super::response_view::search_finished(state, &mut result, found);
                     }
                     TaskEvent::Environments { names } => {
                         state.busy = false;
@@ -646,15 +795,37 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                         collection::after_scan(state, &mut result, previous);
                         result.changed = true;
                     }
-                    TaskEvent::Failed { message, .. } => {
-                        state.busy = false;
-                        manage::on_failed(state);
-                        if state.overlay == Some(Overlay::EnvironmentSelector) {
-                            state.overlay = None;
+                    TaskEvent::Failed { operation, message } => match operation {
+                        // A failed window leaves the panel as it was, and only the view stops loading.
+                        "view" => {
+                            if let Some(view) = state.response.as_mut() {
+                                view.loading = false;
+                            }
+                            state.set_status(Level::Error, message);
+                            result.changed = true;
                         }
-                        state.set_status(Level::Error, message);
-                        result.changed = true;
-                    }
+                        "search" => {
+                            if let Some(search) =
+                                state.response.as_mut().and_then(|v| v.search.as_mut())
+                            {
+                                search.running = false;
+                            }
+                            state.set_status(Level::Error, message);
+                            result.changed = true;
+                        }
+                        _ => {
+                            if operation == "run" {
+                                state.run = None;
+                            }
+                            state.busy = false;
+                            manage::on_failed(state);
+                            if state.overlay == Some(Overlay::EnvironmentSelector) {
+                                state.overlay = None;
+                            }
+                            state.set_status(Level::Error, message);
+                            result.changed = true;
+                        }
+                    },
                 }
             }
         }
@@ -771,6 +942,87 @@ fn settle(state: &mut AppState, result: &mut Update, outcome: Result<(), CoreErr
     if let Err(error) = outcome {
         state.set_status(Level::Error, Message::new(error.key(), error.args()));
     }
+}
+
+/// Starts the external editor on the selected multiline text, or the first one that is visible.
+fn external_edit(state: &mut AppState, result: &mut Update) {
+    let registry = Arc::clone(&state.registry);
+    let target = state
+        .workspace
+        .as_ref()
+        .and_then(|workspace| workspace.open.as_ref())
+        .and_then(|open| {
+            let descriptor = registry.descriptor(&open.document.model().protocol)?;
+            let fields = open.visible_fields(descriptor.tabs());
+            let selected = fields
+                .get(open.field)
+                .copied()
+                .filter(|field| field.kind == FieldKind::MultilineText);
+            let field = selected.or_else(|| {
+                fields
+                    .iter()
+                    .copied()
+                    .find(|field| field.kind == FieldKind::MultilineText)
+            })?;
+            Some(ExternalEdit {
+                path: field.payload_path.to_owned(),
+                text: open.text_of(field),
+                suffix: external_editor::suffix(field.editor.content_type),
+            })
+        });
+    match target {
+        Some(edit) => result.effects.push(Effect::External(edit)),
+        None => state.set_status(
+            Level::Error,
+            Message::new("tui.error.editor_no_body", Vec::new()),
+        ),
+    }
+    result.changed = true;
+}
+
+/// Puts the text of the editor in the field, when it changed. An error leaves the old text.
+fn apply_external(
+    state: &mut AppState,
+    path: &str,
+    outcome: Result<String, external_editor::EditorError>,
+) {
+    match outcome {
+        Ok(text) => {
+            let Some(open) = state.workspace.as_mut().and_then(|w| w.open.as_mut()) else {
+                return;
+            };
+            let current = open
+                .document
+                .field(path)
+                .and_then(|node| node.as_str())
+                .unwrap_or("")
+                .to_owned();
+            if text == current {
+                return;
+            }
+            match open.write_text(path, &text) {
+                Ok(()) => state.set_status(
+                    Level::Info,
+                    Message::new("tui.notice.edit_applied", Vec::new()),
+                ),
+                Err(error) => state.set_status(Level::Error, Message::new(error.key(), Vec::new())),
+            }
+        }
+        Err(error) => state.set_status(Level::Error, Message::new(error.key(), Vec::new())),
+    }
+}
+
+/// True while the search box of the response panel is open, so its keys edit the search text.
+/// True while the commit message takes the typed text.
+fn git_editing(state: &AppState) -> bool {
+    state.git.as_ref().is_some_and(|panel| panel.editing)
+}
+
+fn response_search_open(state: &AppState) -> bool {
+    state
+        .response
+        .as_ref()
+        .is_some_and(|view| view.search_input.is_some())
 }
 
 #[cfg(test)]

@@ -586,3 +586,126 @@ fn a_locale_that_is_not_english_gives_the_same_failure() {
         },
     );
 }
+
+#[test]
+fn unstage_before_the_first_commit_keeps_the_working_file() {
+    isolated(
+        "unstage_before_the_first_commit_keeps_the_working_file",
+        || {
+            let dir = repo();
+            write(dir.path(), "new.yml", "one\n");
+            git(dir.path(), &["add", "new.yml"]);
+            GitClient::new(dir.path())
+                .unstage(&[PathBuf::from("new.yml")])
+                .unwrap();
+            let status = GitClient::new(dir.path()).status().unwrap();
+            assert!(status.staged.is_empty(), "{:?}", status.staged);
+            assert_eq!(
+                fs::read_to_string(dir.path().join("new.yml")).unwrap(),
+                "one\n"
+            );
+        },
+    );
+}
+
+#[test]
+fn unstage_after_a_commit_keeps_the_new_text_in_the_working_file() {
+    isolated(
+        "unstage_after_a_commit_keeps_the_new_text_in_the_working_file",
+        || {
+            let dir = repo();
+            commit(dir.path(), "a.yml", "one\n", "first");
+            write(dir.path(), "a.yml", "two\n");
+            git(dir.path(), &["add", "a.yml"]);
+            GitClient::new(dir.path())
+                .unstage(&[PathBuf::from("a.yml")])
+                .unwrap();
+            let status = GitClient::new(dir.path()).status().unwrap();
+            assert!(status.staged.is_empty());
+            assert_eq!(status.unstaged.len(), 1);
+            assert_eq!(
+                fs::read_to_string(dir.path().join("a.yml")).unwrap(),
+                "two\n"
+            );
+        },
+    );
+}
+
+#[test]
+fn unstage_of_a_conflicted_file_gives_a_conflict_and_changes_nothing() {
+    isolated(
+        "unstage_of_a_conflicted_file_gives_a_conflict_and_changes_nothing",
+        || {
+            let dir = repo();
+            let root = dir.path();
+            commit(root, "clash.yml", "base\n", "first");
+            git(root, &["checkout", "-q", "-b", "other"]);
+            commit(root, "clash.yml", "other side\n", "other");
+            git(root, &["checkout", "-q", "main"]);
+            commit(root, "clash.yml", "main side\n", "main");
+            let _ = std::process::Command::new("git")
+                .args(["merge", "-q", "other"])
+                .current_dir(root)
+                .output();
+            let before = GitClient::new(root).status().unwrap();
+            assert_eq!(before.conflicted.len(), 1);
+            let error = git_error(GitClient::new(root).unstage(&[PathBuf::from("clash.yml")]));
+            assert_eq!(error.key(), "error.git.conflict");
+            let after = GitClient::new(root).status().unwrap();
+            assert_eq!(after.conflicted, before.conflicted);
+        },
+    );
+}
+
+#[test]
+fn an_untracked_text_file_gives_its_lines_as_additions() {
+    isolated(
+        "an_untracked_text_file_gives_its_lines_as_additions",
+        || {
+            let dir = repo();
+            commit(dir.path(), "a.yml", "one\n", "first");
+            write(dir.path(), "new.yml", "alpha\nbeta\n");
+            let text = GitClient::new(dir.path())
+                .diff_untracked(Path::new("new.yml"))
+                .unwrap();
+            assert!(text.contains("+alpha"), "{text}");
+            assert!(text.contains("+beta"), "{text}");
+        },
+    );
+}
+
+#[test]
+fn an_empty_untracked_file_gives_an_empty_diff_and_a_binary_one_says_so() {
+    isolated(
+        "an_empty_untracked_file_gives_an_empty_diff_and_a_binary_one_says_so",
+        || {
+            let dir = repo();
+            commit(dir.path(), "a.yml", "one\n", "first");
+            write(dir.path(), "empty.yml", "");
+            fs::write(dir.path().join("blob.bin"), [0_u8, 1, 2, 255]).unwrap();
+            let client = GitClient::new(dir.path());
+            // Git shows the new file, but it has no added line for the empty content.
+            let empty = client.diff_untracked(Path::new("empty.yml")).unwrap();
+            assert!(empty.contains("new file mode"), "{empty}");
+            assert!(!empty.lines().any(|line| line.starts_with('+')), "{empty}");
+            let binary = client.diff_untracked(Path::new("blob.bin")).unwrap();
+            assert!(binary.contains("Binary files"), "{binary}");
+        },
+    );
+}
+
+#[test]
+fn an_untracked_name_with_a_leading_dash_is_read_as_a_file() {
+    isolated(
+        "an_untracked_name_with_a_leading_dash_is_read_as_a_file",
+        || {
+            let dir = repo();
+            commit(dir.path(), "a.yml", "one\n", "first");
+            write(dir.path(), "-dash.yml", "dashed\n");
+            let text = GitClient::new(dir.path())
+                .diff_untracked(Path::new("-dash.yml"))
+                .unwrap();
+            assert!(text.contains("+dashed"), "{text}");
+        },
+    );
+}

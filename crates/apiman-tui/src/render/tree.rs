@@ -8,6 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Wrap};
 
+use super::layout::{HitTarget, LayoutCache};
 use super::theme::Theme;
 use crate::app::tree::{Row, TreeState};
 use crate::text;
@@ -64,6 +65,7 @@ pub fn draw(
     redactor: &Redactor,
     catalog: &I18nCatalog,
     theme: &Theme,
+    cache: &mut LayoutCache,
 ) {
     if !tree.visible || area.height == 0 || area.width == 0 {
         return;
@@ -79,6 +81,10 @@ pub fn draw(
     let rows_height = usize::from(area.height) - usize::from(finding);
     let width = usize::from(area.width);
     let start = window_start(tree, rows_height);
+    for offset in 0..rows_height.min(tree.rows.len().saturating_sub(start)) {
+        let row = Rect::new(area.x, area.y + offset as u16, area.width, 1);
+        cache.push(row, HitTarget::TreeRow(start + offset));
+    }
     let selected = tree.selected_index();
     let mut lines: Vec<Line<'static>> = tree
         .rows

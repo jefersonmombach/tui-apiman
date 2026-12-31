@@ -62,6 +62,27 @@ pub enum Command {
     Send,
     Run,
     CancelRun,
+    ResponseTab(isize),
+    ResponseMove(isize),
+    ResponsePage(isize),
+    ResponseList,
+    ResponseOpen,
+    ResponseMode,
+    ResponseSearch,
+    ResponseMatch(isize),
+    HelpMove(isize),
+    Copy,
+    CopyRows,
+    ExternalEdit,
+    GitToggle,
+    GitRefresh,
+    GitMove(isize),
+    GitScroll(isize),
+    GitStage,
+    GitEdit,
+    GitCommit,
+    GitPull,
+    GitPush,
 }
 
 /// Where a key works.
@@ -79,6 +100,8 @@ pub enum Context {
     Form,
     /// A single-line or multiline text field.
     TextField,
+    /// The help overlay, which scrolls its rows.
+    Help,
 }
 
 /// One row of the key table.
@@ -128,6 +151,153 @@ pub const BINDINGS: &[Binding] = &[
         context: Context::Global,
         command: Command::OpenHelp,
         help_key: "tui.action.help",
+    },
+    Binding {
+        code: KeyCode::Char('y'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Editor),
+        command: Command::Copy,
+        help_key: "tui.action.copy",
+    },
+    Binding {
+        code: KeyCode::Char('y'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::Copy,
+        help_key: "tui.action.copy",
+    },
+    Binding {
+        code: KeyCode::Char('Y'),
+        modifiers: KeyModifiers::SHIFT,
+        context: Context::Panel(Focus::Response),
+        command: Command::CopyRows,
+        help_key: "tui.action.copy_rows",
+    },
+    Binding {
+        code: KeyCode::Char('e'),
+        modifiers: KeyModifiers::CONTROL,
+        context: Context::Panel(Focus::Editor),
+        command: Command::ExternalEdit,
+        help_key: "tui.action.external_edit",
+    },
+    Binding {
+        code: KeyCode::Char('g'),
+        modifiers: KeyModifiers::CONTROL,
+        context: Context::Global,
+        command: Command::GitToggle,
+        help_key: "tui.action.git_toggle",
+    },
+    Binding {
+        code: KeyCode::Up,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitMove(-1),
+        help_key: "tui.action.git_move",
+    },
+    Binding {
+        code: KeyCode::Down,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitMove(1),
+        help_key: "tui.action.git_move",
+    },
+    Binding {
+        code: KeyCode::PageUp,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitScroll(-GIT_DIFF_PAGE),
+        help_key: "tui.action.git_scroll",
+    },
+    Binding {
+        code: KeyCode::PageDown,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitScroll(GIT_DIFF_PAGE),
+        help_key: "tui.action.git_scroll",
+    },
+    Binding {
+        code: KeyCode::Char('r'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitRefresh,
+        help_key: "tui.action.git_refresh",
+    },
+    Binding {
+        code: KeyCode::Char('s'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitStage,
+        help_key: "tui.action.git_stage",
+    },
+    Binding {
+        code: KeyCode::Char('c'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitEdit,
+        help_key: "tui.action.git_edit",
+    },
+    Binding {
+        code: KeyCode::F(10),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitCommit,
+        help_key: "tui.action.git_commit",
+    },
+    Binding {
+        code: KeyCode::F(10),
+        modifiers: KeyModifiers::NONE,
+        context: Context::TextField,
+        command: Command::GitCommit,
+        help_key: "tui.action.git_commit",
+    },
+    Binding {
+        code: KeyCode::Char('p'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitPull,
+        help_key: "tui.action.git_pull",
+    },
+    Binding {
+        code: KeyCode::Char('P'),
+        modifiers: KeyModifiers::SHIFT,
+        context: Context::Panel(Focus::Git),
+        command: Command::GitPush,
+        help_key: "tui.action.git_push",
+    },
+    Binding {
+        code: KeyCode::Char('?'),
+        modifiers: KeyModifiers::SHIFT,
+        context: Context::Outside,
+        command: Command::OpenHelp,
+        help_key: "tui.action.help",
+    },
+    Binding {
+        code: KeyCode::Up,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Help,
+        command: Command::HelpMove(-1),
+        help_key: "tui.action.help_scroll",
+    },
+    Binding {
+        code: KeyCode::Down,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Help,
+        command: Command::HelpMove(1),
+        help_key: "tui.action.help_scroll",
+    },
+    Binding {
+        code: KeyCode::PageUp,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Help,
+        command: Command::HelpMove(-HELP_PAGE),
+        help_key: "tui.action.help_scroll",
+    },
+    Binding {
+        code: KeyCode::PageDown,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Help,
+        command: Command::HelpMove(HELP_PAGE),
+        help_key: "tui.action.help_scroll",
     },
     Binding {
         code: KeyCode::F(8),
@@ -479,6 +649,90 @@ pub const BINDINGS: &[Binding] = &[
         command: Command::CancelRun,
         help_key: "tui.action.cancel_run",
     },
+    Binding {
+        code: KeyCode::Left,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseTab(-1),
+        help_key: "tui.action.response_tab",
+    },
+    Binding {
+        code: KeyCode::Right,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseTab(1),
+        help_key: "tui.action.response_tab",
+    },
+    Binding {
+        code: KeyCode::Up,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseMove(-1),
+        help_key: "tui.action.response_move",
+    },
+    Binding {
+        code: KeyCode::Down,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseMove(1),
+        help_key: "tui.action.response_move",
+    },
+    Binding {
+        code: KeyCode::PageUp,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponsePage(-1),
+        help_key: "tui.action.response_page",
+    },
+    Binding {
+        code: KeyCode::PageDown,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponsePage(1),
+        help_key: "tui.action.response_page",
+    },
+    Binding {
+        code: KeyCode::Char('r'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseList,
+        help_key: "tui.action.response_list",
+    },
+    Binding {
+        code: KeyCode::Enter,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseOpen,
+        help_key: "tui.action.response_open",
+    },
+    Binding {
+        code: KeyCode::Char('v'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseMode,
+        help_key: "tui.action.response_mode",
+    },
+    Binding {
+        code: KeyCode::Char('/'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseSearch,
+        help_key: "tui.action.response_search",
+    },
+    Binding {
+        code: KeyCode::Char('n'),
+        modifiers: KeyModifiers::NONE,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseMatch(1),
+        help_key: "tui.action.response_match",
+    },
+    Binding {
+        code: KeyCode::Char('N'),
+        modifiers: KeyModifiers::SHIFT,
+        context: Context::Panel(Focus::Response),
+        command: Command::ResponseMatch(-1),
+        help_key: "tui.action.response_match",
+    },
 ];
 
 /// The text of a key for the help list, for example `Ctrl+S` or `F5`.
@@ -505,6 +759,12 @@ pub fn label(code: KeyCode, modifiers: KeyModifiers) -> String {
 }
 
 /// The command of a key in one of the contexts. The contexts are tried in order.
+/// The rows that a page of the help moves.
+pub const HELP_PAGE: isize = 10;
+
+/// Rows of the diff that a page key moves.
+pub const GIT_DIFF_PAGE: isize = 10;
+
 pub fn find(code: KeyCode, modifiers: KeyModifiers, contexts: &[Context]) -> Option<Command> {
     contexts.iter().find_map(|context| {
         BINDINGS

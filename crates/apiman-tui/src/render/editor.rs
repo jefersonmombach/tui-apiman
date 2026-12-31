@@ -9,10 +9,12 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use super::layout::{HitTarget, LayoutCache};
 use super::theme::Theme;
 use crate::app::{AppState, OpenRequest};
 use crate::input::text_input::MASK;
 use crate::text;
+use unicode_width::UnicodeWidthStr;
 
 /// The width of the field labels. A longer label is cut.
 const LABEL_WIDTH: usize = 14;
@@ -53,7 +55,14 @@ fn selection_and_total(open: &OpenRequest, fields: &[&FieldDescriptor]) -> (usiz
 
 /// Draws the editor of the open request. Without an open request, it draws a notice. Without a
 /// descriptor, it draws the notice of FR-011.
-pub fn draw(frame: &mut Frame, area: Rect, state: &AppState, catalog: &I18nCatalog, theme: &Theme) {
+pub fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    state: &AppState,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+    cache: &mut LayoutCache,
+) {
     if area.height == 0 || area.width == 0 {
         return;
     }
@@ -78,6 +87,7 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &AppState, catalog: &I18nCatal
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(height);
     let mut row = 0;
     if row >= start && row < end {
+        push_tab_targets(cache, area, tabs, catalog);
         lines.push(tab_line(open, tabs, catalog, width, theme));
     }
     row += 1;
@@ -86,6 +96,8 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &AppState, catalog: &I18nCatal
             break;
         }
         if row >= start {
+            let line_area = Rect::new(area.x, area.y + (row - start) as u16, area.width, 1);
+            cache.push(line_area, HitTarget::Field(index));
             let focused = index == open.field && open.list_entry.is_none();
             lines.push(field_line(
                 open, field, focused, state, catalog, width, theme,
@@ -107,6 +119,25 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &AppState, catalog: &I18nCatal
         }
     }
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// A click target for each tab label on the tab line, which is the first row of the area.
+fn push_tab_targets(
+    cache: &mut LayoutCache,
+    area: Rect,
+    tabs: &[apiman_core::protocol::TabDescriptor],
+    catalog: &I18nCatalog,
+) {
+    let mut column = 0u16;
+    for (index, tab) in tabs.iter().enumerate() {
+        let label = format!(" {} ", catalog.get(tab.label_key));
+        let width = u16::try_from(label.width()).unwrap_or(u16::MAX);
+        cache.push(
+            Rect::new(area.x + column, area.y, width, 1),
+            HitTarget::Tab(index),
+        );
+        column = column.saturating_add(width);
+    }
 }
 
 /// Draws one notice in the area.

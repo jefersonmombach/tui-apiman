@@ -21,6 +21,21 @@ use ratatui::backend::CrosstermBackend;
 static ENTERED: AtomicBool = AtomicBool::new(false);
 /// True after a panic. The event loop stops before it draws another frame.
 static PANICKED: AtomicBool = AtomicBool::new(false);
+
+/// True while the mouse capture is on. The guard and the loop change it together.
+static MOUSE_CAPTURE: AtomicBool = AtomicBool::new(false);
+
+/// Starts or stops the mouse capture at once (FR-079). The loop calls it when the preference
+/// changes.
+pub fn set_mouse_capture(on: bool) -> io::Result<()> {
+    if on {
+        execute!(io::stdout(), EnableMouseCapture)?;
+    } else {
+        execute!(io::stdout(), DisableMouseCapture)?;
+    }
+    MOUSE_CAPTURE.store(on, Ordering::SeqCst);
+    Ok(())
+}
 /// True when the keyboard enhancement flags were pushed and must be popped.
 static KEYBOARD_PUSHED: AtomicBool = AtomicBool::new(false);
 
@@ -50,15 +65,42 @@ pub fn restore() {
     let _ = output.flush();
 }
 
-/// The workspace mode of the terminal. Dropping the guard restores the terminal.
-pub struct TerminalGuard {
-    mouse: bool,
+/// Starts the raw mode, the alternate screen, and the keyboard flags.
+fn start_terminal() -> io::Result<()> {
+    terminal::enable_raw_mode()?;
+    ENTERED.store(true, Ordering::SeqCst);
+    let mut output = io::stdout();
+    execute!(output, EnterAlternateScreen, EnableBracketedPaste, Hide)?;
+    // A terminal without the flags still shows `F5`, the key that always works.
+    if terminal::supports_keyboard_enhancement().unwrap_or(false) {
+        execute!(
+            output,
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        )?;
+        KEYBOARD_PUSHED.store(true, Ordering::SeqCst);
+    }
+    Ok(())
 }
+
+/// Gives the terminal back to the normal mode for an external program (R12). Call
+/// `resume_workspace` after it ends.
+pub fn suspend_workspace() {
+    restore();
+}
+
+/// Enters the workspace mode again after `suspend_workspace`. The mouse setting stays the same.
+pub fn resume_workspace() -> io::Result<()> {
+    start_terminal()?;
+    set_mouse_capture(MOUSE_CAPTURE.load(Ordering::SeqCst))
+}
+
+/// The workspace mode of the terminal. Dropping the guard restores the terminal.
+pub struct TerminalGuard {}
 
 impl TerminalGuard {
     /// Enters the workspace mode. `mouse` starts the mouse capture (FR-079).
     pub fn enter(mouse: bool) -> io::Result<Self> {
-        let mut guard = Self { mouse: false };
+        let mut guard = Self {};
         guard.start()?;
         guard.set_mouse(mouse)?;
         Ok(guard)
@@ -66,30 +108,12 @@ impl TerminalGuard {
 
     /// Starts the raw mode, the alternate screen, and the keyboard flags.
     fn start(&mut self) -> io::Result<()> {
-        terminal::enable_raw_mode()?;
-        ENTERED.store(true, Ordering::SeqCst);
-        let mut output = io::stdout();
-        execute!(output, EnterAlternateScreen, EnableBracketedPaste, Hide)?;
-        // A terminal without the flags still shows `F5`, the key that always works.
-        if terminal::supports_keyboard_enhancement().unwrap_or(false) {
-            execute!(
-                output,
-                PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
-            )?;
-            KEYBOARD_PUSHED.store(true, Ordering::SeqCst);
-        }
-        Ok(())
+        start_terminal()
     }
 
     /// Starts or stops the mouse capture at once.
     pub fn set_mouse(&mut self, on: bool) -> io::Result<()> {
-        if on {
-            execute!(io::stdout(), EnableMouseCapture)?;
-        } else {
-            execute!(io::stdout(), DisableMouseCapture)?;
-        }
-        self.mouse = on;
-        Ok(())
+        set_mouse_capture(on)
     }
 
     /// Gives the terminal back to the normal mode, for example for an external editor.
@@ -101,7 +125,7 @@ impl TerminalGuard {
     /// Enters the workspace mode again after `suspend`. The mouse setting stays the same.
     pub fn resume(&mut self) -> io::Result<()> {
         self.start()?;
-        let mouse = self.mouse;
+        let mouse = MOUSE_CAPTURE.load(Ordering::SeqCst);
         self.set_mouse(mouse)
     }
 

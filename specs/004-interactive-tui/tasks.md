@@ -329,13 +329,13 @@ terminal.
   - A second run command shows a notice (FR-073). During a run, refuse a create, a rename, a delete, an environment change, a reload, and a different collection with a notice (FR-101).
   - The start of a run deletes all kept responses (FR-077). A cancel keeps the results of the completed steps (FR-020).
   - The exit path of `crates/apiman-tui/src/runtime.rs` cancels the run and drops the store before the terminal returns (SC-014).
-- [ ] T066 [US3] Implement `ResponseView` in `crates/apiman-tui/src/app/response_view.rs` and the panel in `crates/apiman-tui/src/render/response.rs`. Depends on T060, T061, and T065.
+- [X] T066 [US3] Implement `ResponseView` in `crates/apiman-tui/src/app/response_view.rs` and the panel in `crates/apiman-tui/src/render/response.rs`. Depends on T060, T061, and T065.
   - Follow `ResponseView.entry`, `ResponseView.tab`, `ResponseView.mode`, `ResponseView.kind`, `ResponseView.index`, `ResponseView.window`, `ResponseView.top`, `ResponseView.left`, and `ResponseView.selected` in `data-model.md`.
   - Show the request name, the status, the time, the size, the headers, the body, and the assertion results (FR-021, FR-074).
   - Show a notice for a binary body, an empty body, and a removed body (FR-025, FR-108). `v` changes the view (FR-075).
   - Use the redactor of the stored result. The reveal action of T052 also applies to the headers and the body.
-- [ ] T067 [US3] Add the result list for folder runs and collection runs to `crates/apiman-tui/src/render/results.rs` and `crates/apiman-tui/src/app/response_view.rs`. Each result appears when its step ends. `r` moves to the list, and the selected result supplies the tabs (FR-106). Depends on T066.
-- [ ] T068 [US3] Add the search to `crates/apiman-tui/src/app/response_view.rs` with the keys `/`, `n`, and `N`. Follow `ResponseView.search` in `data-model.md`. `Ctrl+C` cancels the operation of the panel with the focus first. If that panel has none, it cancels the run. Add this rule to `workspace-ui.md` (FR-024, FR-076). Depends on T062 and T066.
+- [X] T067 [US3] Add the result list for folder runs and collection runs to `crates/apiman-tui/src/render/results.rs` and `crates/apiman-tui/src/app/response_view.rs`. Each result appears when its step ends. `r` moves to the list, and the selected result supplies the tabs (FR-106). Depends on T066.
+- [X] T068 [US3] Add the search to `crates/apiman-tui/src/app/response_view.rs` with the keys `/`, `n`, and `N`. Follow `ResponseView.search` in `data-model.md`. `Ctrl+C` cancels the operation of the panel with the focus first. If that panel has none, it cancels the run. Add this rule to `workspace-ui.md` (FR-024, FR-076). Depends on T062 and T066.
 
 ### Tests for User Story 3
 
@@ -378,10 +378,10 @@ terminal.
 
 ### Implementation for User Story 2
 
-- [ ] T073 [P] [US2] Implement the help overlay (`F1`, `?`) in `crates/apiman-tui/src/app/help.rs` and `crates/apiman-tui/src/render/help.rs`. The key table supplies each row, with the groups of `tui.context.*`. The overlay scrolls and draws only the visible rows (FR-028).
-- [ ] T074 [P] [US2] Implement the mouse in `crates/apiman-tui/src/input/mouse.rs` with the "Mouse" section of `workspace-ui.md` (R10, FR-029, FR-030). A click uses the last region that contains the position. The wheel moves only the area below the pointer by 3 rows, and the focus stays.
+- [X] T073 [P] [US2] Implement the help overlay (`F1`, `?`) in `crates/apiman-tui/src/app/help.rs` and `crates/apiman-tui/src/render/help.rs`. The key table supplies each row, with the groups of `tui.context.*`. The overlay scrolls and draws only the visible rows (FR-028).
+- [X] T074 [P] [US2] Implement the mouse in `crates/apiman-tui/src/input/mouse.rs` with the "Mouse" section of `workspace-ui.md` (R10, FR-029, FR-030). A click uses the last region that contains the position. The wheel moves only the area below the pointer by 3 rows, and the focus stays.
 - [ ] T075 [US2] Complete the regions in the files of `crates/apiman-tui/src/render/`. Each tab, tree row, field, list entry, button, result row, and scroll area adds its `HitTarget` to `LayoutCache.regions` of `data-model.md`. The buttons in the status bar and in the dialogs send the same action as their keys (FR-005, FR-029). Depends on T073 and T074.
-- [ ] T076 [US2] Apply the mouse preference in `crates/apiman-tui/src/runtime.rs` and `crates/apiman-tui/src/terminal.rs`. A change of `Preferences.mouse` starts or stops the mouse capture immediately (FR-079). Depends on T075.
+- [X] T076 [US2] Apply the mouse preference in `crates/apiman-tui/src/runtime.rs` and `crates/apiman-tui/src/terminal.rs`. A change of `Preferences.mouse` starts or stops the mouse capture immediately (FR-079). Depends on T075.
 
 ### Tests for User Story 2
 
@@ -408,7 +408,7 @@ terminal.
   - Drop the `EventStream` before the editor starts. During the edit, handle task messages, but draw no frame.
   - Ignore `SIGINT` during the edit. `SIGTERM` and `SIGHUP` close the workspace.
   - Use the `tui.error.editor_*` keys. After each error, the old text stays.
-- [ ] T080 [P] [US4] Implement `crates/apiman-tui/src/clipboard.rs` with the table and the rules of R11 (FR-032, FR-033, FR-034, FR-081). Add `arboard` and `base64` with the features of R2.
+- [X] T080 [P] [US4] Implement `crates/apiman-tui/src/clipboard.rs` with the table and the rules of R11 (FR-032, FR-033, FR-034, FR-081). Add `arboard` and `base64` with the features of R2.
   - Put the selection into a pure function with the mode, the variables, and the tmux answers. Unit tests check each table row.
   - Write the OSC 52 sequence between two frames. Above 74,994 encoded bytes, copy nothing and show a notice.
   - Keep one `arboard` object until the exit. A native copy accepts at most 32 MiB.
@@ -438,8 +438,8 @@ terminal.
 
 ### Implementation for User Story 5
 
-- [ ] T084 [US5] Add `GitCancel` and `with_cancel` to `crates/apiman-core/src/git/mod.rs`, and check the flag in the wait loop of `crates/apiman-core/src/git/process.rs`. A cancel uses the stop step of the timeout. Add `GitError::Cancelled` to `crates/apiman-core/src/git/error.rs`, with its text in `crates/apiman-core/i18n/en.yml`. Extend `crates/apiman-core/tests/git_process.rs` with a cancel that leaves no `index.lock` file (R15, FR-085).
-- [ ] T085 [US5] Add `unstage` and `diff_untracked` to `crates/apiman-core/src/git/mod.rs` with the rules of `crate-changes.md` and R15. Exit code 1 of `git diff --no-index` is a success (FR-084, FR-087). Extend `crates/apiman-core/tests/git.rs`. Depends on T084. Test these items:
+- [X] T084 [US5] Add `GitCancel` and `with_cancel` to `crates/apiman-core/src/git/mod.rs`, and check the flag in the wait loop of `crates/apiman-core/src/git/process.rs`. A cancel uses the stop step of the timeout. Add `GitError::Cancelled` to `crates/apiman-core/src/git/error.rs`, with its text in `crates/apiman-core/i18n/en.yml`. Extend `crates/apiman-core/tests/git_process.rs` with a cancel that leaves no `index.lock` file (R15, FR-085).
+- [X] T085 [US5] Add `unstage` and `diff_untracked` to `crates/apiman-core/src/git/mod.rs` with the rules of `crate-changes.md` and R15. Exit code 1 of `git diff --no-index` is a success (FR-084, FR-087). Extend `crates/apiman-core/tests/git.rs`. Depends on T084. Test these items:
   - Unstage before the first commit, for a new file, a deleted file, and a renamed file. The working files stay the same.
   - Unstage of a list with a conflicted file, which gives `Conflict` and changes nothing
   - An untracked text file, an empty file, a binary file, and a name with a leading dash

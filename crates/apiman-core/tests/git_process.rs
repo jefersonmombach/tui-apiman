@@ -244,3 +244,44 @@ fn error_text_hides_urls_and_tokens_and_escapes_codes() {
         },
     );
 }
+
+#[test]
+fn a_cancel_during_a_slow_commit_stops_it_and_leaves_no_index_lock() {
+    isolated(
+        "a_cancel_during_a_slow_commit_stops_it_and_leaves_no_index_lock",
+        || {
+            let dir = repo();
+            commit(dir.path(), "a.yml", "one\n", "first");
+            support::write(dir.path(), "a.yml", "two\n");
+            support::git(dir.path(), &["add", "a.yml"]);
+            let hook = dir.path().join(".git/hooks/pre-commit");
+            fs::write(&hook, "#!/bin/sh\nsleep 100\n").unwrap();
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+            let cancel = apiman_core::git::GitCancel::default();
+            let trigger = cancel.clone();
+            let stopper = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                trigger.cancel();
+            });
+            let started = std::time::Instant::now();
+            let result = GitClient::new(dir.path())
+                .with_cancel(cancel)
+                .commit("slow");
+            stopper.join().unwrap();
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the cancel is prompt"
+            );
+            match result {
+                Err(CoreError::Git(error)) => {
+                    assert_eq!(error.key(), "error.git.cancelled");
+                }
+                other => panic!("expected a cancel, got {other:?}"),
+            }
+            assert!(
+                !dir.path().join(".git/index.lock").exists(),
+                "no lock file is left"
+            );
+        },
+    );
+}

@@ -159,6 +159,8 @@ pub struct AppState {
     pub tls_check_off: bool,
     /// True while an operation runs. The event loop then ticks the animation timer.
     pub busy: bool,
+    /// Set when the user chooses to quit while a Git action runs: the exit follows the action.
+    pub quit_after_git: bool,
     /// The open dialog. It is set only while `overlay` is `Confirmation`.
     pub dialog: Option<Dialog>,
     /// The choice of the last dialog that the user confirmed.
@@ -190,6 +192,14 @@ pub struct AppState {
     pub results: Option<super::responses::ResponseStore>,
     /// The values that the runs of this session share. It is given to the engine thread for a run.
     pub session: apiman_engine::session::RunSession,
+    /// The response panel, while a result is on show.
+    pub response: Option<super::response_view::ResponseView>,
+    /// The first row of the help overlay that is shown.
+    pub help_scroll: usize,
+    /// The Git panel, while it is open.
+    pub git: Option<super::git::GitPanel>,
+    /// The clipboard facts of this process, read once at the start (R11).
+    pub clipboard_env: crate::clipboard::Environment,
     generations: [u64; TaskKind::ALL.len()],
 }
 
@@ -206,6 +216,7 @@ impl AppState {
             revealed: None,
             tls_check_off: false,
             busy: false,
+            quit_after_git: false,
             dialog: None,
             dialog_result: None,
             preferences_draft: None,
@@ -224,6 +235,10 @@ impl AppState {
             run: None,
             results: None,
             session: apiman_engine::session::RunSession::default(),
+            response: None,
+            help_scroll: 0,
+            git: None,
+            clipboard_env: crate::clipboard::Environment::default(),
             generations: [0; TaskKind::ALL.len()],
         }
     }

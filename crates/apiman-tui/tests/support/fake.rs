@@ -1,5 +1,5 @@
 //! A fake protocol for the tests. It has a descriptor with unusual fields, and an executor that
-//! answers by the `mode` field: `fast`, `slow`, `large`, or `binary`. Its identifier is a built-in
+//! answers by the `mode` field: `fast`, `slow`, `large`, `binary`, `json`, or `echo`. Its identifier is a built-in
 //! protocol identifier, because `RequestDocument::save` rejects the others.
 
 use std::sync::Arc;
@@ -182,6 +182,18 @@ async fn respond(mode: &str) -> Result<ResponseModel, CoreError> {
         "binary" => {
             let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
             writer.write_chunk(&[0, 1, 2, 0xff])?;
+            Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
+        }
+        "json" => {
+            let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
+            writer.write_chunk(br#"{"b":[2,3],"a":1}"#)?;
+            Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
+        }
+        "echo" => {
+            // A sensitive header, so a test can see the mask of a header value.
+            let headers = vec![("authorization".to_owned(), "Bearer abc123".to_owned())];
+            let mut writer = ResponseBodyWriter::new(DEFAULT_RAM_LIMIT, None);
+            writer.write_chunk(b"first line\ntoken=secret-token\nlast line")?;
             Ok(ResponseModel::new(200, headers, elapsed, writer.finish()?))
         }
         _ => {

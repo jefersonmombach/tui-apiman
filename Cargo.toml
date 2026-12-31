@@ -29,6 +29,7 @@ jsonschema = { version = "0.68", default-features = false }
 roxmltree = "0.21"
 url = "2"
 hyper = { version = "1.13", default-features = false, features = ["client", "http1"] }
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 base64 = "0.23"
 hyper-util = { version = "0.1", default-features = false, features = ["client-proxy", "http1", "tokio"] }
 http-body-util = "0.1"

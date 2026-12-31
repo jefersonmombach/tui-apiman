@@ -265,6 +265,7 @@ fn start(
     });
     // The results of the last run are deleted when a new run starts (FR-077).
     state.results = None;
+    state.response = None;
     state.busy = true;
     let session = std::mem::take(&mut state.session);
     result

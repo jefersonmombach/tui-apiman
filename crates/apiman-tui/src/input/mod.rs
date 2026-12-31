@@ -1,6 +1,7 @@
 //! Input: conversion of terminal events, and routing to a command or to text (R10, FR-068).
 
 pub mod keys;
+pub mod mouse;
 pub mod text_input;
 
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -131,6 +132,27 @@ impl Command {
             Self::DeleteItem => Action::DeleteItem,
             Self::Environment => Action::OpenEnvironment,
             Self::Reveal => Action::Reveal,
+            Self::ResponseTab(delta) => Action::ResponseTab(delta),
+            Self::ResponseMove(delta) => Action::ResponseMove(delta),
+            Self::ResponsePage(delta) => Action::ResponsePage(delta),
+            Self::ResponseList => Action::ResponseList,
+            Self::ResponseOpen => Action::ResponseOpen,
+            Self::ResponseMode => Action::ResponseMode,
+            Self::ResponseSearch => Action::ResponseSearch,
+            Self::ResponseMatch(delta) => Action::ResponseMatch(delta),
+            Self::HelpMove(delta) => Action::HelpMove(delta),
+            Self::Copy => Action::Copy,
+            Self::CopyRows => Action::CopyRows,
+            Self::ExternalEdit => Action::ExternalEdit,
+            Self::GitToggle => Action::GitToggle,
+            Self::GitRefresh => Action::GitRefresh,
+            Self::GitMove(delta) => Action::GitMove(delta),
+            Self::GitScroll(delta) => Action::GitScroll(delta),
+            Self::GitStage => Action::GitStage,
+            Self::GitEdit => Action::GitEdit,
+            Self::GitCommit => Action::GitCommit,
+            Self::GitPull => Action::GitPull,
+            Self::GitPush => Action::GitPush,
             Self::Send => Action::Send,
             Self::Run => Action::Run,
             Self::CancelRun => Action::CancelRun,
