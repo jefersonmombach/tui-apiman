@@ -132,6 +132,10 @@ jobs:
               --no-default-features --features "$features"
             mkdir -p "executables/$TARGET/$preset"
             cp "target/$TARGET/release/$program" "executables/$TARGET/$preset/"
+            # The linker signs only ARM64 executables. This local signature needs no account.
+            case $TARGET in *-apple-darwin)
+              codesign --force --sign - "executables/$TARGET/$preset/$program" ;;
+            esac
             scripts/check-binary.sh "$TARGET" "$preset" "executables/$TARGET/$preset/$program"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

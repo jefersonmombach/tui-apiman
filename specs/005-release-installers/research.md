@@ -75,7 +75,8 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
   Visual C++ library (FR-071). The workflow does not set `RUSTFLAGS`, because this variable replaces the file setting.
 - **macOS**: `MACOSX_DEPLOYMENT_TARGET` is `11.0`. The check permits only libraries in `/usr/lib` and `/System`. It also
   runs `codesign --verify`, because macOS on ARM64 blocks an executable without a valid signature. The linker adds a
-  local signature, and it needs no developer account.
+  local signature only for ARM64. The build thus signs both macOS executables again with `codesign --sign -`, which
+  needs no developer account.
 - **Tools**: `readelf` on Linux, `otool -L` on macOS, and `dumpbin /dependents` on Windows. `vswhere` finds `dumpbin`,
   because it is not in the search path of the runner.
 - **Marks of downloaded files**: macOS and Windows can block a file that has the mark `com.apple.quarantine` or the
