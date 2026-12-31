@@ -46,7 +46,9 @@ pub fn hints(state: &AppState) -> &'static [Hint] {
                 (Command::DialogConfirm, "tui.hint.confirm"),
                 CANCEL,
             ],
-            Overlay::EnvironmentSelector => &[(Command::DialogConfirm, "tui.hint.select"), CANCEL],
+            Overlay::ChoiceList | Overlay::EnvironmentSelector => {
+                &[(Command::DialogConfirm, "tui.hint.select"), CANCEL]
+            }
         };
     }
     if state.git.as_ref().is_some_and(|panel| panel.editing) {

@@ -3,6 +3,7 @@
 use apiman_engine::report::Message;
 
 use super::action::{Action, Effect, SaveFailure, TaskEvent, TextEdit};
+use super::choices;
 use super::collection;
 use super::dialog::{Choice, Dialog, DialogKind};
 use super::editor::{EntryPart, OpenRequest, visible_fields};
@@ -152,6 +153,10 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                         position.min(state.environment_choices.len().saturating_sub(1));
                     Some(Action::DialogConfirm)
                 }
+                Some(Overlay::ChoiceList) => state.choices.as_mut().map(|list| {
+                    list.cursor = position.min(list.options.len() - 1);
+                    Action::DialogConfirm
+                }),
                 Some(Overlay::Preferences) => {
                     state.form_row = position.min(FORM_ROWS - 1);
                     Some(Action::FormChange)
@@ -279,6 +284,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                 state.overlay = None;
                 state.path_input = None;
                 state.name_draft = None;
+                state.choices = None;
                 state.preferences_draft = None;
                 return result;
             }
@@ -419,6 +425,12 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                 apply_edit(&mut draft.input, edit);
                 result.changed = true;
             }
+        }
+        Action::DialogMove(delta) if state.overlay == Some(Overlay::ChoiceList) => {
+            choices::move_by(state, &mut result, delta);
+        }
+        Action::DialogConfirm if state.overlay == Some(Overlay::ChoiceList) => {
+            choices::confirm(state, &mut result);
         }
         Action::DialogMove(delta) if state.overlay == Some(Overlay::EnvironmentSelector) => {
             let last = state.environment_choices.len().saturating_sub(1) as isize;
@@ -606,20 +618,12 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
         | Action::EditorRemove
         | Action::EditorClear
             if !edits::commit_running_edit(state, &mut result) => {}
+        Action::EditorActivate if choices::open(state, &mut result, true) => {}
+        Action::EditorChange if choices::open(state, &mut result, false) => {}
         Action::EditorActivate => {
             let outcome = edit_field(state, |open, field, secret| match field.kind {
-                FieldKind::Choice { options } => open.cycle_choice(field, options),
                 FieldKind::Toggle => open.flip_toggle(field),
-                FieldKind::KeyValueList => match open.selected_entry(field) {
-                    Some(index) if open.part == EntryPart::Choice => {
-                        open.cycle_entry_choice(field, index)
-                    }
-                    _ => {
-                        open.start_input(field, secret);
-                        Ok(())
-                    }
-                },
-                FieldKind::Text | FieldKind::MultilineText => {
+                _ => {
                     open.start_input(field, secret);
                     Ok(())
                 }
@@ -629,12 +633,11 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
         Action::EditorChange => {
             let outcome = edit_field(state, |open, field, _| match field.kind {
                 FieldKind::Toggle => open.flip_toggle(field),
-                FieldKind::Choice { options } => open.cycle_choice(field, options),
                 FieldKind::KeyValueList => match open.list_entry {
                     Some(index) => open.toggle_entry(field, index),
                     None => Ok(()),
                 },
-                FieldKind::Text | FieldKind::MultilineText => Ok(()),
+                _ => Ok(()),
             });
             settle(state, &mut result, outcome);
         }
@@ -1158,7 +1161,7 @@ fn start_save(state: &mut AppState, result: &mut Update, options: WriteOptions) 
 }
 
 /// Shows the failure of an edit in the status bar. A failure leaves the state as it was.
-fn settle(state: &mut AppState, result: &mut Update, outcome: Result<(), CoreError>) {
+pub(super) fn settle(state: &mut AppState, result: &mut Update, outcome: Result<(), CoreError>) {
     result.changed = true;
     if let Err(error) = outcome {
         state.set_status(Level::Error, Message::new(error.key(), error.args()));

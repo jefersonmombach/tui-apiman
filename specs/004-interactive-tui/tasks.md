@@ -506,6 +506,7 @@ terminal.
 ### Credentials of a request (added 2026-12-31)
 
 - [X] T105 Mask the secret fields of a sent request and their encoded form in the responses and the reports (R20, FR-118). Change `crates/apiman-engine/src/runner.rs`, `ProtocolExecutor` in `crates/apiman-core/src/protocol.rs`, and `crates/apiman-proto-http/src/auth.rs`. Test it with an echo server in `crates/apiman-cli/tests/redaction.rs`. `Y` copies the real text of the rows (FR-080).
+- [X] T106 [US1] Show the list of values of a choice, and select one with the keys or the mouse (FR-119). Implement it in `crates/apiman-tui/src/app/choices.rs` and `crates/apiman-tui/src/render/choices.rs`. A cleared section comes back when its choice is set again. Test it in `tests/editor.rs`, `tests/keyboard.rs`, `tests/mouse.rs`, and `tests/look.rs` of the crate.
 
 **Checkpoint**: All user stories are complete. Each text exists in three languages.
 

@@ -53,6 +53,12 @@ fn click(target: HitTarget, state: &AppState) -> Option<Action> {
                 _ => None,
             }
         }
+        // A click outside of the list closes it, as in each program with such a list.
+        Some(Overlay::ChoiceList) => match target {
+            HitTarget::Button(position) => Some(Action::DialogChoose(position)),
+            HitTarget::DialogBackground => Some(Action::CloseOverlay),
+            _ => None,
+        },
         Some(_) => None,
         None => match target {
             HitTarget::Panel(panel) => Some(Action::FocusPanel(panel)),
@@ -95,6 +101,7 @@ fn wheel(target: Option<HitTarget>, state: &AppState, delta: isize) -> Option<Ac
     match state.overlay {
         Some(Overlay::Help | Overlay::LogViewer) => Some(Action::HelpMove(delta)),
         Some(Overlay::EnvironmentSelector) => Some(Action::DialogMove(delta)),
+        Some(Overlay::ChoiceList) => Some(Action::DialogMove(delta.signum())),
         Some(_) => None,
         None => match target? {
             HitTarget::Panel(Focus::Tree) | HitTarget::TreeRow(_) => Some(Action::TreeMove(delta)),

@@ -113,6 +113,12 @@ pub fn places() -> Vec<(&'static str, tempfile::TempDir, AppState)> {
                 .is_some()
         );
     });
+    add("choices", &|state| {
+        open(state);
+        update(state, Action::TabMove(1));
+        update(state, Action::EditorActivate);
+        assert_eq!(state.overlay, Some(Overlay::ChoiceList));
+    });
     add("find", &|state| {
         update(state, Command::TreeFind.action());
     });

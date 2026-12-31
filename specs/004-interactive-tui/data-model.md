@@ -56,6 +56,7 @@ A body on disk keeps the path and the length. It keeps no open file. A drop dele
 | `status` | optional message | The last status text and its level |
 | `preferences` | `Preferences` | The values after the priority rule of FR-055 |
 | `revealed` | optional item | The one item whose secrets are visible |
+| `choices` | optional list | The values of the open choice, the current value, and the cursor (FR-119) |
 | `waiting` | optional action | It continues after the prompt for unsaved edits. |
 | `git_action` | optional active action | At most one (FR-085). It continues when the panel closes. |
 | `view` | `ViewRows` | The heights and the first rows of the areas in the last frame. A move by a page uses them. |
@@ -63,8 +64,8 @@ A body on disk keeps the path and the length. It keeps no open file. A drop dele
 
 The task types are open, file change, scan, redactor, row index, search, copy, run, and Git.
 
-`Overlay` is one of these values: help, environment selector, preferences, log viewer, name input, path input, or
-confirmation.
+`Overlay` is one of these values: help, environment selector, choice list, preferences, log viewer, name input, path
+input, or confirmation.
 
 ### Workspace
 
@@ -98,7 +99,7 @@ confirmation.
 | `tab`, `field` | positions | They count only the visible fields. |
 | `list_entry` | optional position | The selected entry of a key-value list |
 | `offset` | row | The first visible row of the editor panel |
-| `drafts` | text for each descriptor field | They keep the text of hidden body types. |
+| `drafts` | content for each clear path | A cleared section comes back from here when its choice is set again. A hidden field keeps its value in the document. |
 | `input` | optional `TextInput` | Present only in edit mode |
 
 State transitions:

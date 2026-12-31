@@ -2,6 +2,7 @@
 //! no output, and no waiting. It returns the effects, and the runtime runs them.
 
 mod action;
+pub mod choices;
 mod collection;
 pub mod copy;
 pub mod dialog;

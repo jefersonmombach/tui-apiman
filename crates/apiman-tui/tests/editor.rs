@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use apiman_core::collection::{Collection, PathAccess};
 use apiman_tui::app::{Action, AppState, Effect, Focus, TaskEvent, TaskKind, Workspace, update};
-use apiman_tui::app::{DialogKind, TextEdit};
+use apiman_tui::app::{DialogKind, Overlay, TextEdit};
 use apiman_tui::preferences::Preferences;
 use apiman_tui::tasks::OpenJob;
 use apiman_tui::tasks::files::execute_open;
@@ -104,17 +104,15 @@ fn a_body_field_is_shown_only_for_its_mode() {
 }
 
 #[test]
-fn a_hidden_value_stays_in_the_drafts() {
-    let (_dir, collection) = collection_with(&fake::request_text("none"));
-    let mut state = state_with(collection, fake::registry());
-    open(&mut state, "fake.yml");
-    let tabs = fake::tabs();
-    let editor = state.workspace.as_mut().unwrap().open.as_mut().unwrap();
-    editor.stash_hidden(&tabs);
-    assert_eq!(
-        editor.drafts.get("payload").map(String::as_str),
-        Some("body")
-    );
+fn a_hidden_value_stays_in_the_request() {
+    let (_dir, mut state) = editing("json");
+    send(&mut state, Action::TabMove(1));
+    select_field(&mut state, "mode");
+    choose(&mut state, "none");
+    assert_eq!(open_of(&state).visible_fields(&fake::tabs()).len(), 1);
+    choose(&mut state, "text");
+    assert_eq!(open_of(&state).visible_fields(&fake::tabs()).len(), 2);
+    assert_eq!(text_of(&state, "payload").as_deref(), Some("body"));
 }
 
 #[test]
@@ -208,15 +206,71 @@ fn escape_ends_an_edit_and_keeps_the_text() {
     assert!(open_of(&state).modified());
 }
 
+/// Opens the list of the selected choice, and selects the row of this value.
+fn choose(state: &mut AppState, value: &str) {
+    send(state, Action::EditorActivate);
+    assert_eq!(state.overlay, Some(Overlay::ChoiceList));
+    let list = state.choices.as_ref().unwrap();
+    let row = list
+        .options
+        .iter()
+        .position(|option| option.unwrap_or("(none)") == value);
+    send(state, Action::DialogMove(isize::MIN));
+    send(state, Action::DialogMove(row.unwrap() as isize));
+    send(state, Action::DialogConfirm);
+    assert_eq!(state.overlay, None);
+}
+
 #[test]
-fn a_choice_cycles_through_its_options_and_wraps() {
+fn a_choice_opens_the_list_of_its_values_and_changes_only_after_a_selection() {
+    let (_dir, mut state) = editing("json");
+    send(&mut state, Action::TabMove(1));
+    select_field(&mut state, "mode");
+    for open in [Action::EditorActivate, Action::EditorChange] {
+        send(&mut state, open);
+        let list = state.choices.as_ref().unwrap();
+        assert_eq!(
+            list.options,
+            [None, Some("none"), Some("json"), Some("text")]
+        );
+        assert_eq!((list.current, list.cursor), (Some(2), 2));
+        // A move changes nothing in the request, and Escape keeps the old value.
+        send(&mut state, Action::DialogMove(1));
+        send(&mut state, Action::CloseOverlay);
+        assert_eq!(text_of(&state, "mode").as_deref(), Some("json"));
+    }
+    choose(&mut state, "json");
+    assert!(!open_of(&state).modified(), "the same value is no edit");
+    choose(&mut state, "text");
+    assert_eq!(text_of(&state, "mode").as_deref(), Some("text"));
+    assert!(open_of(&state).modified());
+}
+
+#[test]
+fn the_empty_row_clears_a_choice_and_its_section_comes_back() {
+    let (_dir, mut state) = editing("json");
+    send(&mut state, Action::TabMove(1));
+    select_field(&mut state, "mode");
+    choose(&mut state, "(none)");
+    assert_eq!(text_of(&state, "mode"), None);
+    assert_eq!(text_of(&state, "payload"), None);
+    choose(&mut state, "text");
+    assert_eq!(text_of(&state, "mode").as_deref(), Some("text"));
+    assert_eq!(text_of(&state, "payload").as_deref(), Some("body"));
+}
+
+#[test]
+fn a_list_of_an_older_request_changes_nothing() {
     let (_dir, mut state) = editing("json");
     send(&mut state, Action::TabMove(1));
     select_field(&mut state, "mode");
     send(&mut state, Action::EditorActivate);
-    assert_eq!(text_of(&state, "mode").as_deref(), Some("text"));
-    send(&mut state, Action::EditorChange);
-    assert_eq!(text_of(&state, "mode").as_deref(), Some("none"));
+    send(&mut state, Action::DialogMove(1));
+    let editor = state.workspace.as_mut().unwrap().open.as_mut().unwrap();
+    editor.path = PathBuf::from("other.yml");
+    send(&mut state, Action::DialogConfirm);
+    assert!(!open_of(&state).modified());
+    assert_eq!(state.overlay, None);
 }
 
 #[test]
@@ -228,7 +282,10 @@ fn backspace_clears_a_choice_and_keeps_its_value_in_the_drafts() {
     assert_eq!(text_of(&state, "mode"), None);
     assert_eq!(text_of(&state, "payload"), None);
     assert_eq!(
-        open_of(&state).drafts.get("payload").map(String::as_str),
+        open_of(&state)
+            .drafts
+            .get("payload")
+            .and_then(|node| node.as_str()),
         Some("body")
     );
 }

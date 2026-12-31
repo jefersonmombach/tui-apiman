@@ -1,6 +1,7 @@
 //! Rendering of the panels, dialogs, and layout. It only draws the prepared state. It reads no
 //! file and changes no state.
 
+pub mod choices;
 pub mod dialog;
 pub mod editor;
 pub mod environment;
@@ -195,6 +196,11 @@ fn draw_overlay(
                     theme,
                     cache,
                 );
+            }
+        }
+        Some(Overlay::ChoiceList) => {
+            if let Some(list) = &state.choices {
+                choices::draw(frame, area, state, list, catalog, theme, cache);
             }
         }
         Some(Overlay::EnvironmentSelector) => {

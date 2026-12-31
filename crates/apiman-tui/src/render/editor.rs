@@ -25,7 +25,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 /// The width of the field labels. A longer label is cut.
-const LABEL_WIDTH: usize = 14;
+pub(super) const LABEL_WIDTH: usize = 14;
 /// The columns before a list entry.
 const ENTRY_INDENT: usize = 2;
 

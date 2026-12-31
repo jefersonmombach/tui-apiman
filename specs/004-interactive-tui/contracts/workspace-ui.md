@@ -97,7 +97,7 @@ These keys work outside a text field:
 | `Left`, `Right` in the editor | Move between the switch, the name, and the value of a list entry |
 | `Left`, `Right` in the response | Move a body that is wider than the panel. If it fits, change the tab. |
 | `Enter` | Open, edit, or press the selected item |
-| `Space` | Enable or disable a list entry, change a toggle, stage, or unstage |
+| `Space` | Enable or disable a list entry, change a toggle, open the list of a choice, stage, or unstage |
 | `Up`, `Down` in a dialog | Previous or next choice |
 | `y` | Copy the selected value. In the body, copy the full body. |
 | `?` | Open the help overlay |
@@ -110,7 +110,7 @@ These keys work outside a text field:
 | Tree | `/` | Find an item by name. The folders of a hidden item open. |
 | Editor | `a`, `d` | Add or remove a list entry |
 | Editor | `u` | Discard the unsaved edits, after a confirmation |
-| Editor | `Backspace` | Clear a choice that has a `clear_path` |
+| Editor | `Backspace` | Clear a choice that has a `clear_path`. The row `(none)` of its list does the same. |
 | Response | `/`, `n`, `N` | Search, next match, or previous match |
 | Response | `v` | Change between the formatted view and the raw view |
 | Response | `r` | Select a result of a folder run |
@@ -122,6 +122,8 @@ These keys work outside a text field:
 
 - After the name of a list entry, `Enter` starts the edit of an empty value.
 - The current match of a search has the color of a selection. The panel moves to it, also to the right.
+- `Enter` on a choice opens the list of its values below the field, or above it without space below. `*` marks the
+  current value. `Up` and `Down` move, `Enter` selects, and `Esc` closes the list without a change (FR-119).
 - In a multiline text field, `Enter` adds a line. `Esc` ends the edit.
 - `Ctrl+E` opens the selected multiline text field. Without a selected one, it opens the first visible one. If none is
   visible, a notice appears.
@@ -136,12 +138,13 @@ These keys work outside a text field:
 | Click | Tree request | Selects and opens it |
 | Click | Tree folder | Selects it, and opens or closes it |
 | Click | Tab, button, result, Git file, or list entry | Does the action of the item |
-| Click | Field | Starts the edit |
+| Click | Field | Starts the edit. A choice opens its list. |
+| Click | Row of a list of choices | Selects the value and closes the list. A click outside of the list only closes it. |
 | Click | Environment name in the status bar | Opens the environment selector |
 | Click | Key hint | Does the action of the key, also while a dialog is open |
 | Wheel | Any scroll area | Moves only this area by 3 rows. The focus stays. |
 
-A click outside an open dialog has no effect, except on a key hint.
+A click outside an open dialog has no effect, except on a key hint and with an open list of choices.
 
 ## Dialogs
 

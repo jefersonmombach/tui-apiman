@@ -45,9 +45,9 @@ pub struct OpenRequest {
     pub list_entry: Option<usize>,
     /// The part of the entry that an edit changes.
     pub part: EntryPart,
-    /// The text of values that were hidden or cleared, by payload path. A value comes back from
-    /// here when its field is shown again.
-    pub drafts: BTreeMap<String, String>,
+    /// The sections that were cleared, by payload path. A section comes back from here when its
+    /// choice is set again.
+    pub drafts: BTreeMap<String, Node>,
     /// The text field of the edit mode. It is set only while the user edits a value.
     pub input: Option<TextInput>,
 }
@@ -230,23 +230,16 @@ impl OpenRequest {
         self.document.set_field(path, value)
     }
 
-    /// Moves a choice to the next option, and the last option goes back to the first. A value
-    /// that is not one of the options moves to the first option.
-    pub fn cycle_choice(
-        &mut self,
-        field: &FieldDescriptor,
-        options: &[&str],
-    ) -> Result<(), CoreError> {
-        if options.is_empty() {
-            return Ok(());
+    /// Sets a choice. A choice that was cleared gets the section of its clear path back first.
+    pub fn set_choice(&mut self, field: &FieldDescriptor, option: &str) -> Result<(), CoreError> {
+        if let Some(path) = field.clear_path
+            && self.document.field(path).is_none()
+            && let Some(kept) = self.drafts.remove(path)
+        {
+            self.document.set_field(path, Some(kept))?;
         }
-        let current = self.text_of(field);
-        let next = match options.iter().position(|option| *option == current) {
-            Some(index) => options[(index + 1) % options.len()],
-            None => options[0],
-        };
         self.document
-            .set_field(field.payload_path, Some(Node::string(next)))
+            .set_field(field.payload_path, Some(Node::string(option)))
     }
 
     /// Flips a toggle between `true` and `false`. A missing value counts as `false`.
@@ -257,7 +250,7 @@ impl OpenRequest {
             .set_field(field.payload_path, Some(Node::plain(value)))
     }
 
-    /// Clears a choice that has a clear path (FR-013). The text at the clear path goes to the
+    /// Clears a choice that has a clear path (FR-013). The section at the clear path goes to the
     /// drafts first, so the user gets it back when the choice is set again. Returns `false` when
     /// the field has no clear path.
     pub fn clear_choice(&mut self, field: &FieldDescriptor) -> Result<bool, CoreError> {
@@ -265,8 +258,8 @@ impl OpenRequest {
             return Ok(false);
         };
         // The section that disappears is the one at the clear path, so its text is kept.
-        if let Some(text) = text_at(&self.document, clear_path) {
-            self.drafts.insert(clear_path.to_owned(), text);
+        if let Some(section) = self.document.field(clear_path) {
+            self.drafts.insert(clear_path.to_owned(), section.clone());
         }
         self.document.set_field(field.payload_path, None)?;
         self.document.set_field(clear_path, None)?;
@@ -389,27 +382,17 @@ impl OpenRequest {
         })
     }
 
-    /// Moves the choice key of an entry to its next option, and the last option goes to the first.
-    pub fn cycle_entry_choice(
+    /// Sets the choice key of an entry.
+    pub fn set_entry_choice(
         &mut self,
         field: &FieldDescriptor,
         index: usize,
+        option: &str,
     ) -> Result<(), CoreError> {
-        let Some(choice) = field
-            .entry_choice
-            .filter(|choice| !choice.options.is_empty())
-        else {
-            return Ok(());
-        };
-        self.update_entry(field, index, |mapping| {
-            let current = entry_key(mapping, choice.key).unwrap_or_default();
-            let next = choice
-                .options
-                .iter()
-                .position(|option| *option == current)
-                .map_or(0, |position| (position + 1) % choice.options.len());
-            set_entry_key(mapping, choice.key, Node::string(choice.options[next]));
-        })
+        match field.entry_choice {
+            Some(choice) => self.set_entry_text(field, index, choice.key, option),
+            None => Ok(()),
+        }
     }
 
     fn update_entry(
@@ -425,22 +408,6 @@ impl OpenRequest {
         change(entry);
         self.document
             .set_field(field.payload_path, Some(Node::Sequence(entries)))
-    }
-
-    /// Keeps the value of each hidden field in the drafts, so a value that the user changes
-    /// again comes back where it was (FR-060).
-    pub fn stash_hidden(&mut self, tabs: &[TabDescriptor]) {
-        for tab in tabs {
-            for field in &tab.fields {
-                let hidden = field
-                    .visible_when
-                    .as_ref()
-                    .is_some_and(|condition| !condition_holds(&self.document, condition));
-                if hidden && let Some(text) = text_at(&self.document, field.payload_path) {
-                    self.drafts.insert(field.payload_path.to_owned(), text);
-                }
-            }
-        }
     }
 }
 

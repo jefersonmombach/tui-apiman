@@ -238,7 +238,15 @@ fn the_mouse_does_the_tasks_of_the_keys() {
         user.key(KeyCode::Enter);
         user.sees("X-OneZ: one").await;
         user.click("alpha");
-        user.sees("beta").await;
+        user.sees(">* alpha").await;
+        // A click outside of the list closes it, and nothing changes.
+        user.click("No response yet");
+        user.loses(">* alpha").await;
+        user.sees("alpha X-OneZ").await;
+        user.click("alpha");
+        user.sees(">* alpha").await;
+        user.click("   beta");
+        user.sees("beta X-OneZ").await;
         user.click(": one");
         user.key(KeyCode::Esc);
 

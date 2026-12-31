@@ -184,3 +184,27 @@ fn the_colors_change_no_text() {
         }
     }
 }
+
+/// The list opens below its field. Without space there, it opens above the field, and each row
+/// stays on the screen.
+#[test]
+fn the_list_of_a_choice_is_next_to_its_field() {
+    use apiman_tui::app::{Action, update};
+    for height in [16, 24, 40] {
+        let (_dir, mut state) = support::places::state();
+        support::places::open(&mut state);
+        update(&mut state, Action::TabMove(1));
+        update(&mut state, Action::EditorActivate);
+        let mut screen = support::Screen::new(80, height, state);
+        screen.drive(Vec::new());
+        let text = screen.text();
+        let rows: Vec<&str> = text.lines().collect();
+        let row_of = |wanted: &str| {
+            let found = rows.iter().position(|row| row.contains(wanted));
+            found.unwrap_or_else(|| panic!("no {wanted} in {height} rows:\n{text}"))
+        };
+        let (field, first, last) = (row_of("tui.field.mod"), row_of("(none)"), row_of("  text"));
+        assert_eq!(last, first + 3, "{text}");
+        assert!(first == field + 2 || last < field || height == 16, "{text}");
+    }
+}

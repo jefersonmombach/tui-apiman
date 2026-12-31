@@ -203,7 +203,11 @@ fn the_keys_browse_edit_and_save() {
         user.key(KeyCode::Left);
         user.key(KeyCode::Left);
         user.key(KeyCode::Enter);
-        user.sees("beta").await;
+        user.sees(">* alpha").await;
+        user.key(KeyCode::Down);
+        user.sees(">  beta").await;
+        user.key(KeyCode::Enter);
+        user.sees("beta X-Two").await;
         user.key(KeyCode::Char(' '));
         user.sees("off").await;
         user.key(KeyCode::Up);

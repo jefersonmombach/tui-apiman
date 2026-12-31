@@ -88,6 +88,8 @@ pub fn window_start(selected: usize, top: usize, total: usize, height: usize) ->
 pub enum Overlay {
     Help,
     EnvironmentSelector,
+    /// The values of a choice of the editor.
+    ChoiceList,
     Preferences,
     LogViewer,
     NameInput,
@@ -235,6 +237,8 @@ pub struct AppState {
     pub pending_delete: Option<PathBuf>,
     /// The choices of the environment selector: no environment first, then the names.
     pub environment_choices: Vec<Option<String>>,
+    /// The list of the values of a choice, while it is open.
+    pub choices: Option<super::choices::ChoiceList>,
     /// The row of the environment selector under the cursor.
     pub environment_cursor: usize,
     /// Masks the secrets of the open session in every text that the screen shows.
@@ -296,6 +300,7 @@ impl AppState {
             pending_delete: None,
             environment_choices: Vec::new(),
             environment_cursor: 0,
+            choices: None,
             redactor: Redactor::new(
                 std::iter::empty::<&str>(),
                 std::iter::empty::<&str>(),

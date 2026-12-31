@@ -94,6 +94,8 @@ These terms have one meaning in this document:
   the same author as the visual reference. The keys of the current panel are always visible (FR-112 to FR-117).
 - Q: A server can send a token or a password of the request back. The response then shows it. Should the application
   mask it? → A: Yes, in the workspace and in the reports of the run command (FR-118).
+- Q: A click on the method or on the body type shows the next value, but not the possible values. How should a choice
+  work? → A: It opens a list of all values, and the user selects one (FR-119).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -449,7 +451,7 @@ FR-001 to FR-051 keep the numbers of the user description.
 #### Added Requirements
 
 These requirements were not in the user description. They close gaps between the description, the constitution, and
-features 001 to 003. FR-095 to FR-110 and FR-112 to FR-118 come from the clarifications. FR-111 comes from the
+features 001 to 003. FR-095 to FR-110 and FR-112 to FR-119 come from the clarifications. FR-111 comes from the
 analysis of the tasks.
 
 Start and preferences:
@@ -614,6 +616,10 @@ Visual clarity:
 - **FR-116**: A text field in edit mode MUST show its cursor and MUST look different from a selected field. A text that
   is wider than the field MUST scroll, so that the cursor stays visible.
 - **FR-117**: An empty panel MUST tell the user which key to press next.
+- **FR-119**: A field with a fixed set of values, such as the method or the body type, MUST show the list of all values
+  when the user opens it with a key or a click. The list MUST mark the current value. The value MUST change only when
+  the user selects a row. If the user can clear the field, the list MUST have a row for that. A new selection MUST
+  bring the cleared content back.
 
 Credentials of a request:
 
