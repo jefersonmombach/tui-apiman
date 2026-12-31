@@ -236,8 +236,10 @@ fn a_request_is_edited_and_saved_with_the_keys() {
     let directory = one_request();
     let mut terminal = Terminal::spawn(directory.path(), &[]);
     wait_for_screen(&mut terminal);
-    // Enter opens the selected request, and the focus moves to the editor.
+    // Enter opens the selected request, and the focus moves to the editor. The file is read in the
+    // background, so the next key must wait for the fields.
     press(&mut terminal, b"\r");
+    wait_for(&mut terminal, "Method");
     press(&mut terminal, b"\x1b[B"); // Down moves from the method to the URL.
     press(&mut terminal, b"\r"); // Enter starts the edit of the URL.
     press(&mut terminal, b"\x1b[F"); // End moves the cursor after the text.
