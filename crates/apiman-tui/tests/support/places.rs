@@ -143,5 +143,10 @@ pub fn places() -> Vec<(&'static str, tempfile::TempDir, AppState)> {
         update(state, Command::OpenPreferences.action());
         assert_eq!(state.overlay, Some(Overlay::Preferences));
     });
+    add("preference choices", &|state| {
+        update(state, Command::OpenPreferences.action());
+        update(state, Command::FormChange.action());
+        assert_eq!(state.overlay, Some(Overlay::ChoiceList));
+    });
     places
 }

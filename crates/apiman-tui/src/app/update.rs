@@ -273,6 +273,9 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
             }
         }
         Action::Resize => result.changed = true,
+        Action::CloseOverlay if state.overlay == Some(Overlay::ChoiceList) => {
+            choices::close(state, &mut result);
+        }
         Action::CloseOverlay => {
             // Escape closes the window first. Without one, it closes the find box, or it ends the
             // edit and keeps the text.
@@ -284,7 +287,6 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                 state.overlay = None;
                 state.path_input = None;
                 state.name_draft = None;
-                state.choices = None;
                 state.preferences_draft = None;
                 return result;
             }
@@ -694,9 +696,10 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                 state.form_row = next;
             }
         }
+        Action::FormChange if choices::open_preference(state, &mut result) => {}
         Action::FormChange => {
             if let Some(draft) = state.preferences_draft.as_mut() {
-                draft.change(state.form_row);
+                draft.toggle(state.form_row);
                 result.changed = true;
             }
         }
@@ -1361,6 +1364,8 @@ mod tests {
         update(&mut state, Action::OpenOverlay(Overlay::Preferences));
         update(&mut state, Action::FormMove(1));
         update(&mut state, Action::FormChange);
+        update(&mut state, Action::DialogMove(1));
+        update(&mut state, Action::DialogConfirm);
         update(&mut state, Action::PreferencesSaved(None));
         assert_eq!(state.overlay, None);
         assert_eq!(
@@ -1375,6 +1380,8 @@ mod tests {
         update(&mut state, Action::OpenOverlay(Overlay::Preferences));
         state.form_row = 0;
         update(&mut state, Action::FormChange);
+        update(&mut state, Action::DialogMove(1));
+        update(&mut state, Action::DialogConfirm);
         update(&mut state, Action::PreferencesSaved(None));
         assert_eq!(state.preferences.language(), "pt-BR");
         assert_eq!(notice(&state), "tui.notice.language_next_start");

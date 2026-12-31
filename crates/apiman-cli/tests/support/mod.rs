@@ -27,11 +27,24 @@ const CLEARED: &[&str] = &[
     "no_proxy",
 ];
 
-/// A command for the binary. The standard input is null, and the proxy variables are removed.
+/// The variables of the user directories, on Unix and on Windows.
+const USER_DIRECTORIES: &[&str] = &[
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+    "APPDATA",
+    "LOCALAPPDATA",
+];
+
+/// A command for the binary. The standard input is null, and the proxy variables are removed. The
+/// user directories are in the build directory, so the preferences of the user have no effect.
 pub fn apiman() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_apiman"));
     for name in CLEARED {
         command.env_remove(name);
+    }
+    for name in USER_DIRECTORIES {
+        command.env(name, concat!(env!("CARGO_TARGET_TMPDIR"), "/user"));
     }
     command.stdin(Stdio::null());
     command

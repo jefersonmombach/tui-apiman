@@ -616,7 +616,7 @@ Visual clarity:
 - **FR-116**: A text field in edit mode MUST show its cursor and MUST look different from a selected field. A text that
   is wider than the field MUST scroll, so that the cursor stays visible.
 - **FR-117**: An empty panel MUST tell the user which key to press next.
-- **FR-119**: A field with a fixed set of values, such as the method or the body type, MUST show the list of all values
+- **FR-119**: A field or a preference with a fixed set of values, such as the method or the language, MUST show the list of all values
   when the user opens it with a key or a click. The list MUST mark the current value. The value MUST change only when
   the user selects a row. If the user can clear the field, the list MUST have a row for that. A new selection MUST
   bring the cleared content back.

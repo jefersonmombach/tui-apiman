@@ -420,3 +420,52 @@ fn a_copy_above_the_limit_writes_nothing() {
         assert_eq!(screen.clipboard.0[0].text.len(), 80 * 1024);
     }
 }
+
+#[test]
+fn the_preferences_open_the_list_of_their_values() {
+    let (_dir, state) = requests(&[]);
+    let mut screen = Screen::new(120, 34, state);
+    screen.live(async |user| {
+        user.key(KeyCode::F(9));
+        user.sees("English ▾").await;
+        user.key(KeyCode::Enter);
+        user.sees(">* English").await;
+        user.sees("Português (Brasil)").await;
+        user.sees("Español").await;
+        // Escape closes the list only.
+        user.key(KeyCode::Down);
+        user.key(KeyCode::Esc);
+        user.loses("Español").await;
+        user.sees("English ▾").await;
+        // The clipboard, with Space.
+        user.key(KeyCode::Down);
+        user.key(KeyCode::Char(' '));
+        user.sees(">* auto").await;
+        user.key(KeyCode::Down);
+        user.key(KeyCode::Down);
+        user.key(KeyCode::Enter);
+        user.sees("osc52 ▾").await;
+        // A row that is on or off has no list.
+        user.key(KeyCode::Down);
+        user.key(KeyCode::Enter);
+        user.sees("off").await;
+        // The mouse: the row opens the list, and a click selects.
+        user.click("10 MiB ▾");
+        user.sees(">* 10 MiB").await;
+        user.click("50 MiB");
+        user.sees("50 MiB ▾").await;
+        user.click("50 MiB ▾");
+        user.sees(">* 50 MiB").await;
+        user.click("Collection");
+        user.loses(">* 50 MiB").await;
+        user.sees("50 MiB ▾").await;
+    });
+    assert_eq!(screen.state.overlay, Some(Overlay::Preferences));
+    let draft = screen.state.preferences_draft.as_ref().unwrap();
+    assert_eq!(draft.language(), "en");
+    assert_eq!(draft.clipboard, ClipboardMode::Osc52);
+    assert_eq!(draft.ram_limit, 50 * 1024 * 1024);
+    assert!(!draft.color);
+    // Nothing applies before the save.
+    assert!(screen.state.preferences.color);
+}

@@ -24,6 +24,7 @@ use ratatui::layout::Alignment;
 use ratatui::text::Line;
 use ratatui::widgets::{Clear, Paragraph, Wrap};
 
+use crate::app::choices::Source;
 use crate::app::{AppState, Focus, Overlay};
 use crate::text;
 use layout::{DEFAULT_TREE_WIDTH, HitTarget, LayoutCache, MIN_HEIGHT, MIN_WIDTH};
@@ -200,6 +201,12 @@ fn draw_overlay(
         }
         Some(Overlay::ChoiceList) => {
             if let Some(list) = &state.choices {
+                // The list of a preference is on top of its form.
+                if let (Source::Preference(row), Some(draft)) =
+                    (&list.source, &state.preferences_draft)
+                {
+                    preferences_form::draw(frame, area, draft, *row, catalog, theme, cache);
+                }
                 choices::draw(frame, area, state, list, catalog, theme, cache);
             }
         }

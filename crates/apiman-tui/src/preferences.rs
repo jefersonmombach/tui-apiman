@@ -185,7 +185,23 @@ impl Preferences {
 /// The number of rows of the preferences form.
 pub const FORM_ROWS: usize = 6;
 
-/// The byte presets that a limit row cycles through.
+/// The name keys of the rows, in their order.
+pub const ROW_KEYS: [&str; FORM_ROWS] = [
+    "tui.pref.language",
+    "tui.pref.clipboard",
+    "tui.pref.color",
+    "tui.pref.mouse",
+    "tui.pref.ram_limit",
+    "tui.pref.run_size_limit",
+];
+
+const CLIPBOARD_MODES: [ClipboardMode; 3] = [
+    ClipboardMode::Auto,
+    ClipboardMode::Native,
+    ClipboardMode::Osc52,
+];
+
+/// The byte counts in the list of a limit row.
 const RAM_PRESETS: [u64; 4] = [MEBIBYTE, 10 * MEBIBYTE, 50 * MEBIBYTE, 100 * MEBIBYTE];
 const RUN_PRESETS: [u64; 4] = [
     50 * MEBIBYTE,
@@ -200,31 +216,62 @@ impl Preferences {
         self.language.as_deref().unwrap_or("en")
     }
 
-    /// Changes the value of one row of the form. The next value comes from the row's cycle.
-    /// A row out of range does nothing.
-    pub fn change(&mut self, row: usize) {
+    /// The values in the list of one row. A row that is only on or off has no list.
+    pub fn options(row: usize) -> Vec<String> {
+        let sizes = |presets: &[u64]| presets.iter().map(|size| bytes_text(*size)).collect();
+        match row {
+            0 => EmbeddedCatalogs::LOCALES
+                .iter()
+                .map(|locale| language_name(locale).to_owned())
+                .collect(),
+            1 => CLIPBOARD_MODES
+                .iter()
+                .map(|mode| mode.as_str().to_owned())
+                .collect(),
+            4 => sizes(&RAM_PRESETS),
+            5 => sizes(&RUN_PRESETS),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The position of the value of one row in its list. A value from the file can be outside of
+    /// the list.
+    pub fn option_index(&self, row: usize) -> Option<usize> {
+        match row {
+            0 => EmbeddedCatalogs::LOCALES
+                .iter()
+                .position(|locale| *locale == self.language()),
+            1 => CLIPBOARD_MODES
+                .iter()
+                .position(|mode| *mode == self.clipboard),
+            4 => RAM_PRESETS.iter().position(|size| *size == self.ram_limit),
+            5 => RUN_PRESETS
+                .iter()
+                .position(|size| *size == self.run_size_limit),
+            _ => None,
+        }
+    }
+
+    /// Sets the value of one row to a position of its list. A position out of range does nothing.
+    pub fn choose(&mut self, row: usize, index: usize) {
         match row {
             0 => {
-                let locales = EmbeddedCatalogs::LOCALES;
-                let current = self.language();
-                // An unknown language moves to the first one.
-                let next = locales
-                    .iter()
-                    .position(|locale| *locale == current)
-                    .map_or(0, |index| (index + 1) % locales.len());
-                self.language = Some(locales[next].to_owned());
+                if let Some(locale) = EmbeddedCatalogs::LOCALES.get(index) {
+                    self.language = Some((*locale).to_owned());
+                }
             }
-            1 => {
-                self.clipboard = match self.clipboard {
-                    ClipboardMode::Auto => ClipboardMode::Native,
-                    ClipboardMode::Native => ClipboardMode::Osc52,
-                    ClipboardMode::Osc52 => ClipboardMode::Auto,
-                };
-            }
+            1 => self.clipboard = *CLIPBOARD_MODES.get(index).unwrap_or(&self.clipboard),
+            4 => self.ram_limit = *RAM_PRESETS.get(index).unwrap_or(&self.ram_limit),
+            5 => self.run_size_limit = *RUN_PRESETS.get(index).unwrap_or(&self.run_size_limit),
+            _ => {}
+        }
+    }
+
+    /// Turns the value of one row on or off. A row with a list does not change.
+    pub fn toggle(&mut self, row: usize) {
+        match row {
             2 => self.color = !self.color,
             3 => self.mouse = !self.mouse,
-            4 => self.ram_limit = next_preset(&RAM_PRESETS, self.ram_limit),
-            5 => self.run_size_limit = next_preset(&RUN_PRESETS, self.run_size_limit),
             _ => {}
         }
     }
@@ -236,10 +283,7 @@ impl Preferences {
             catalog.get(key).to_owned()
         };
         match row {
-            // A language has its own name, so each user finds it (FR-102).
-            0 => EmbeddedCatalogs::name(self.language())
-                .unwrap_or(self.language())
-                .to_owned(),
+            0 => language_name(self.language()).to_owned(),
             1 => self.clipboard.as_str().to_owned(),
             2 => on_off(self.color),
             3 => on_off(self.mouse),
@@ -250,12 +294,9 @@ impl Preferences {
     }
 }
 
-/// The next preset after the value. A value that is not a preset gives the first one.
-fn next_preset(presets: &[u64], value: u64) -> u64 {
-    match presets.iter().position(|preset| *preset == value) {
-        Some(index) => presets[(index + 1) % presets.len()],
-        None => presets[0],
-    }
+/// The name of a language in that language, so each user finds it (FR-102).
+fn language_name(locale: &str) -> &str {
+    EmbeddedCatalogs::name(locale).unwrap_or(locale)
 }
 
 /// A byte count in the largest exact unit.
@@ -360,41 +401,44 @@ mod tests {
     }
 
     #[test]
-    fn each_form_row_cycles_through_its_values() {
-        let mut preferences = Preferences::default();
+    fn each_row_with_a_list_takes_each_value_of_its_list() {
         let catalog = I18nCatalog::english();
-        assert_eq!(preferences.value_text(0, &catalog), "English");
-        for (locale, name) in [
-            ("pt-BR", "Português (Brasil)"),
-            ("es", "Español"),
-            ("en", "English"),
-        ] {
-            preferences.change(0);
-            assert_eq!(preferences.language(), locale);
-            assert_eq!(preferences.value_text(0, &catalog), name);
+        for row in 0..FORM_ROWS {
+            let mut preferences = Preferences::default();
+            let options = Preferences::options(row);
+            assert_eq!(options.is_empty(), matches!(row, 2 | 3), "{row}");
+            for (index, option) in options.iter().enumerate() {
+                preferences.choose(row, index);
+                assert_eq!(preferences.option_index(row), Some(index));
+                assert_eq!(&preferences.value_text(row, &catalog), option);
+            }
+            let before = preferences.clone();
+            preferences.choose(row, 99);
+            assert_eq!(preferences, before);
         }
-        preferences.change(1);
-        assert_eq!(preferences.clipboard, ClipboardMode::Native);
-        preferences.change(2);
-        assert!(!preferences.color);
-        preferences.change(3);
-        assert!(!preferences.mouse);
-        preferences.change(4);
-        assert_eq!(preferences.ram_limit, 50 * MEBIBYTE);
-        preferences.change(5);
-        assert_eq!(preferences.run_size_limit, 1024 * MEBIBYTE);
-        preferences.change(99);
-        assert_eq!(preferences.value_text(5, &catalog), "1 GiB");
+        assert_eq!(
+            Preferences::options(0),
+            ["English", "Português (Brasil)", "Español"]
+        );
     }
 
     #[test]
-    fn a_limit_that_is_not_a_preset_moves_to_the_first_preset() {
-        let mut preferences = Preferences {
+    fn a_toggle_changes_only_the_rows_without_a_list() {
+        for row in 0..FORM_ROWS {
+            let mut preferences = Preferences::default();
+            preferences.toggle(row);
+            let changed = preferences != Preferences::default();
+            assert_eq!(changed, matches!(row, 2 | 3), "{row}");
+        }
+    }
+
+    #[test]
+    fn a_limit_that_is_not_in_the_list_has_no_position() {
+        let preferences = Preferences {
             ram_limit: 3,
             ..Preferences::default()
         };
-        preferences.change(4);
-        assert_eq!(preferences.ram_limit, MEBIBYTE);
+        assert_eq!(preferences.option_index(4), None);
         assert_eq!(bytes_text(3), "3 bytes");
     }
 

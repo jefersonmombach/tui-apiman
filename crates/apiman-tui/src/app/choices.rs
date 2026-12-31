@@ -1,6 +1,7 @@
 //! The list of the values of a choice, such as the method (FR-119). It opens below the field, and
-//! the value changes only when the user selects a row.
+//! the value changes only when the user selects a row. The preferences use the same list.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use apiman_core::protocol::{FieldDescriptor, FieldKind};
@@ -8,15 +9,24 @@ use apiman_core::protocol::{FieldDescriptor, FieldKind};
 use super::editor::{EntryPart, OpenRequest};
 use super::state::{AppState, Overlay};
 use super::update::{Update, edit_field, settle};
+use crate::preferences::{Preferences, ROW_KEYS};
+
+/// What a list changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The field under the cursor of this request. A list never changes another request.
+    Request(PathBuf),
+    /// A row of the preferences form.
+    Preference(usize),
+}
 
 /// The open list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChoiceList {
-    /// The request of the list. A list never changes another request.
-    path: PathBuf,
+    pub source: Source,
     pub label_key: &'static str,
     /// The values. `None` is the row that clears the choice.
-    pub options: Vec<Option<&'static str>>,
+    pub options: Vec<Option<Cow<'static, str>>>,
     /// The row of the value that the request has now. A value outside of the list has no row.
     pub current: Option<usize>,
     pub cursor: usize,
@@ -40,13 +50,13 @@ impl ChoiceList {
         let options: Vec<_> = clears
             .then_some(None)
             .into_iter()
-            .chain(options.iter().map(|option| Some(*option)))
+            .chain(options.iter().map(|option| Some(Cow::Borrowed(*option))))
             .collect();
         let current = options
             .iter()
-            .position(|option| option.unwrap_or_default() == value);
+            .position(|option| option.as_deref().unwrap_or_default() == value);
         (!options.is_empty()).then(|| Self {
-            path: open.path.clone(),
+            source: Source::Request(open.path.clone()),
             label_key: field.label_key,
             options,
             current,
@@ -74,6 +84,40 @@ pub fn open(state: &mut AppState, result: &mut Update, entries: bool) -> bool {
     true
 }
 
+/// Opens the list of the selected row of the preferences form. It returns `false` for a row
+/// without a list.
+pub fn open_preference(state: &mut AppState, result: &mut Update) -> bool {
+    let row = state.form_row;
+    let options = Preferences::options(row);
+    let Some(draft) = state
+        .preferences_draft
+        .as_ref()
+        .filter(|_| !options.is_empty())
+    else {
+        return false;
+    };
+    let current = draft.option_index(row);
+    state.choices = Some(ChoiceList {
+        source: Source::Preference(row),
+        label_key: ROW_KEYS[row],
+        options: options.into_iter().map(|o| Some(Cow::Owned(o))).collect(),
+        current,
+        cursor: current.unwrap_or(0),
+    });
+    state.overlay = Some(Overlay::ChoiceList);
+    result.changed = true;
+    true
+}
+
+/// Closes the list without a change. A list of the preferences goes back to the form.
+pub fn close(state: &mut AppState, result: &mut Update) -> Option<ChoiceList> {
+    let list = state.choices.take();
+    let form = matches!(&list, Some(list) if matches!(list.source, Source::Preference(_)));
+    state.overlay = form.then_some(Overlay::Preferences);
+    result.changed = true;
+    list
+}
+
 /// Moves the cursor of the list. It stops at the first and the last row.
 pub fn move_by(state: &mut AppState, result: &mut Update, delta: isize) {
     if let Some(list) = state.choices.as_mut() {
@@ -87,21 +131,25 @@ pub fn move_by(state: &mut AppState, result: &mut Update, delta: isize) {
 
 /// Closes the list and writes the selected value. The current value changes nothing.
 pub fn confirm(state: &mut AppState, result: &mut Update) {
-    state.overlay = None;
-    result.changed = true;
-    let Some(list) = state.choices.take() else {
+    let Some(list) = close(state, result) else {
         return;
     };
     if list.current == Some(list.cursor) {
         return;
     }
+    if let Source::Preference(row) = list.source {
+        if let Some(draft) = state.preferences_draft.as_mut() {
+            draft.choose(row, list.cursor);
+        }
+        return;
+    }
     let outcome = edit_field(state, |open, field, _| {
         // The request can change while the list is open, for example after a slow read.
         let now = ChoiceList::of(open, field);
-        if now.is_none_or(|now| (&now.path, &now.options) != (&list.path, &list.options)) {
+        if now.is_none_or(|now| (&now.source, &now.options) != (&list.source, &list.options)) {
             return Ok(());
         }
-        match (list.options[list.cursor], open.selected_entry(field)) {
+        match (&list.options[list.cursor], open.selected_entry(field)) {
             (Some(option), Some(index)) => open.set_entry_choice(field, index, option),
             (Some(option), None) => open.set_choice(field, option),
             (None, _) => open.clear_choice(field).map(|_| ()),

@@ -1,5 +1,7 @@
 //! Draws the list of the values of a choice, next to its field (FR-119).
 
+use std::borrow::Cow;
+
 use apiman_core::i18n::I18nCatalog;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -10,8 +12,9 @@ use unicode_width::UnicodeWidthStr;
 use super::editor::LABEL_WIDTH;
 use super::layout::{HitTarget, LayoutCache, centered};
 use super::parts;
+use super::preferences_form::VALUE_COLUMN;
 use super::theme::Theme;
-use crate::app::choices::ChoiceList;
+use crate::app::choices::{ChoiceList, Source};
 use crate::app::{AppState, EntryPart, window_start};
 use crate::text;
 
@@ -28,8 +31,8 @@ pub fn draw(
     theme: &Theme,
     cache: &mut LayoutCache,
 ) {
-    let name = |option: &Option<&'static str>| match option {
-        Some(value) => (*value).to_owned(),
+    let name = |option: &Option<Cow<'static, str>>| match option {
+        Some(value) => value.clone().into_owned(),
         None => catalog.get("tui.choice.none").to_owned(),
     };
     let title = catalog.get(list.label_key);
@@ -39,7 +42,7 @@ pub fn draw(
     let width = u16::try_from(width).unwrap_or(u16::MAX).min(area.width);
     let rows = u16::try_from(list.options.len()).unwrap_or(u16::MAX);
     let height = rows.saturating_add(2).min(area.height);
-    let place = match anchor(state, cache) {
+    let place = match anchor(state, list, cache) {
         Some(field) => {
             let below = field.y + 1;
             let y = if below + height <= area.bottom() {
@@ -81,8 +84,12 @@ pub fn draw(
     }
 }
 
-/// The place of the value on the screen. The editor is drawn before, so its regions are known.
-fn anchor(state: &AppState, cache: &LayoutCache) -> Option<Rect> {
+/// The place of the value on the screen. The editor or the form is drawn before, so its regions are
+/// known.
+fn anchor(state: &AppState, list: &ChoiceList, cache: &LayoutCache) -> Option<Rect> {
+    if let Source::Preference(row) = list.source {
+        return find(cache, HitTarget::Button(row), VALUE_COLUMN);
+    }
     let open = state.workspace.as_ref()?.open.as_ref()?;
     let (target, indent) = match open.list_entry {
         Some(entry) => {
@@ -92,6 +99,10 @@ fn anchor(state: &AppState, cache: &LayoutCache) -> Option<Rect> {
         }
         None => (HitTarget::Field(open.field), LABEL_WIDTH as u16 + 1),
     };
+    find(cache, target, indent)
+}
+
+fn find(cache: &LayoutCache, target: HitTarget, indent: u16) -> Option<Rect> {
     let (row, _) = cache.regions.iter().rev().find(|(_, t)| *t == target)?;
     Some(Rect {
         x: row.x + indent,

@@ -124,6 +124,8 @@ These keys work outside a text field:
 - The current match of a search has the color of a selection. The panel moves to it, also to the right.
 - `Enter` on a choice opens the list of its values below the field, or above it without space below. `*` marks the
   current value. `Up` and `Down` move, `Enter` selects, and `Esc` closes the list without a change (FR-119).
+- In the preferences, the language, the clipboard, and the limits open the same list. `Esc` in the list goes back to
+  the form. The color and the mouse are on or off, so they change at once.
 - In a multiline text field, `Enter` adds a line. `Esc` ends the edit.
 - `Ctrl+E` opens the selected multiline text field. Without a selected one, it opens the first visible one. If none is
   visible, a notice appears.

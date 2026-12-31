@@ -214,7 +214,7 @@ fn choose(state: &mut AppState, value: &str) {
     let row = list
         .options
         .iter()
-        .position(|option| option.unwrap_or("(none)") == value);
+        .position(|option| option.as_deref().unwrap_or("(none)") == value);
     send(state, Action::DialogMove(isize::MIN));
     send(state, Action::DialogMove(row.unwrap() as isize));
     send(state, Action::DialogConfirm);
@@ -229,10 +229,8 @@ fn a_choice_opens_the_list_of_its_values_and_changes_only_after_a_selection() {
     for open in [Action::EditorActivate, Action::EditorChange] {
         send(&mut state, open);
         let list = state.choices.as_ref().unwrap();
-        assert_eq!(
-            list.options,
-            [None, Some("none"), Some("json"), Some("text")]
-        );
+        let options: Vec<_> = list.options.iter().map(|o| o.as_deref()).collect();
+        assert_eq!(options, [None, Some("none"), Some("json"), Some("text")]);
         assert_eq!((list.current, list.cursor), (Some(2), 2));
         // A move changes nothing in the request, and Escape keeps the old value.
         send(&mut state, Action::DialogMove(1));
