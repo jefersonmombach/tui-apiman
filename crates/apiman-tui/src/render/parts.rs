@@ -217,8 +217,9 @@ fn quoted_length(rest: &str) -> usize {
     rest.len()
 }
 
-/// One row of a diff on the canvas. Its first character always says what the row is.
-pub fn diff_line(row: String, theme: &Theme) -> Line<'static> {
+/// One row of a diff on the canvas, without the first `left` columns. The sign of a row says what
+/// the row is, so it stays in the first column.
+pub fn diff_line(row: &str, left: usize, theme: &Theme) -> Line<'static> {
     let header = ["diff ", "index ", "+++", "---", "new file", "deleted file"];
     let style = if header.iter().any(|start| row.starts_with(start)) {
         theme.canvas_dim()
@@ -230,7 +231,9 @@ pub fn diff_line(row: String, theme: &Theme) -> Line<'static> {
             _ => theme.canvas(),
         }
     };
-    Line::styled(row, style)
+    let sign = usize::from(row.starts_with(['+', '-', ' ']) && style != theme.canvas_dim());
+    let (sign, rest) = row.split_at(sign);
+    Line::styled(format!("{sign}{}", text::skip(rest, left)), style)
 }
 
 /// A number of bytes with its binary unit.

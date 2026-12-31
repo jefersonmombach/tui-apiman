@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use apiman_core::git::{ChangeKind, GitCancel, GitStatus};
 use apiman_core::redact::Redactor;
 use apiman_engine::report::Message;
+use unicode_width::UnicodeWidthStr;
 
 use super::action::{Action, Effect};
 use super::state::{AppState, Focus, TaskKind, ViewRows};
@@ -16,6 +17,7 @@ use crate::input::text_input::TextInput;
 use crate::log::Level;
 use crate::tasks::Operation;
 use crate::tasks::git::{GitJob, GitOp, GitOutcome};
+use crate::text;
 
 /// The group of a file in the list. The order of the groups is the order of this enum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +74,8 @@ pub struct GitPanel {
     /// The number of rows of the diff.
     pub diff_rows: usize,
     pub diff_top: usize,
+    /// The first visible column of the diff. The sign of a row always stays.
+    pub diff_left: usize,
     /// The redactor of the session, with the secrets that only the text of the diff shows, such as
     /// the old value of a token.
     pub diff_redactor: Redactor,
@@ -92,6 +96,7 @@ impl GitPanel {
             diff: None,
             diff_rows: 0,
             diff_top: 0,
+            diff_left: 0,
             diff_redactor: secrets::redactor(&[]),
             message: message.unwrap_or_else(|| TextInput::new(false, false)),
             editing: false,
@@ -104,6 +109,7 @@ impl GitPanel {
         self.diff = None;
         self.diff_rows = 0;
         self.diff_top = 0;
+        self.diff_left = 0;
     }
 
     /// The rows of the file list, in the groups of FR-082.
@@ -296,6 +302,31 @@ pub fn scroll_diff(state: &mut AppState, result: &mut Update, delta: isize) {
         panel.diff_top = panel.diff_top.saturating_add_signed(delta).min(last);
         result.changed = true;
     }
+}
+
+/// Moves a diff that is wider than its area to the left or to the right, by half of the area.
+pub fn side(state: &mut AppState, result: &mut Update, delta: isize) {
+    let (height, width) = (state.view.diff, state.view.diff_width);
+    let Some(panel) = state.git.as_mut() else {
+        return;
+    };
+    let Some(diff) = &panel.diff else {
+        return;
+    };
+    let widest = diff
+        .lines()
+        .skip(panel.diff_top)
+        .take(height)
+        .map(|row| text::row(&panel.diff_redactor, row.as_bytes(), 0..row.len()).width())
+        .max()
+        .unwrap_or(0);
+    let last = widest.saturating_sub(width).max(panel.diff_left);
+    let step = (width / 2).max(1) as isize;
+    panel.diff_left = panel
+        .diff_left
+        .saturating_add_signed(delta * step)
+        .min(last);
+    result.changed = true;
 }
 
 /// Stages the selected file, or unstages it when it is staged.

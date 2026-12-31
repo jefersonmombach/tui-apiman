@@ -172,6 +172,7 @@ After "save" in the last dialog, the waiting action continues only when the save
 | `status` | `GitStatus` | The full repository (FR-082) |
 | `selected` | group and path | The groups are conflicted, staged, unstaged, and untracked. |
 | `diff` | optional text with row offsets | At most the output limit of `GitClient` |
+| `diff_left` | column | The first visible column of the diff |
 | `diff_top` | row | The first visible row of the diff. The first row of the file list is in `ViewRows`. |
 | `message` | `TextInput` | The commit message. It stays after a failed commit. |
 

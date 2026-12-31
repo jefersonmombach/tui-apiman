@@ -711,3 +711,46 @@ fn each_choice_of_a_quit_during_a_push_does_what_it_says() {
     let count = git(remote.path(), &["rev-list", "--count", "main"]);
     assert_eq!(count.trim(), "3", "the push ended before the exit");
 }
+
+/// Right and left move a wide diff. The sign stays, and a secret stays masked at each position.
+#[test]
+fn a_wide_diff_moves_to_the_side_and_keeps_its_signs_and_masks() {
+    let dir = repository();
+    let wide = format!(
+        "token: abcdefgh-secret\nbegin{} abcdefgh-secret end\n",
+        " .".repeat(60)
+    );
+    fs::write(dir.path().join("wide.txt"), wide).unwrap();
+    let mut state = state_for(dir.path());
+    state.focus = Focus::Tree;
+    let mut screen = Screen::new(100, 30, state);
+    screen.live(async |user| {
+        user.ctrl('g');
+        user.sees("wide.txt").await;
+        while !user.text().contains("> wide.txt") {
+            user.key(KeyCode::Down);
+            user.settle().await;
+        }
+        user.sees("+begin").await;
+        for _ in 0..8 {
+            user.key(KeyCode::Right);
+            user.settle().await;
+            assert!(!user.text().contains("secret"), "{}", user.text());
+        }
+        user.sees("[REDACTED]").await;
+        let text = user.text();
+        assert!(text.contains(" end"), "{text}");
+        let row = text.lines().find(|row| row.contains(" end")).unwrap();
+        assert!(row.contains("+") && row.contains("[REDACTED] end"), "{row}");
+        for _ in 0..8 {
+            user.typed("h");
+        }
+        user.sees("+begin").await;
+        // Another file starts at its first column.
+        user.key(KeyCode::Right);
+        user.loses("+begin").await;
+        user.key(KeyCode::Up);
+        user.key(KeyCode::Down);
+        user.sees("+begin").await;
+    });
+}

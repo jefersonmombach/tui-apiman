@@ -55,6 +55,7 @@ pub fn draw(
             draw_list(frame, list, state, panel, catalog, theme, cache);
             cache.push(diff, HitTarget::GitDiff);
             cache.view.diff = usize::from(diff.height);
+            cache.view.diff_width = usize::from(diff.width);
             draw_diff(frame, diff, state, panel, catalog, theme);
         }
     }
@@ -168,7 +169,11 @@ fn draw_diff(
         diff.lines()
             .skip(panel.diff_top)
             .take(usize::from(area.height))
-            .map(|row| parts::text_row(&panel.diff_redactor, row, 0..row.len(), width))
+            .map(|row| {
+                // The mask comes before the move, so a part of a secret never shows.
+                let end = panel.diff_left + width;
+                parts::text_row(&panel.diff_redactor, row, 0..row.len(), end)
+            })
             .collect()
     } else if let Some(action) = &state.git_action {
         vec![catalog.format("tui.git.running", &[("command", action.name)])]
@@ -176,8 +181,8 @@ fn draw_diff(
         vec![catalog.get("tui.git.no_diff").to_owned()]
     };
     let lines: Vec<Line<'static>> = rows
-        .into_iter()
-        .map(|row| parts::diff_line(row, theme))
+        .iter()
+        .map(|row| parts::diff_line(row, panel.diff_left, theme))
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }

@@ -41,6 +41,8 @@ pub struct ViewRows {
     pub log: usize,
     /// The columns for the text of a response row.
     pub response_width: usize,
+    /// The columns of the diff.
+    pub diff_width: usize,
     /// The number of rows of the help list.
     pub help_total: usize,
     /// The first visible rows of the lists that follow their selection.

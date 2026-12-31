@@ -151,6 +151,8 @@ pub enum Action {
     GitPush,
     /// Scrolls the diff by some rows.
     GitScroll(isize),
+    /// Moves a wide diff to the left or to the right.
+    GitSide(isize),
     /// Scrolls the diff by some pages.
     GitPage(isize),
     /// The external editor ended. The text is the new value, or the error leaves the old one.

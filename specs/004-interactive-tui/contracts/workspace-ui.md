@@ -117,6 +117,7 @@ These keys work outside a text field:
 | Response | `Y` | Copy the visible rows |
 | Git | `c` | Edit the commit message. `F10` creates the commit. |
 | Git | `p`, `P` | Pull or push |
+| Git | `Left`, `Right` | Move a diff that is wider than its area. The signs `+` and `-` stay visible. |
 | Git | `r` | Read the status and the diff again |
 
 - After the name of a list entry, `Enter` starts the edit of an empty value.

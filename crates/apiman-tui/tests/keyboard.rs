@@ -84,6 +84,7 @@ fn needs_a_key(action: &Action) -> bool {
         | Action::GitCommit
         | Action::GitPull
         | Action::GitPush
+        | Action::GitSide(_)
         | Action::GitPage(_)
         | Action::HelpMove(_)
         | Action::HelpPage(_) => true,

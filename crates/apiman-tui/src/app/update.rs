@@ -232,6 +232,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
             let rows = delta.saturating_mul(ViewRows::page(state.view.diff));
             super::git::scroll_diff(state, &mut result, rows);
         }
+        Action::GitSide(delta) => super::git::side(state, &mut result, delta),
         Action::GitScroll(delta) => super::git::scroll_diff(state, &mut result, delta),
         Action::GitStage => super::git::toggle_stage(state, &mut result),
         Action::GitEdit => super::git::edit_message(state, &mut result),

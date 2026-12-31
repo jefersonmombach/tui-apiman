@@ -158,6 +158,7 @@ impl Command {
             Self::GitToggle => Action::GitToggle,
             Self::GitRefresh => Action::GitRefresh,
             Self::GitMove(delta) => Action::GitMove(delta),
+            Self::GitSide(delta) => Action::GitSide(delta),
             Self::GitPage(delta) => Action::GitPage(delta),
             Self::GitStage => Action::GitStage,
             Self::GitEdit => Action::GitEdit,
