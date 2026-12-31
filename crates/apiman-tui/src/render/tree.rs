@@ -5,12 +5,16 @@ use apiman_core::collection::ItemKind;
 use apiman_core::i18n::I18nCatalog;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::text::Line;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
+use super::hints::key_of;
 use super::layout::{HitTarget, LayoutCache};
-use super::theme::Theme;
+use super::parts;
+use super::theme::{Theme, Tone};
 use crate::app::tree::{Row, TreeState};
+use crate::input::keys::Command;
 use crate::text;
 use apiman_core::redact::Redactor;
 
@@ -43,25 +47,42 @@ fn row_line(
         (_, _, true) => "! ",
         (ItemKind::Folder, true, false) => "▾ ",
         (ItemKind::Folder, false, false) => "▸ ",
-        (ItemKind::Request, _, false) => "  ",
+        (ItemKind::Request, _, false) => "• ",
     };
     let prefix = format!("{indent}{marker}");
     let room = width.saturating_sub(prefix.chars().count());
     let name = text::line(redactor, &row.name, room);
-    let line = Line::raw(format!("{prefix}{name}"));
-    if selected {
-        line.style(theme.selected())
-    } else {
-        line
-    }
+    // The selection has its own colors, so the marks stay readable on it.
+    let (mark, label) = match (selected, row.error, row.kind) {
+        (true, _, _) => (Style::new(), Style::new()),
+        (_, true, _) => (theme.tone(Tone::Bad), theme.tone(Tone::Bad)),
+        (_, _, ItemKind::Folder) => (theme.tone(Tone::Folder), theme.tone(Tone::Name)),
+        (_, _, ItemKind::Request) => (theme.tone(Tone::Info), Style::new()),
+    };
+    Line::from(vec![Span::styled(prefix, mark), Span::styled(name, label)])
+}
+
+/// The panel without a collection: how to open one.
+pub fn draw_without_collection(
+    frame: &mut Frame,
+    area: Rect,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+) {
+    let key = key_of(Command::OpenCollection);
+    let notice = catalog.format("tui.tree.no_collection", &[("key", key.as_str())]);
+    frame.buffer_mut().set_style(area, theme.paper());
+    frame.render_widget(Paragraph::new(notice).wrap(Wrap { trim: true }), area);
 }
 
 /// Draws the tree in its area. The last row is the find box while the user types. An empty
 /// collection shows its notice.
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     frame: &mut Frame,
     area: Rect,
     tree: &TreeState,
+    focused: bool,
     redactor: &Redactor,
     catalog: &I18nCatalog,
     theme: &Theme,
@@ -70,9 +91,11 @@ pub fn draw(
     if !tree.visible || area.height == 0 || area.width == 0 {
         return;
     }
+    frame.buffer_mut().set_style(area, theme.paper());
     if tree.rows.is_empty() {
-        let notice = catalog.get("tui.notice.empty_collection");
-        let paragraph = Paragraph::new(Line::raw(notice.to_owned())).wrap(Wrap { trim: true });
+        let key = key_of(Command::NewRequest);
+        let notice = catalog.format("tui.notice.empty_collection", &[("key", key.as_str())]);
+        let paragraph = Paragraph::new(notice).wrap(Wrap { trim: true });
         frame.render_widget(paragraph, area);
         return;
     }
@@ -81,11 +104,14 @@ pub fn draw(
     let rows_height = usize::from(area.height) - usize::from(finding);
     let width = usize::from(area.width);
     let start = window_start(tree, rows_height);
+    let selected = tree.selected_index();
     for offset in 0..rows_height.min(tree.rows.len().saturating_sub(start)) {
         let row = Rect::new(area.x, area.y + offset as u16, area.width, 1);
         cache.push(row, HitTarget::TreeRow(start + offset));
+        if Some(start + offset) == selected {
+            frame.buffer_mut().set_style(row, theme.selection(focused));
+        }
     }
-    let selected = tree.selected_index();
     let mut lines: Vec<Line<'static>> = tree
         .rows
         .iter()
@@ -96,12 +122,14 @@ pub fn draw(
         .collect();
     if let Some(find) = &tree.find {
         let label = catalog.get("tui.find.label");
-        let query = text::line(
-            redactor,
-            &find.text(),
-            width.saturating_sub(label.chars().count() + 2),
-        );
-        lines.push(Line::raw(format!("{label}: {query}")).style(theme.warning()));
+        let room = width.saturating_sub(label.chars().count() + 2);
+        let mut line = parts::input_line(find, redactor, room, theme);
+        line.spans.insert(0, Span::raw(format!("{label}: ")));
+        let row = Rect::new(area.x, area.bottom() - 1, area.width, 1);
+        frame.buffer_mut().set_style(row, theme.editing());
+        // The find box stays on the last row, also below a short tree.
+        lines.resize(rows_height, Line::default());
+        lines.push(line);
     }
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -165,7 +193,7 @@ mod tests {
             error: false,
             open: false,
         };
-        let line = row_line(&row, &redactor, 40, &Theme { color: false }, false);
+        let line = row_line(&row, &redactor, 40, &Theme::new(false, true), false);
         let text: String = line
             .spans
             .iter()
@@ -188,11 +216,23 @@ mod tests {
             std::iter::empty::<&str>(),
             std::iter::empty::<&str>(),
         );
-        let closed = row_line(&tree.rows[0], &redactor, 40, &Theme { color: false }, false);
+        let closed = row_line(
+            &tree.rows[0],
+            &redactor,
+            40,
+            &Theme::new(false, true),
+            false,
+        );
         assert!(closed.to_string().contains("▸ users"));
         tree.set_open(&PathBuf::from("users"), true);
         tree.rebuild(collection.items());
-        let open = row_line(&tree.rows[0], &redactor, 40, &Theme { color: false }, false);
+        let open = row_line(
+            &tree.rows[0],
+            &redactor,
+            40,
+            &Theme::new(false, true),
+            false,
+        );
         assert!(open.to_string().contains("▾ users"));
     }
 }

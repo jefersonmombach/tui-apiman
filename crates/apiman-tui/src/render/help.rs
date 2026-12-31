@@ -5,14 +5,16 @@ use apiman_core::i18n::I18nCatalog;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 
 use super::layout::{HitTarget, LayoutCache};
-use super::theme::Theme;
+use super::parts;
+use super::theme::{Theme, Tone};
 use crate::app::Focus;
 use crate::input::keys::{BINDINGS, Context, label};
 use crate::text;
+use unicode_width::UnicodeWidthStr;
 
 /// The contexts in the order of the overlay, each with its title key.
 const GROUPS: [(Context, &str); 10] = [
@@ -40,11 +42,10 @@ pub fn draw(
 ) {
     cache.push(area, HitTarget::DialogBackground);
     frame.render_widget(Clear, area);
-    let block = theme.panel(catalog.get("tui.panel.help"), true);
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let inner = parts::window(frame, area, catalog.get("tui.panel.help"), true, theme);
+    frame.buffer_mut().set_style(inner, theme.paper());
     let width = usize::from(inner.width);
-    let rows = rows(catalog, width);
+    let rows = rows(catalog, theme, width);
     // The scroll stays inside the rows, so that the last row can always be read.
     let height = usize::from(inner.height);
     let first = scroll.min(rows.len().saturating_sub(height));
@@ -53,7 +54,7 @@ pub fn draw(
 }
 
 /// Every row of the overlay: a title for each group, then the keys of the group.
-fn rows(catalog: &I18nCatalog, width: usize) -> Vec<Line<'static>> {
+fn rows(catalog: &I18nCatalog, theme: &Theme, width: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for (context, title_key) in GROUPS {
         let keys: Vec<_> = BINDINGS
@@ -69,15 +70,16 @@ fn rows(catalog: &I18nCatalog, width: usize) -> Vec<Line<'static>> {
         let title = text::fit(&text::sanitize(catalog.get(title_key)), width);
         lines.push(Line::styled(
             title,
-            ratatui::style::Style::default().add_modifier(Modifier::BOLD),
+            theme.tone(Tone::Folder).add_modifier(Modifier::BOLD),
         ));
         for binding in keys {
-            let row = format!(
-                "{:<12} {}",
-                label(binding.code, binding.modifiers),
-                catalog.get(binding.help_key)
-            );
-            lines.push(Line::raw(text::fit(&text::sanitize(&row), width)));
+            let key = format!("{:<12} ", label(binding.code, binding.modifiers));
+            let action = text::sanitize(catalog.get(binding.help_key));
+            let action = text::fit(&action, width.saturating_sub(key.width()));
+            lines.push(Line::from(vec![
+                Span::styled(key, theme.tone(Tone::Name).add_modifier(Modifier::BOLD)),
+                Span::raw(action),
+            ]));
         }
     }
     lines

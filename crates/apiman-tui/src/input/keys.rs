@@ -335,6 +335,20 @@ pub const BINDINGS: &[Binding] = &[
         help_key: "tui.action.dialog_confirm",
     },
     Binding {
+        code: KeyCode::Down,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Dialog,
+        command: Command::DialogNext,
+        help_key: "tui.action.dialog_next",
+    },
+    Binding {
+        code: KeyCode::Up,
+        modifiers: KeyModifiers::NONE,
+        context: Context::Dialog,
+        command: Command::DialogPrevious,
+        help_key: "tui.action.dialog_previous",
+    },
+    Binding {
         code: KeyCode::Up,
         modifiers: KeyModifiers::NONE,
         context: Context::Form,
@@ -739,7 +753,11 @@ pub const BINDINGS: &[Binding] = &[
 pub fn label(code: KeyCode, modifiers: KeyModifiers) -> String {
     let base = match code {
         KeyCode::Char(' ') => "Space".to_owned(),
-        KeyCode::Char(character) => character.to_ascii_uppercase().to_string(),
+        // `a` and `A` are different keys, so only a key with Ctrl is always in upper case.
+        KeyCode::Char(character) if modifiers.contains(KeyModifiers::CONTROL) => {
+            character.to_ascii_uppercase().to_string()
+        }
+        KeyCode::Char(character) => character.to_string(),
         KeyCode::F(number) => format!("F{number}"),
         KeyCode::Esc => "Esc".to_owned(),
         KeyCode::Enter => "Enter".to_owned(),

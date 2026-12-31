@@ -306,3 +306,20 @@ These facts come from the code of features 001 to 003:
   counted bytes of the whole process; it was replaced because the counts must be per thread, and the `unsafe` code stays in
   the crate, not in this workspace.
 - **Time limits**: Tests with a time limit run only in a release build, as in feature 001.
+
+## R19. Colors and key hints
+
+- **Decision**: The theme paints a surface for each type of area. It uses the visual language of the project `tiriva`:
+  navy title rows, gray forms, near white fields, dark canvases, and filled buttons. A row of key hints is always
+  visible.
+- **Reason**: In the first manual test, the user did not find the key for a new request. All areas also had the same
+  background, so a field did not look different from a label.
+- **Contrast**: A unit test calculates the WCAG 2 contrast ratio for each text style of the 24-bit palette. The gray of
+  secondary text is darker than the gray of `tiriva`, because that gray has a ratio of 3.7 to 1.
+- **Basic colors**: The user can change the 16 basic colors, so no test can prove their contrast.
+- **Key hints**: Each hint names a command, and the key comes from the key table. A test sends the key of each hint to
+  the same state and compares the action.
+- **Status number**: A request without an assertion passes with each status. The label color thus uses the range of the
+  number, and not only the step result.
+- **Alternatives**: Colored text on the terminal background needs less code. But its contrast depends on the terminal
+  theme, and the areas stay hard to separate. A menu bar uses a full row and hides the keys behind one more step.

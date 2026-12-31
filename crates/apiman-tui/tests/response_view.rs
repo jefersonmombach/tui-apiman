@@ -244,7 +244,7 @@ fn search_finds_every_match_and_moves_between_them() {
 /// The screen as text, drawn at the given size.
 fn screen(state: &AppState, width: u16, height: u16) -> String {
     let catalog = I18nCatalog::english();
-    let theme = Theme { color: false };
+    let theme = Theme::new(false, true);
     let mut cache = LayoutCache::default();
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal
@@ -344,7 +344,7 @@ fn the_panel_draws_the_status_tabs_and_the_body() {
     open(&mut state, "fake.yml");
     send(&mut state);
     let catalog = I18nCatalog::english();
-    let theme = Theme { color: false };
+    let theme = Theme::new(false, true);
     let mut cache = LayoutCache::default();
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     terminal
@@ -360,4 +360,19 @@ fn the_panel_draws_the_status_tabs_and_the_body() {
     assert!(screen.contains("Body"), "{screen}");
     assert!(screen.contains("200"), "{screen}");
     assert!(screen.contains("ok"), "{screen}");
+}
+
+#[test]
+fn a_long_list_keeps_the_selected_row_on_the_screen() {
+    let names: Vec<String> = (0..30).map(|index| format!("r{index:02}.yml")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "fast")).collect();
+    let (_dir, mut state) = state_with_requests(&files);
+    state.workspace.as_mut().unwrap().tree.selected = None;
+    run_with(&mut state, Action::Run);
+    let next = update(&mut state, Action::ResponseList);
+    pump(&mut state, next.effects);
+    assert!(!screen(&state, 100, 30).contains(">  30. "));
+    let next = update(&mut state, Action::ResponseMove(29));
+    pump(&mut state, next.effects);
+    assert!(screen(&state, 100, 30).contains(">  30. "));
 }

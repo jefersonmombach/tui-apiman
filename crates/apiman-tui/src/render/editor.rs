@@ -6,18 +6,24 @@ use apiman_core::i18n::I18nCatalog;
 use apiman_core::protocol::{FieldDescriptor, FieldKind};
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use super::hints::key_of;
 use super::layout::{HitTarget, LayoutCache};
-use super::theme::Theme;
-use crate::app::{AppState, OpenRequest};
+use super::parts::{input_line, value_spans};
+use super::theme::{Theme, Tone};
+use crate::app::{AppState, Focus, OpenRequest};
+use crate::input::keys::Command;
 use crate::input::text_input::MASK;
 use crate::text;
 use unicode_width::UnicodeWidthStr;
 
 /// The width of the field labels. A longer label is cut.
 const LABEL_WIDTH: usize = 14;
+/// The columns before a list entry.
+const ENTRY_INDENT: usize = 2;
 
 /// The first row of the window. It keeps the selected row inside the window, as the tree does.
 fn window_start(selected: usize, offset: usize, total: usize, height: usize) -> usize {
@@ -99,6 +105,19 @@ pub fn draw(
             let line_area = Rect::new(area.x, area.y + (row - start) as u16, area.width, 1);
             cache.push(line_area, HitTarget::Field(index));
             let focused = index == open.field && open.list_entry.is_none();
+            // The entries have their own rows, so the label row of a list has no field.
+            let list = field.kind == FieldKind::KeyValueList && open.entry_count(field) > 0;
+            if focused || !list {
+                paint_row(
+                    frame,
+                    line_area,
+                    LABEL_WIDTH + 1,
+                    focused,
+                    state,
+                    open,
+                    theme,
+                );
+            }
             lines.push(field_line(
                 open, field, focused, state, catalog, width, theme,
             ));
@@ -112,6 +131,8 @@ pub fn draw(
                 }
                 if row >= start {
                     let focused = index == open.field && open.list_entry == Some(entry);
+                    let line_area = Rect::new(area.x, area.y + (row - start) as u16, area.width, 1);
+                    paint_row(frame, line_area, ENTRY_INDENT, focused, state, open, theme);
                     lines.push(entry_line(open, field, entry, focused, state, width, theme));
                 }
                 row += 1;
@@ -119,6 +140,38 @@ pub fn draw(
         }
     }
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// Paints one row: the value on paper after `indent` columns, the row under the cursor with the
+/// selection, and the row of an edit with the color of an edit.
+fn paint_row(
+    frame: &mut Frame,
+    row: Rect,
+    indent: usize,
+    focused: bool,
+    state: &AppState,
+    open: &OpenRequest,
+    theme: &Theme,
+) {
+    let indent = u16::try_from(indent).unwrap_or(row.width).min(row.width);
+    let value = Rect {
+        x: row.x + indent,
+        width: row.width - indent,
+        ..row
+    };
+    let buffer = frame.buffer_mut();
+    if !focused {
+        buffer.set_style(value, theme.paper());
+    } else if open.input.is_some() {
+        buffer.set_style(row, theme.selected());
+        // The value resets the selection first, because a style only adds to a cell.
+        for position in value.positions() {
+            buffer[position].set_style(ratatui::style::Style::reset());
+        }
+        buffer.set_style(value, theme.editing());
+    } else {
+        buffer.set_style(row, theme.selection(state.focus == Focus::Editor));
+    }
 }
 
 /// A click target for each tab label on the tab line, which is the first row of the area.
@@ -145,7 +198,7 @@ fn draw_notice(frame: &mut Frame, area: Rect, message: &str) {
     frame.render_widget(Paragraph::new(Line::raw(message.to_owned())), area);
 }
 
-/// The tab line. The current tab is reversed.
+/// The tab line. Each tab is a button, and the current one is filled.
 fn tab_line(
     open: &OpenRequest,
     tabs: &[apiman_core::protocol::TabDescriptor],
@@ -157,9 +210,9 @@ fn tab_line(
     for (index, tab) in tabs.iter().enumerate() {
         let label = format!(" {} ", catalog.get(tab.label_key));
         let style = if index == open.tab {
-            theme.selected()
+            theme.button_on()
         } else {
-            ratatui::style::Style::new()
+            theme.button()
         };
         spans.push(Span::styled(label, style));
     }
@@ -186,28 +239,55 @@ fn field_line(
 ) -> Line<'static> {
     let label = text::fit(catalog.get(field.label_key), LABEL_WIDTH);
     let room = width.saturating_sub(LABEL_WIDTH + 1);
-    let value = match (&open.input, focused) {
-        (Some(input), true) => {
-            let shown = input.display_lines().join(" / ");
-            text::line(&state.redactor, &shown, room)
+    let mut spans = vec![Span::raw(format!("{label:<LABEL_WIDTH$} "))];
+    if let (Some(input), true) = (&open.input, focused) {
+        spans.extend(input_line(input, &state.redactor, room, theme));
+        return Line::from(spans);
+    }
+    let raw = open.text_of(field);
+    let secret = field.secret && !raw.is_empty() && !revealed(state, open);
+    if field.kind == FieldKind::KeyValueList {
+        if open.entry_count(field) == 0 {
+            let key = key_of(Command::EditorAdd);
+            let hint = catalog.format("tui.editor.empty_list", &[("key", key.as_str())]);
+            spans.push(quiet(text::fit(&hint, room), focused, theme));
         }
-        _ => {
-            let raw = open.text_of(field);
-            if field.secret && !raw.is_empty() && !revealed(state, open) {
-                MASK.repeat(raw.chars().count())
-            } else {
-                text::line(&state.redactor, &raw, room)
-            }
-        }
-    };
-    let line = Line::from(vec![
-        Span::raw(format!("{label:<LABEL_WIDTH$} ")),
-        Span::raw(value),
-    ]);
-    if focused {
-        line.style(theme.selected())
+    } else if secret {
+        spans.push(Span::raw(MASK.repeat(raw.chars().count())));
     } else {
-        line
+        // A choice has a mark, so it does not look like a text field.
+        let choice = matches!(field.kind, FieldKind::Choice { .. });
+        let shown = text::line(&state.redactor, &raw, room.saturating_sub(2));
+        if choice {
+            let style = if focused {
+                ratatui::style::Style::new()
+            } else {
+                theme.tone(Tone::Info)
+            };
+            spans.push(Span::styled(shown, style.add_modifier(Modifier::BOLD)));
+            spans.push(quiet(" ▾".to_owned(), focused, theme));
+        } else {
+            spans.extend(colored(&shown, focused, theme));
+        }
+    }
+    Line::from(spans)
+}
+
+/// A secondary text. On the selection, it keeps the colors of the selection.
+fn quiet(content: String, focused: bool, theme: &Theme) -> Span<'static> {
+    if focused {
+        Span::raw(content)
+    } else {
+        Span::styled(content, theme.dim())
+    }
+}
+
+/// A value with colored variables. On the selection, it keeps the colors of the selection.
+fn colored(value: &str, focused: bool, theme: &Theme) -> Vec<Span<'static>> {
+    if focused {
+        vec![Span::raw(value.to_owned())]
+    } else {
+        value_spans(value, theme)
     }
 }
 
@@ -230,26 +310,38 @@ fn entry_line(
         .choice
         .map(|choice| format!("{choice} "))
         .unwrap_or_default();
-    let value = match (&open.input, focused) {
-        (Some(input), true) => input.display_lines().join(" / "),
-        _ if field.secret && !revealed(state, open) => MASK.repeat(parts.value.chars().count()),
-        _ => state
+    let name = text::line(&state.redactor, &parts.name, width);
+    let prefix = format!("  {marker}{choice}");
+    let used = prefix.width() + name.width() + 2;
+    let mut spans = if focused {
+        vec![Span::raw(prefix), Span::raw(name), Span::raw(": ")]
+    } else {
+        vec![
+            Span::styled(prefix, theme.dim()),
+            Span::styled(name, theme.tone(Tone::Name)),
+            Span::styled(": ", theme.dim()),
+        ]
+    };
+    let room = width.saturating_sub(used);
+    if let (Some(input), true) = (&open.input, focused) {
+        spans.extend(input_line(input, &state.redactor, room, theme));
+        return Line::from(spans);
+    }
+    let value = if field.secret && !revealed(state, open) {
+        MASK.repeat(parts.value.chars().count())
+    } else {
+        state
             .redactor
             .header(&parts.name, &parts.value)
-            .into_owned(),
+            .into_owned()
     };
-    let prefix = format!("  {marker}{choice}{}: ", parts.name);
-    let prefix = text::fit(&prefix, width.saturating_sub(1));
-    let room = width.saturating_sub(prefix.chars().count());
-    let line = Line::from(vec![
-        Span::raw(prefix),
-        Span::raw(text::line(&state.redactor, &value, room)),
-    ]);
-    if focused {
-        line.style(theme.selected())
+    let value = text::line(&state.redactor, &value, room);
+    if parts.disabled {
+        spans.push(quiet(value, focused, theme));
     } else {
-        line
+        spans.extend(colored(&value, focused, theme));
     }
+    Line::from(spans)
 }
 
 #[cfg(test)]

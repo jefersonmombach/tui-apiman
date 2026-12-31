@@ -3,9 +3,11 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::text::Line;
+use ratatui::widgets::Paragraph;
 
 use super::layout::{HitTarget, LayoutCache, centered};
+use super::parts;
 use super::theme::Theme;
 use crate::input::text_input::TextInput;
 use crate::text;
@@ -29,15 +31,19 @@ pub fn draw(
 ) {
     cache.push(area, HitTarget::DialogBackground);
     let box_area = centered(area, WIDTH, HEIGHT);
-    frame.render_widget(Clear, box_area);
-    let block = theme.panel(title, true);
-    let inner = block.inner(box_area);
-    frame.render_widget(block, box_area);
+    let inner = parts::popup(frame, box_area, title, theme);
     let width = usize::from(inner.width);
-    let body = format!(
-        "{}\n{}",
-        text::fit(hint, width),
-        text::line(redactor, &input.text(), width)
-    );
-    frame.render_widget(Paragraph::new(body), inner);
+    let field = Rect {
+        y: inner.y.saturating_add(1),
+        height: 1,
+        ..inner
+    };
+    frame
+        .buffer_mut()
+        .set_style(field.intersection(inner), theme.editing());
+    let lines = vec![
+        Line::raw(text::fit(hint, width)),
+        parts::input_line(input, redactor, width, theme),
+    ];
+    frame.render_widget(Paragraph::new(lines), inner);
 }

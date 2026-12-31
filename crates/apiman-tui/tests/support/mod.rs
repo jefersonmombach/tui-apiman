@@ -139,7 +139,7 @@ impl Screen {
             frames,
             state,
             catalog: I18nCatalog::english(),
-            theme: Theme { color: true },
+            theme: Theme::new(true, true),
             cache: LayoutCache::default(),
             jobs: tokio::sync::mpsc::unbounded_channel().0,
             dirs: apiman_tui::paths::UserDirs::default(),

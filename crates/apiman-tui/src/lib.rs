@@ -151,9 +151,7 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
     // The permanent warning of `--insecure` stays in the status bar (FR-054).
     state.tls_check_off = options.tls.allow_insecure_tls;
     state.logger = Logger::new(&dirs);
-    let theme = Theme {
-        color: allow_color && preferences.color,
-    };
+    let theme = Theme::new(allow_color && preferences.color, Theme::rich_from_env());
     let version = env!("CARGO_PKG_VERSION");
     state.logger.record(
         "workspace_started",

@@ -1,12 +1,13 @@
-//! Draws the preferences form (FR-056). The focused row uses reversed text.
+//! Draws the preferences form (FR-056): the label on the form, and the value on paper.
 
 use apiman_core::i18n::I18nCatalog;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 
 use super::layout::{HitTarget, LayoutCache, centered};
+use super::parts;
 use super::theme::Theme;
 use crate::preferences::{FORM_ROWS, Preferences};
 use crate::text;
@@ -33,10 +34,7 @@ pub fn draw(
 ) {
     cache.push(area, HitTarget::DialogBackground);
     let box_area = centered(area, 64, 12);
-    frame.render_widget(Clear, box_area);
-    let block = theme.panel(catalog.get("tui.panel.preferences"), true);
-    let inner = block.inner(box_area);
-    frame.render_widget(block, box_area);
+    let inner = parts::popup(frame, box_area, catalog.get("tui.panel.preferences"), theme);
 
     let width = usize::from(inner.width);
     let lines: Vec<Line<'static>> = ROW_KEYS
@@ -46,11 +44,19 @@ pub fn draw(
             let label = catalog.get(key);
             let value = draft.value_text(row);
             let line = text::fit(&text::sanitize(&format!("{label:<24} {value}")), width);
+            let area = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
+            let area = area.intersection(inner);
             if row == focused_row {
-                Line::styled(line, theme.selected())
+                frame.buffer_mut().set_style(area, theme.selected());
             } else {
-                Line::raw(line)
+                let value = Rect {
+                    x: area.x + 25,
+                    width: area.width.saturating_sub(25),
+                    ..area
+                };
+                frame.buffer_mut().set_style(value, theme.paper());
             }
+            Line::raw(line)
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);

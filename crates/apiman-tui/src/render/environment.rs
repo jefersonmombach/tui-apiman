@@ -6,9 +6,10 @@ use apiman_core::redact::Redactor;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 
 use super::layout::{HitTarget, LayoutCache, centered};
+use super::parts;
 use super::theme::Theme;
 use crate::text;
 
@@ -31,15 +32,23 @@ pub fn draw(
     cache.push(area, HitTarget::DialogBackground);
     let height = (choices.len() as u16 + 4).min(area.height);
     let box_area = centered(area, WIDTH, height);
-    frame.render_widget(Clear, box_area);
-    let block = theme.panel(catalog.get("tui.prompt.environment.title"), true);
-    let inner = block.inner(box_area);
-    frame.render_widget(block, box_area);
+    let inner = parts::popup(
+        frame,
+        box_area,
+        catalog.get("tui.prompt.environment.title"),
+        theme,
+    );
     let width = usize::from(inner.width);
     let mut lines = vec![Line::raw(text::fit(
         catalog.get("tui.prompt.environment.text"),
         width,
     ))];
+    let list = Rect {
+        y: inner.y.saturating_add(1),
+        height: inner.height.saturating_sub(1),
+        ..inner
+    };
+    frame.buffer_mut().set_style(list, theme.paper());
     for (index, choice) in choices.iter().enumerate() {
         let name = match choice {
             Some(name) => text::line(redactor, name, width.saturating_sub(4)),
@@ -55,11 +64,16 @@ pub fn draw(
         };
         let pointer = if index == cursor { ">" } else { " " };
         let line = Line::raw(format!("{pointer}{mark} {name}"));
-        lines.push(if index == cursor {
-            line.style(theme.selected())
-        } else {
-            line
-        });
+        lines.push(line);
+        if index == cursor {
+            let row = Rect {
+                y: list.y.saturating_add(index as u16),
+                height: 1,
+                ..list
+            };
+            let row = row.intersection(list);
+            frame.buffer_mut().set_style(row, theme.selected());
+        }
     }
     frame.render_widget(Paragraph::new(lines), inner);
 }

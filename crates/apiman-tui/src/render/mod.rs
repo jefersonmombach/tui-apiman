@@ -6,8 +6,10 @@ pub mod editor;
 pub mod environment;
 pub mod git;
 pub mod help;
+pub mod hints;
 pub mod layout;
 pub mod log_viewer;
+pub mod parts;
 pub mod preferences_form;
 pub mod prompt;
 pub mod response;
@@ -77,10 +79,11 @@ pub fn draw(
         }
         let focused = state.focus == panel;
         let title = panel_title(state, catalog, panel, title_key);
-        let block = theme.panel(&title, focused);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
+        let inner = parts::window(frame, area, &title, focused, theme);
         cache.push(area, HitTarget::Panel(panel));
+        if panel == Focus::Tree && state.workspace.is_none() {
+            tree::draw_without_collection(frame, inner, catalog, theme);
+        }
         if panel == Focus::Tree
             && let Some(workspace) = &state.workspace
         {
@@ -88,6 +91,7 @@ pub fn draw(
                 frame,
                 inner,
                 &workspace.tree,
+                focused,
                 &state.redactor,
                 catalog,
                 theme,
@@ -111,8 +115,14 @@ pub fn draw(
             cache,
         );
     }
-    status_bar::draw(frame, areas.status, state, catalog, theme);
-    draw_overlay(frame, area, state, catalog, theme, cache);
+    // A window covers the panels only, so the hints and the status bar are always visible.
+    let main = ratatui::layout::Rect {
+        height: areas.hints.y - area.y,
+        ..area
+    };
+    draw_overlay(frame, main, state, catalog, theme, cache);
+    status_bar::draw(frame, areas.status, state, catalog, theme, cache);
+    hints::draw(frame, areas.hints, state, catalog, theme, cache);
 }
 
 /// The title of a panel. The request panel shows the name of the open request, and a star when
@@ -248,7 +258,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         let mut cache = LayoutCache::default();
         terminal
-            .draw(|frame| draw(frame, state, &catalog, &Theme { color }, &mut cache))
+            .draw(|frame| draw(frame, state, &catalog, &Theme::new(color, true), &mut cache))
             .unwrap();
         terminal.backend().buffer().clone()
     }
@@ -321,6 +331,11 @@ mod tests {
         assert!(text.contains("Unsaved edits"));
         assert!(text.contains("Discard"));
         let save = find_cell(&buffer, "Save");
+        assert_eq!(
+            buffer[save].bg,
+            Theme::new(true, true).selected().bg.unwrap()
+        );
+        let buffer = draw_at(80, 24, &state, false);
         assert!(buffer[save].modifier.contains(Modifier::REVERSED));
     }
 
@@ -355,6 +370,11 @@ mod tests {
         assert!(text.contains("Clipboard"));
         assert!(text.contains("10 MiB"));
         let clipboard = find_cell(&buffer, "Clipboard");
+        assert_eq!(
+            buffer[clipboard].bg,
+            Theme::new(true, true).selected().bg.unwrap()
+        );
+        let buffer = draw_at(80, 24, &state, false);
         assert!(buffer[clipboard].modifier.contains(Modifier::REVERSED));
     }
 

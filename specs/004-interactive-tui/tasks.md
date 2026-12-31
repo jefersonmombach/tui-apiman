@@ -388,6 +388,13 @@ terminal.
 - [ ] T077 [P] [US2] Write `crates/apiman-tui/tests/keyboard.rs` (SC-002). Prove that each `Action` of a user has a key and a help text. Prove that no context has the same key two times. Do the full set of tasks of User Stories 1 and 3 with keys only (FR-026, FR-027, FR-028, FR-078). Depends on T075.
 - [ ] T078 [P] [US2] Write `crates/apiman-tui/tests/mouse.rs` (SC-003). Do the same tasks with the mouse. Test each row of the "Mouse" section of `workspace-ui.md`, a click outside an open dialog, and the wheel above a panel without the focus. Depends on T076.
 
+### Visual clarity (added after the first manual test, 2026-12-31)
+
+- [X] T101 [US2] Paint the surfaces and the colors of the "Colors" section of `workspace-ui.md` in `crates/apiman-tui/src/render/theme.rs`, `render/parts.rs`, and each panel (R19, FR-112, FR-113, FR-114).
+- [X] T102 [US2] Implement the key hints in `crates/apiman-tui/src/render/hints.rs` with the "Key hints" section of `workspace-ui.md`. A click on a hint does its action (FR-115). Depends on T101.
+- [X] T103 [US2] Show the cursor in each text field, and scroll a long text (FR-116). Show the next key in an empty panel (FR-117). Show `a` and `A` as different keys in the help. Add `Up` and `Down` to the dialogs. Depends on T101.
+- [X] T104 [US2] Write `crates/apiman-tui/tests/look.rs`. Test the surfaces, the screen without color, the key of each hint, a click on a hint, and the cursor. Test the contrast in `render/theme.rs` (SC-018). Depends on T102 and T103.
+
 **Checkpoint**: Users can do each task of the P1 stories with the keyboard and with the mouse.
 
 ---

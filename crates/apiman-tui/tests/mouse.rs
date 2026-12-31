@@ -43,7 +43,7 @@ fn state_with(files: &[(&str, &str)]) -> (tempfile::TempDir, AppState) {
 /// Draws one frame of 100 by 30 and returns its regions.
 fn draw(state: &AppState) -> LayoutCache {
     let catalog = I18nCatalog::english();
-    let theme = Theme { color: false };
+    let theme = Theme::new(false, true);
     let mut cache = LayoutCache::default();
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     terminal

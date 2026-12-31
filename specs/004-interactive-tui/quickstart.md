@@ -86,6 +86,9 @@ target/debug/apiman --collection "$WORK/sample"
 | Press `Ctrl+C` in the external text editor | The workspace continues to run. |
 | Open the Git panel, stage a file, and commit it | The file disappears from the lists. |
 | Start with `--locale pt-BR`, and then with `--locale es` | All labels use the language. |
+| Start in an empty folder, and read only the screen | The hints show the key for a new request. |
+| Send a request with the status 200, and one with 404 | The status label is green, and then yellow. |
+| Start with `COLORTERM=` | The 16 basic colors apply, and each text is readable. |
 | Start with `NO_COLOR=1`, and then with `TERM=dumb` | No colors appear. The focus stays clear. |
 | Run `target/debug/apiman \| cat` | An error and exit code 1. The terminal does not change. |
 

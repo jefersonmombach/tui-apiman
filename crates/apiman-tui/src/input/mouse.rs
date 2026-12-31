@@ -42,6 +42,10 @@ fn contains(area: Rect, column: u16, row: u16) -> bool {
 /// A click. While a dialog is open, only its buttons answer, and the rest of the screen has no
 /// effect.
 fn click(target: HitTarget, state: &AppState) -> Option<Action> {
+    // The key hints work in each context, as their keys do.
+    if let HitTarget::Hint(command) = target {
+        return Some(command.action());
+    }
     match state.overlay {
         Some(Overlay::Confirmation) => match target {
             HitTarget::Button(position) => Some(Action::DialogChoose(position)),
@@ -57,6 +61,7 @@ fn click(target: HitTarget, state: &AppState) -> Option<Action> {
             }
             HitTarget::Field(index) => Some(Action::EditorClick(index)),
             HitTarget::GitFile(index) => Some(Action::GitSelect(index)),
+            HitTarget::EnvironmentSelector => Some(Action::OpenEnvironment),
             _ => None,
         },
     }

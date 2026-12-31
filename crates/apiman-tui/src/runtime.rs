@@ -462,7 +462,7 @@ mod tests {
             .build()
             .unwrap();
         let catalog = I18nCatalog::english();
-        let theme = Theme { color: true };
+        let theme = Theme::new(true, true);
         let mut state = AppState::new(Preferences::default());
         let mut cache = LayoutCache::default();
         let dirs = UserDirs::default();

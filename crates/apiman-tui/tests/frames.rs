@@ -111,7 +111,7 @@ fn allocations_of_one_frame(count: usize) -> u64 {
     let mut state = AppState::new(Preferences::default());
     state.workspace = Some(Workspace::new(std::sync::Arc::new(collection), None));
     let catalog = I18nCatalog::english();
-    let theme = Theme { color: false };
+    let theme = Theme::new(false, true);
     let mut cache = LayoutCache::default();
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     let draw = |terminal: &mut Terminal<TestBackend>, cache: &mut LayoutCache| {

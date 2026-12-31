@@ -125,7 +125,7 @@ crates/
 │   │   ├── tasks/               # Engine thread, Git, files, and search
 │   │   ├── terminal.rs          # TerminalGuard, panic hook, and suspend
 │   │   ├── input/               # Key table, mouse, and text input
-│   │   ├── render/              # Panels, dialogs, theme, and LayoutCache
+│   │   ├── render/              # Panels, dialogs, theme, key hints, and LayoutCache
 │   │   ├── viewer/              # Row index, window, JSON format, and search
 │   │   ├── text.rs              # The only path from untrusted text to a widget
 │   │   ├── external_editor.rs
@@ -137,6 +137,7 @@ crates/
 │       ├── support/mod.rs       # Fake protocol, TestBackend, and allocation counter
 │       ├── boundaries.rs        # Dependencies, and no protocol names in the source
 │       ├── layout.rs            # Panels, small window, labels, and monochrome
+│       ├── look.rs              # Surfaces, screen without color, key hints, and cursor
 │       ├── keyboard.rs          # Each action has a key
 │       ├── mouse.rs             # SC-003
 │       ├── editor.rs            # Descriptor fields, save, and dialogs

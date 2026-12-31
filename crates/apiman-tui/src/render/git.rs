@@ -5,18 +5,19 @@
 use apiman_core::i18n::I18nCatalog;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
+use ratatui::style::Modifier;
+use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
 use super::layout::{HitTarget, LayoutCache};
-use super::theme::Theme;
+use super::parts;
+use super::theme::{Theme, Tone};
 use crate::app::AppState;
 use crate::app::git::{Availability, GitPanel, Group};
 use crate::text;
 
-/// The rows of the footer: the notice, the message label, two message rows, and the key hint.
-const FOOTER_ROWS: u16 = 5;
+/// The rows of the footer: the notice, the message label, and two message rows.
+const FOOTER_ROWS: u16 = 4;
 
 /// Draws the panel in `area`, which is the space of the request and response panels.
 pub fn draw(
@@ -30,9 +31,8 @@ pub fn draw(
     let Some(panel) = state.git.as_ref() else {
         return;
     };
-    let block = theme.panel(catalog.get("tui.git.title"), true);
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let focused = state.focus == crate::app::Focus::Git;
+    let inner = parts::window(frame, area, catalog.get("tui.git.title"), focused, theme);
     cache.push(area, HitTarget::Panel(crate::app::Focus::Git));
     if inner.height <= FOOTER_ROWS {
         return;
@@ -52,11 +52,11 @@ pub fn draw(
         Availability::Ready => {
             let [list, diff] =
                 Layout::horizontal([Constraint::Percentage(40), Constraint::Min(1)]).areas(body);
-            draw_list(frame, list, state, panel, catalog, cache);
-            draw_diff(frame, diff, state, panel, catalog);
+            draw_list(frame, list, state, panel, catalog, theme, cache);
+            draw_diff(frame, diff, state, panel, catalog, theme);
         }
     }
-    draw_footer(frame, footer, state, panel, catalog);
+    draw_footer(frame, footer, state, panel, catalog, theme);
 }
 
 fn draw_message(frame: &mut Frame, area: Rect, text: String) {
@@ -71,6 +71,7 @@ fn draw_list(
     state: &AppState,
     panel: &GitPanel,
     catalog: &I18nCatalog,
+    theme: &Theme,
     cache: &mut LayoutCache,
 ) {
     let redactor = &state.redactor;
@@ -87,7 +88,7 @@ fn draw_list(
     lines.push((
         Line::styled(
             text::line(redactor, &branch, width),
-            Style::new().add_modifier(Modifier::BOLD),
+            theme.tone(Tone::Name).add_modifier(Modifier::BOLD),
         ),
         None,
     ));
@@ -99,13 +100,14 @@ fn draw_list(
     for (index, entry) in entries.iter().enumerate() {
         if current != Some(entry.group) {
             current = Some(entry.group);
-            let key = match entry.group {
-                Group::Conflicted => "tui.git.group_conflicted",
-                Group::Staged => "tui.git.group_staged",
-                Group::Unstaged => "tui.git.group_unstaged",
-                Group::Untracked => "tui.git.group_untracked",
+            let (key, tone) = match entry.group {
+                Group::Conflicted => ("tui.git.group_conflicted", Tone::Bad),
+                Group::Staged => ("tui.git.group_staged", Tone::Good),
+                Group::Unstaged => ("tui.git.group_unstaged", Tone::Warn),
+                Group::Untracked => ("tui.git.group_untracked", Tone::Info),
             };
-            lines.push((Line::raw(catalog.get(key).to_owned()), None));
+            let style = theme.tone(tone).add_modifier(Modifier::BOLD);
+            lines.push((Line::styled(catalog.get(key).to_owned(), style), None));
         }
         let path = entry.path.display().to_string();
         let mut label = text::line(redactor, &path, width.saturating_sub(4));
@@ -116,17 +118,10 @@ fn draw_list(
             );
         }
         let marker = if index == panel.selected { "> " } else { "  " };
-        let style = if index == panel.selected {
-            Modifier::REVERSED
-        } else {
-            Modifier::empty()
-        };
-        let line = Line::from(vec![Span::styled(
-            text::fit(&format!("{marker}{label}"), width),
-            style,
-        )]);
+        let line = Line::raw(text::fit(&format!("{marker}{label}"), width));
         lines.push((line, Some(index)));
     }
+    frame.buffer_mut().set_style(area, theme.paper());
     // The list scrolls so that the selected file stays visible.
     let height = usize::from(area.height);
     let selected_line = lines
@@ -136,6 +131,10 @@ fn draw_list(
     let top = selected_line.saturating_sub(height.saturating_sub(1));
     for (row, (line, index)) in lines.into_iter().skip(top).take(height).enumerate() {
         let rect = Rect::new(area.x, area.y + row as u16, area.width, 1);
+        if index == Some(panel.selected) {
+            let focused = state.focus == crate::app::Focus::Git;
+            frame.buffer_mut().set_style(rect, theme.selection(focused));
+        }
         frame.render_widget(Paragraph::new(line), rect);
         if let Some(index) = index {
             cache.push(rect, HitTarget::GitFile(index));
@@ -151,11 +150,13 @@ fn draw_diff(
     state: &AppState,
     panel: &GitPanel,
     catalog: &I18nCatalog,
+    theme: &Theme,
 ) {
     let conflicted = panel
         .selected_entry()
         .is_some_and(|entry| entry.group == Group::Conflicted);
     let width = usize::from(area.width);
+    frame.buffer_mut().set_style(area, theme.canvas());
     let rows: Vec<String> = if conflicted {
         vec![catalog.get("tui.git.conflict_diff").to_owned()]
     } else if let Some(diff) = &panel.diff {
@@ -175,7 +176,10 @@ fn draw_diff(
     } else {
         vec![catalog.get("tui.git.no_diff").to_owned()]
     };
-    let lines: Vec<Line<'static>> = rows.into_iter().map(Line::raw).collect();
+    let lines: Vec<Line<'static>> = rows
+        .into_iter()
+        .map(|row| parts::diff_line(row, theme))
+        .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
 
@@ -186,6 +190,7 @@ fn draw_footer(
     state: &AppState,
     panel: &GitPanel,
     catalog: &I18nCatalog,
+    theme: &Theme,
 ) {
     let width = usize::from(area.width);
     let notice = match &panel.notice {
@@ -205,9 +210,25 @@ fn draw_footer(
     };
     let mut lines = vec![
         Line::raw(notice),
-        Line::styled(label, Style::new().add_modifier(Modifier::BOLD)),
+        Line::styled(label, theme.body().add_modifier(Modifier::BOLD)),
     ];
-    lines.extend(message_lines.into_iter().map(Line::raw));
-    lines.push(Line::raw(text::fit(catalog.get("tui.git.hint"), width)));
+    let field = Rect {
+        y: area.y.saturating_add(2),
+        height: 2,
+        ..area
+    };
+    let field = field.intersection(area);
+    if panel.editing {
+        frame.buffer_mut().set_style(field, theme.editing());
+        lines.push(parts::input_line(
+            &panel.message,
+            &state.redactor,
+            width,
+            theme,
+        ));
+    } else {
+        frame.buffer_mut().set_style(field, theme.paper());
+        lines.extend(message_lines.into_iter().map(Line::raw));
+    }
     frame.render_widget(Paragraph::new(lines), area);
 }

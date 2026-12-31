@@ -216,4 +216,4 @@ A single-line field replaces each pasted line end with a space.
 | `regions` | list of `Rect` and `HitTarget` | Each frame empties the list and uses its memory again. |
 
 `HitTarget` is one of these values: panel, tree row, tab, field, list entry, button, environment selector, result row,
-Git file, scroll area, or dialog background.
+Git file, key hint, scroll area, or dialog background.

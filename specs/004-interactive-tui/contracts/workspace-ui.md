@@ -6,24 +6,60 @@
 
 ```text
 ┌ Collection ────────┐┌ Get user * ─────────────────────────────────┐
-│ v users            ││ [Request] Params  Headers  Body  Auth       │
-│   > admin          ││ Method   GET                                │
-│   Get user         ││ URL      {{host}}/users/1                   │
+│ ▾ users            ││ [Request] Params  Headers  Body  Auth       │
+│   ▸ admin          ││ Method   GET ▾                              │
+│   • Get user       ││ URL      {{host}}/users/1                   │
 │ ! Damaged          │└─────────────────────────────────────────────┘
 │                    │┌ Response: Get user ─────────────────────────┐
-│                    ││ 200  35 ms  1.2 KiB   [Body] Headers  Tests │
+│                    ││ Headers [Body] Assertions                   │
+│                    ││ 200  35 ms · 1.2 KiB · Formatted · Get user │
 │                    ││ {                                           │
 │                    ││   "id": 1                                   │
 └────────────────────┘└─────────────────────────────────────────────┘
- Sample | env: dev | TLS CHECK OFF | Saved           [F5 Send] [F1 Help]
+ Enter Open  a New request  A New folder  F5 Send  F6 Run    F1 Help
+ Sample | env: dev | TLS CHECK OFF | Saved
 ```
 
 - The minimum size is 60 columns and 16 rows. Below it, only the resize message appears.
 - The Git panel replaces the editor and the response viewer while it is open.
 - After a folder run, a list of results appears in the response panel. The selected result supplies the other tabs.
-- The panel with the focus has a double border and a bold title. The selected row uses reversed text. An error has the
+- The panel with the focus has a double border and a bold title. Without color, the selected row uses reversed text. An error has the
   mark `!`, and unsaved edits have the mark `*`. These marks also work without color (FR-007, FR-051).
 - A label that is too long ends with `…`. The width comes from `unicode-width`.
+
+## Colors
+
+The file `render/theme.rs` holds every color. The surfaces separate the areas (FR-112):
+
+| Surface | Color | Use |
+|---------|-------|-----|
+| Title row | Navy with the focus, gray without it | Panels and dialogs |
+| Form | Light gray | Editor, response header, dialogs, and the two last rows |
+| Paper | Near white | Tree, field values, lists, and the help |
+| Canvas | Near black | Response body, diff, and log |
+| Selection | Navy with the focus, light blue without it | The selected row of each panel |
+| Edit | Light yellow, with a black cursor | The text field that takes the typed text |
+| Button | Lighter gray, or navy for the current one | Tabs, dialog buttons, and key names |
+
+| Meaning | Color | Sign without color |
+|---------|-------|--------------------|
+| Folder, request, damaged item | Gold, teal, red | `▸` or `▾`, `•`, `!` |
+| Variable, for example `{{host}}` | Purple | The braces |
+| Status 200 to 299, 300 to 399, 400 to 499, 500 to 599 | Green, teal, yellow, red | The number |
+| A different status number | The color of the step result | The number |
+| Passed and failed assertion | Green, red | `✓`, `✗`, and the word |
+| JSON name, text, number, literal | Blue, green, yellow, purple | The JSON syntax. Only the formatted view has these colors. |
+| Added row, removed row, position row of a diff | Green, red, cyan | `+`, `-`, `@@` |
+| Warning, error, TLS warning | Yellow, red, red | Bold text |
+
+- `COLORTERM` with the value `truecolor` or `24bit` selects the 24-bit colors. Other terminals get the 16 basic colors.
+- A dialog has a shadow. Without color, it has none.
+
+## Key hints
+
+The row above the status bar shows a key and a short name for each important action (FR-115). `F1 Help` stays at the right
+edge. A hint that does not fit is left out, and the first hints are the most important ones. The hints follow the open
+dialog first, then an active edit, then a run, and then the panel with the focus. They stay visible below each dialog.
 
 ## Keys
 
@@ -60,6 +96,7 @@ These keys work outside a text field:
 | `[`, `]` | Previous or next tab |
 | `Enter` | Open, edit, or press the selected item |
 | `Space` | Enable or disable a list entry, change a toggle, stage, or unstage |
+| `Up`, `Down` in a dialog | Previous or next choice |
 | `y` | Copy the selected value. In the body, copy the full body. |
 | `?` | Open the help overlay |
 
@@ -95,9 +132,10 @@ These keys work outside a text field:
 | Click | Tab, button, result, Git file, or list entry | Does the action of the item |
 | Click | Field | Starts the edit |
 | Click | Environment name in the status bar | Opens the environment selector |
+| Click | Key hint | Does the action of the key, also while a dialog is open |
 | Wheel | Any scroll area | Moves only this area by 3 rows. The focus stays. |
 
-A click outside an open dialog has no effect.
+A click outside an open dialog has no effect, except on a key hint.
 
 ## Dialogs
 

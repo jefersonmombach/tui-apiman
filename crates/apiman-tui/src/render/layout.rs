@@ -3,6 +3,7 @@
 use ratatui::layout::{Constraint, Layout, Rect};
 
 use crate::app::Focus;
+use crate::input::keys::Command;
 
 /// The smallest width of the workspace.
 pub const MIN_WIDTH: u16 = 60;
@@ -17,6 +18,8 @@ pub struct Areas {
     pub tree: Rect,
     pub request: Rect,
     pub response: Rect,
+    /// The key hints, above the status bar.
+    pub hints: Rect,
     pub status: Rect,
 }
 
@@ -26,7 +29,12 @@ pub fn split(area: Rect, tree_width: u16) -> Option<Areas> {
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         return None;
     }
-    let [main, status] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
+    let [main, hints, status] = Layout::vertical([
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(area);
     // A width of 0 hides the tree, and the editor takes all the columns.
     let tree_width = if tree_width == 0 {
         0
@@ -41,6 +49,7 @@ pub fn split(area: Rect, tree_width: u16) -> Option<Areas> {
         tree,
         request,
         response,
+        hints,
         status,
     })
 }
@@ -70,6 +79,8 @@ pub enum HitTarget {
     EnvironmentSelector,
     ResultRow(usize),
     GitFile(usize),
+    /// A key hint. A click does its command.
+    Hint(Command),
     ScrollArea,
     DialogBackground,
 }
@@ -101,9 +112,10 @@ mod tests {
         let areas = split(Rect::new(0, 0, 80, 24), DEFAULT_TREE_WIDTH).unwrap();
         assert_eq!(areas.tree.width, DEFAULT_TREE_WIDTH);
         assert_eq!(areas.status, Rect::new(0, 23, 80, 1));
+        assert_eq!(areas.hints, Rect::new(0, 22, 80, 1));
         assert_eq!(areas.request.x, areas.tree.width);
         assert_eq!(areas.response.x, areas.tree.width);
-        assert_eq!(areas.request.height + areas.response.height, 23);
+        assert_eq!(areas.request.height + areas.response.height, 22);
         assert_eq!(areas.response.y, areas.request.y + areas.request.height);
     }
 

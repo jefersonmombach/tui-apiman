@@ -4,9 +4,10 @@ use apiman_core::i18n::I18nCatalog;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph, Wrap};
+use ratatui::widgets::{Paragraph, Wrap};
 
 use super::layout::{HitTarget, LayoutCache, centered};
+use super::parts;
 use super::theme::Theme;
 use crate::app::Dialog;
 use crate::text;
@@ -27,10 +28,7 @@ pub fn draw(
 ) {
     cache.push(area, HitTarget::DialogBackground);
     let box_area = centered(area, WIDTH, HEIGHT);
-    frame.render_widget(Clear, box_area);
-    let block = theme.panel(catalog.get(dialog.kind.title_key()), true);
-    let inner = block.inner(box_area);
-    frame.render_widget(block, box_area);
+    let inner = parts::popup(frame, box_area, catalog.get(dialog.kind.title_key()), theme);
 
     let [text_area, choice_area] = ratatui::layout::Layout::vertical([
         ratatui::layout::Constraint::Min(0),
@@ -56,9 +54,9 @@ pub fn draw(
         );
         column = column.saturating_add(width).saturating_add(1);
         let style = if index == dialog.selected {
-            theme.selected()
+            theme.button_on()
         } else {
-            ratatui::style::Style::new()
+            theme.button()
         };
         spans.push(Span::styled(label, style));
         spans.push(Span::raw(" "));

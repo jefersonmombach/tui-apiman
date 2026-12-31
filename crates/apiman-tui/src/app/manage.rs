@@ -80,7 +80,13 @@ fn open_name(
         // Without a collection there is no folder to create in. Say so, so the key is not silent.
         state.set_status(
             Level::Error,
-            Message::new("tui.error.create_without_collection", Vec::new()),
+            Message::new(
+                "tui.error.create_without_collection",
+                vec![(
+                    "key",
+                    crate::render::hints::key_of(crate::input::keys::Command::OpenCollection),
+                )],
+            ),
         );
         return;
     }

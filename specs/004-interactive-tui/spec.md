@@ -87,6 +87,12 @@ These terms have one meaning in this document:
 - Q: Where does a new request appear when a different item of the folder has no sequence number? → A: The new request
   also gets no sequence number. Its file name selects its position. The other files do not change.
 
+### Session 2026-12-31
+
+- Q: The first manual test found that the screen is hard to read, and that the key for a new request is not visible.
+  How should the screen change? → A: Use more colors to separate the fields and the areas, with the project `tiriva` of
+  the same author as the visual reference. The keys of the current panel are always visible (FR-112 to FR-117).
+
 ## User Scenarios & Testing *(mandatory)*
 
 The story numbers follow the user description. The priority shows the importance of each story.
@@ -141,6 +147,10 @@ the proof that all actions have a key.
    appear.
 5. **Given** a text field in edit mode, **When** the user types or pastes letters, **Then** the letters go into the
    field. They do not start shortcuts.
+6. **Given** a user who does not know the keys, **When** the workspace opens a collection, **Then** the screen shows the
+   key for a new request. A click on that hint opens the name dialog.
+7. **Given** a terminal with colors, **When** the user looks at the workspace, **Then** the panel with the focus, the
+   fields, the lists, and the response each have a different surface color.
 
 ---
 
@@ -437,8 +447,8 @@ FR-001 to FR-051 keep the numbers of the user description.
 #### Added Requirements
 
 These requirements were not in the user description. They close gaps between the description, the constitution, and
-features 001 to 003. FR-095 to FR-110 come from the clarifications. FR-111 comes from the analysis of the
-tasks.
+features 001 to 003. FR-095 to FR-110 and FR-112 to FR-117 come from the clarifications. FR-111 comes from the
+analysis of the tasks.
 
 Start and preferences:
 
@@ -589,6 +599,20 @@ Literal secrets:
   - A literal secret that is already in the file MUST NOT prevent a save of other values.
   - Send MUST accept a literal secret, because it writes no file.
 
+Visual clarity:
+
+- **FR-112**: With colors, each type of area MUST have its own surface color: a form, a field or a list, and received
+  content. The title row of the panel with the focus MUST have a color that no other panel title has.
+- **FR-113**: With 24-bit colors, each text MUST have a contrast ratio of at least 4.5 to 1 with its surface. In a
+  terminal without 24-bit colors, the workspace MUST use only the 16 basic colors.
+- **FR-114**: A color MUST NOT be the only sign of a state. Each colored state MUST also have a mark, a word, or a
+  number. Without colors, the workspace MUST show the same texts.
+- **FR-115**: A row above the status bar MUST show the most important keys of the current panel, dialog, or text field.
+  The keys MUST come from the key table. A click on a hint MUST do the action of its key.
+- **FR-116**: A text field in edit mode MUST show its cursor and MUST look different from a selected field. A text that
+  is wider than the field MUST scroll, so that the cursor stays visible.
+- **FR-117**: An empty panel MUST tell the user which key to press next.
+
 ### Key Entities
 
 - **Workspace**: The state of one interactive session. It has one open collection, one active environment, and one
@@ -637,6 +661,7 @@ SC-001 to SC-010 keep the numbers of the user description.
   RAM limit.
 - **SC-017**: All existing tests of features 001 to 003 continue to pass. The test of the help without a command applies
   only to headless builds.
+- **SC-018**: For each panel, dialog, and text field, 100 percent of the visible key hints do their action.
 
 ## Assumptions
 
