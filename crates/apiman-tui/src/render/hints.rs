@@ -64,6 +64,7 @@ pub fn hints(state: &AppState) -> &'static [Hint] {
     let Some(workspace) = &state.workspace else {
         return &[
             (Command::OpenCollection, "tui.hint.open_collection"),
+            (Command::NewCollection, "tui.hint.new_collection"),
             (Command::OpenPreferences, "tui.hint.preferences"),
             QUIT,
         ];
@@ -80,6 +81,17 @@ pub fn hints(state: &AppState) -> &'static [Hint] {
         return &[STOP, PANEL];
     }
     match state.focus {
+        // A folder that is not a collection yet: its key comes first.
+        Focus::Tree if !workspace.collection.has_file() => &[
+            (Command::TreeActivate, "tui.hint.open"),
+            (Command::NewCollection, "tui.hint.new_collection"),
+            (Command::NewRequest, "tui.hint.new_request"),
+            SEND,
+            (Command::NewFolder, "tui.hint.new_folder"),
+            (Command::Run, "tui.hint.run"),
+            PANEL,
+            QUIT,
+        ],
         Focus::Tree => &[
             (Command::TreeActivate, "tui.hint.open"),
             (Command::NewRequest, "tui.hint.new_request"),
@@ -89,6 +101,7 @@ pub fn hints(state: &AppState) -> &'static [Hint] {
             (Command::TreeFind, "tui.hint.find"),
             (Command::RenameItem, "tui.hint.rename"),
             (Command::DeleteItem, "tui.hint.delete"),
+            (Command::NewCollection, "tui.hint.new_collection"),
             PANEL,
             QUIT,
         ],

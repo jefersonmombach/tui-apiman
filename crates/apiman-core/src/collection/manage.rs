@@ -22,6 +22,9 @@ use crate::yaml::schema::FileKind;
 
 const REQUEST_EXTENSION: &str = "yml";
 
+/// The version of the OpenCollection format in a new collection file.
+const FORMAT_VERSION: &str = "1.0.0";
+
 /// The device names of Windows. A file with one of them as its first part is not usable there.
 const RESERVED_WINDOWS: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
@@ -139,6 +142,43 @@ fn io_error(path: &Path, error: io::Error) -> CoreError {
 }
 
 impl Collection {
+    /// Makes a collection of a directory (FR-120). It writes `opencollection.yml` with the name of
+    /// the directory, and it changes no other file. A directory that is not there is created, but
+    /// its parent must exist.
+    pub fn create(directory: &Path) -> Result<(), CoreError> {
+        let name = directory.file_name().ok_or(CoreError::InvalidName)?;
+        let name = name.to_string_lossy();
+        let created = match fs::create_dir(directory) {
+            Ok(()) => true,
+            Err(_) if directory.is_dir() => false,
+            Err(error) => return Err(io_error(directory, error)),
+        };
+        let write = || {
+            if name_in_use(directory, COLLECTION_FILE, None)? {
+                return Err(CoreError::NameInUse {
+                    name: COLLECTION_FILE.to_owned(),
+                });
+            }
+            let info = Node::Mapping(vec![("name".to_owned(), Node::string(&*name))]);
+            let tree = Node::Mapping(vec![
+                ("opencollection".to_owned(), Node::string(FORMAT_VERSION)),
+                ("info".to_owned(), info),
+            ]);
+            let text = emit(&tree, FileKind::Collection);
+            let file = directory.join(COLLECTION_FILE);
+            // The new file must be one that the loader accepts.
+            parse(&text, &file)?;
+            write::prepare(&file, text.as_bytes())?
+                .commit(Fingerprint::Absent, WriteOptions::default())
+        };
+        let written = write().map(|_| ());
+        if written.is_err() && created {
+            // The directory is empty, so it can go. A failure to remove it is not reported.
+            let _ = fs::remove_dir(directory);
+        }
+        written
+    }
+
     /// The item with this identifier, at any depth.
     fn find_item(&self, id: ItemId) -> Result<&IndexItem, CoreError> {
         fn walk(items: &[IndexItem], id: ItemId) -> Option<&IndexItem> {

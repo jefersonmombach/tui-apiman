@@ -50,7 +50,8 @@ keys. Press `F1` to read all keys. These keys work in each panel:
 | `F7` | Show or mask the secrets of the current item |
 | `Ctrl+Q` | Quit |
 
-In the tree, `a` creates a request and `A` creates a folder. All tasks also work with the mouse.
+`Ctrl+N` creates a collection from a folder path, and `Ctrl+O` opens a different one. In the tree, `a` creates a
+request and `A` creates a folder. All tasks also work with the mouse.
 
 The workspace has the languages English, Brazilian Portuguese, and Spanish. Select one with `--locale en`,
 `--locale pt-BR`, or `--locale es`, or press `F9` to save a language.

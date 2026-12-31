@@ -9,7 +9,7 @@ use apiman_engine::report::Message;
 
 use super::action::Action;
 use super::dialog::{Dialog, DialogKind};
-use super::state::{AppState, Overlay, Work};
+use super::state::{AppState, Focus, Overlay, Work};
 use super::update;
 use super::update::Update;
 use crate::input::text_input::TextInput;
@@ -21,7 +21,11 @@ use crate::tasks::Operation;
 pub enum NameAction {
     NewRequest,
     NewFolder,
-    Rename { from: PathBuf },
+    /// The text of the prompt is the path of the folder, not a name.
+    NewCollection,
+    Rename {
+        from: PathBuf,
+    },
 }
 
 /// The name prompt. It stays open until the job succeeds, so an error keeps the typed name.
@@ -125,6 +129,36 @@ pub fn new_folder(state: &mut AppState, result: &mut Update) {
     open_name(state, result, NameAction::NewFolder, parent, "");
 }
 
+/// Opens the prompt for a new collection (FR-120). An open folder without a collection file is the
+/// first proposal, so Enter makes it a collection. In other cases the user adds a folder name to
+/// the folder around the open collection. Unsaved edits open their own prompt first (FR-014).
+pub fn new_collection(state: &mut AppState, result: &mut Update) {
+    result.changed = true;
+    if let Some(refusal) = state.refusal(Work::Reload) {
+        state.set_status(Level::Warning, refusal);
+        return;
+    }
+    if super::edits::must_wait(state, result, Action::NewCollection) {
+        return;
+    }
+    let collection = state.workspace.as_ref().map(|w| &w.collection);
+    let path = match collection {
+        Some(open) if !open.has_file() => open.root().to_path_buf(),
+        // The empty name gives the path a separator at its end.
+        Some(open) => open.root().parent().unwrap_or(open.root()).join(""),
+        None => std::env::current_dir().unwrap_or_default(),
+    };
+    state.name_draft = Some(NameDraft {
+        action: NameAction::NewCollection,
+        parent: PathBuf::new(),
+        protocol: 0,
+        input: TextInput::with_text(&path.display().to_string(), true, false),
+        pending: false,
+    });
+    state.dialog = None;
+    state.overlay = Some(Overlay::NameInput);
+}
+
 /// Opens the prompt to rename the selected item. It starts with the current name.
 pub fn rename(state: &mut AppState, result: &mut Update) {
     let Some((path, kind)) = selected(state) else {
@@ -156,7 +190,8 @@ pub fn submit(state: &mut AppState, result: &mut Update) {
         return;
     }
     let name = draft.input.text();
-    if let Err(error) = file_stem(&name) {
+    let folder = draft.action == NameAction::NewCollection && !name.trim().is_empty();
+    if !folder && let Err(error) = file_stem(&name) {
         state.set_status(Level::Error, Message::new(error.key(), error.args()));
         return;
     }
@@ -173,6 +208,9 @@ pub fn submit(state: &mut AppState, result: &mut Update) {
             }
         }
         NameAction::NewFolder => Operation::CreateFolder { parent, name },
+        NameAction::NewCollection => Operation::CreateCollection {
+            path: PathBuf::from(name.trim()),
+        },
         NameAction::Rename { from } => Operation::Rename {
             path: from.clone(),
             name,
@@ -302,6 +340,14 @@ pub fn on_scanned(state: &mut AppState, result: &mut Update) {
     if state.overlay == Some(Overlay::NameInput) {
         state.overlay = None;
     }
+    if draft.action == NameAction::NewCollection {
+        // The next step is a request, and the keys of the tree create one.
+        state.focus = Focus::Tree;
+        let message = Message::new("tui.notice.collection_created", Vec::new());
+        state.set_status(Level::Info, message);
+        result.changed = true;
+        return;
+    }
     let name = draft.input.text();
     let Ok(stem) = file_stem(&name) else {
         return;
@@ -309,7 +355,7 @@ pub fn on_scanned(state: &mut AppState, result: &mut Update) {
     let created = match draft.action {
         NameAction::NewRequest => draft.parent.join(format!("{stem}.yml")),
         NameAction::NewFolder => draft.parent.join(&stem),
-        NameAction::Rename { .. } => return,
+        NameAction::Rename { .. } | NameAction::NewCollection => return,
     };
     let Some(workspace) = state.workspace.as_mut() else {
         return;

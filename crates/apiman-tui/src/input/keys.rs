@@ -62,6 +62,7 @@ pub enum Command {
     Save,
     Reload,
     OpenCollection,
+    NewCollection,
     NewRequest,
     NewFolder,
     RenameItem,
@@ -618,6 +619,13 @@ pub const BINDINGS: &[Binding] = &[
         context: Context::Global,
         command: Command::OpenCollection,
         help_key: "tui.action.open_collection",
+    },
+    Binding {
+        code: KeyCode::Char('n'),
+        modifiers: KeyModifiers::CONTROL,
+        context: Context::Global,
+        command: Command::NewCollection,
+        help_key: "tui.action.new_collection",
     },
     Binding {
         code: KeyCode::Char('a'),

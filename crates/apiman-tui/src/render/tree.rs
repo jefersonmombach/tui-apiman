@@ -56,7 +56,9 @@ pub fn draw_without_collection(
     theme: &Theme,
 ) {
     let key = key_of(Command::OpenCollection);
-    let notice = catalog.format("tui.tree.no_collection", &[("key", key.as_str())]);
+    let new = key_of(Command::NewCollection);
+    let args = [("key", key.as_str()), ("new", new.as_str())];
+    let notice = catalog.format("tui.tree.no_collection", &args);
     frame.buffer_mut().set_style(area, theme.paper());
     frame.render_widget(Paragraph::new(notice).wrap(Wrap { trim: true }), area);
 }

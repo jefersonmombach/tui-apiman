@@ -137,6 +137,21 @@ pub fn places() -> Vec<(&'static str, tempfile::TempDir, AppState)> {
         update(state, Action::NewRequest);
         assert_eq!(state.overlay, Some(Overlay::NameInput));
     });
+    add("folder without a collection file", &|state| {
+        let root = state
+            .workspace
+            .as_ref()
+            .unwrap()
+            .collection
+            .root()
+            .to_path_buf();
+        fs::remove_file(root.join("opencollection.yml")).unwrap();
+        *state = scanned(&root);
+    });
+    add("new collection", &|state| {
+        update(state, Action::NewCollection);
+        assert_eq!(state.overlay, Some(Overlay::NameInput));
+    });
     add("help", &|state| state.overlay = Some(Overlay::Help));
     add("log", &|state| state.overlay = Some(Overlay::LogViewer));
     add("preferences", &|state| {

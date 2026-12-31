@@ -42,6 +42,20 @@ fn home_directory(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> 
     absolute(lookup, variable)
 }
 
+/// The path that a user typed. A `~` at its start is the home directory, as in a shell.
+pub fn typed_path(path: &Path) -> PathBuf {
+    let home = home_directory(&|name| std::env::var_os(name));
+    expand(path, home.as_deref())
+}
+
+fn expand(path: &Path, home: Option<&Path>) -> PathBuf {
+    match (path.strip_prefix("~"), home) {
+        (Ok(rest), Some(home)) if rest.as_os_str().is_empty() => home.to_path_buf(),
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// A variable with an absolute path. An empty or relative value counts as not set.
 fn absolute(lookup: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
     lookup(name)
@@ -108,6 +122,21 @@ mod tests {
             .map(|(name, value)| ((*name).to_owned(), OsString::from(value)))
             .collect();
         move |name| map.get(name).cloned()
+    }
+
+    #[test]
+    fn a_tilde_is_the_home_directory_only_at_the_start() {
+        let home = Some(Path::new("/home/u"));
+        for (typed, expected) in [
+            ("~", "/home/u"),
+            ("~/api", "/home/u/api"),
+            ("~other/api", "~other/api"),
+            ("/a/~/b", "/a/~/b"),
+            ("api", "api"),
+        ] {
+            assert_eq!(expand(Path::new(typed), home), PathBuf::from(expected));
+        }
+        assert_eq!(expand(Path::new("~/a"), None), PathBuf::from("~/a"));
     }
 
     #[test]

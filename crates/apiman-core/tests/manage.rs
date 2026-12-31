@@ -425,3 +425,46 @@ fn a_rebase_keeps_the_unsaved_edits_and_the_new_location() {
     assert_eq!(document.model().name, "Renamed");
     assert!(document.is_modified(), "the unsaved edit stays");
 }
+
+#[test]
+fn a_new_collection_has_the_name_of_its_directory() {
+    let base = tempfile::tempdir().unwrap();
+    for name in ["Sample", "123", "true", "a # b", "São Paulo", "- x"] {
+        let directory = base.path().join(name);
+        Collection::create(&directory).unwrap();
+        let collection = scan(&directory);
+        assert_eq!(collection.name(), name);
+        assert!(collection.has_file());
+        assert!(collection.items().is_empty());
+        // The new collection accepts a request at once.
+        collection
+            .create_request(None, "One", &ProtocolKind::HTTP)
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_directory_with_files_becomes_a_collection_and_keeps_them() {
+    let base = tempfile::tempdir().unwrap();
+    fs::write(base.path().join("one.yml"), REQUEST).unwrap();
+    assert!(!scan(base.path()).has_file());
+    Collection::create(base.path()).unwrap();
+    assert_eq!(scan(base.path()).items().len(), 1);
+    assert_eq!(
+        fs::read_to_string(base.path().join("one.yml")).unwrap(),
+        REQUEST
+    );
+    let before = snapshot(base.path());
+    let error = Collection::create(base.path()).unwrap_err();
+    assert!(matches!(error, CoreError::NameInUse { .. }));
+    assert_eq!(snapshot(base.path()), before);
+}
+
+#[test]
+fn a_collection_below_a_missing_directory_is_refused() {
+    let base = tempfile::tempdir().unwrap();
+    let before = snapshot(base.path());
+    let error = Collection::create(&base.path().join("no/such")).unwrap_err();
+    assert!(matches!(error, CoreError::NotFound { .. }), "{error:?}");
+    assert_eq!(snapshot(base.path()), before);
+}

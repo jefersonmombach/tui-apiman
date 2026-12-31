@@ -14,6 +14,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::{FileJob, OpenJob, Operation, SaveRequest};
 use crate::app::{Action, SaveFailure, TaskEvent, TaskKind};
+use crate::paths::typed_path;
 
 /// Starts a job on the blocking pool. Its result is sent back as an `Action::Task`.
 pub fn spawn(jobs: &UnboundedSender<Action>, job: FileJob) {
@@ -138,9 +139,20 @@ pub fn execute(job: &FileJob) -> TaskEvent {
 
 /// Runs the job. A rename also gives the path of the item after the rename.
 fn run(job: &FileJob) -> Result<(Collection, Option<PathBuf>), CoreError> {
-    if let Operation::ChangeCollection { path } = &job.operation {
-        // A change reads another folder, so the old root is not used.
-        return Ok((Collection::scan(path, &job.access)?, None));
+    // These two read another folder, so the old root is not used.
+    match &job.operation {
+        Operation::ChangeCollection { path } => {
+            let path = typed_path(path);
+            return Ok((Collection::scan(&path, &job.access)?, None));
+        }
+        Operation::CreateCollection { path } => {
+            // An absolute path also gives a name to `.`.
+            let path = typed_path(path);
+            let path = std::path::absolute(&path).map_err(|error| CoreError::io(&path, &error))?;
+            Collection::create(&path)?;
+            return Ok((Collection::scan(&path, &job.access)?, None));
+        }
+        _ => {}
     }
     let before = Collection::scan(&job.root, &job.access)?;
     let to = match &job.operation {
@@ -200,9 +212,10 @@ fn item_at<'a>(items: &'a [IndexItem], path: &Path) -> Option<&'a IndexItem> {
 
 fn apply(collection: &Collection, operation: &Operation) -> Result<(), CoreError> {
     match operation {
-        Operation::Scan | Operation::ChangeCollection { .. } | Operation::ListEnvironments => {
-            Ok(())
-        }
+        Operation::Scan
+        | Operation::ChangeCollection { .. }
+        | Operation::CreateCollection { .. }
+        | Operation::ListEnvironments => Ok(()),
         Operation::CreateRequest {
             parent,
             name,

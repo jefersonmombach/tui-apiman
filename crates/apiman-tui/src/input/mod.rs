@@ -133,6 +133,7 @@ impl Command {
             Self::Save => Action::Save,
             Self::Reload => Action::Reload,
             Self::OpenCollection => Action::OpenCollection,
+            Self::NewCollection => Action::NewCollection,
             Self::NewRequest => Action::NewRequest,
             Self::NewFolder => Action::NewFolder,
             Self::RenameItem => Action::RenameItem,

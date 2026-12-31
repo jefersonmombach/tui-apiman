@@ -414,6 +414,7 @@ fn each_change_during_a_run_shows_a_notice_and_changes_nothing() {
         Action::OpenEnvironment,
         Action::Reload,
         Action::OpenCollection,
+        Action::NewCollection,
     ] {
         state.status = None;
         let name = format!("{action:?}");

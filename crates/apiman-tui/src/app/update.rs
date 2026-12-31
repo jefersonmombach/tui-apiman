@@ -378,6 +378,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
         }
         Action::NewRequest => manage::new_request(state, &mut result),
         Action::NewFolder => manage::new_folder(state, &mut result),
+        Action::NewCollection => manage::new_collection(state, &mut result),
         Action::RenameItem => manage::rename(state, &mut result),
         Action::DeleteItem => manage::delete(state, &mut result),
         Action::OpenEnvironment => {
@@ -754,20 +755,24 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
             }
         }
         Action::Files(operation) => {
-            // Without a collection, only a different one can be opened, and it brings its own root.
+            // Without a collection, only a different or a new one can be opened, and it brings its own
+            // root.
             let location = match (&state.workspace, &operation) {
                 (Some(workspace), _) => Some((
                     workspace.collection.root().to_path_buf(),
                     workspace.collection.access().clone(),
                 )),
-                (None, Operation::ChangeCollection { path }) => {
-                    Some((path.clone(), Default::default()))
-                }
+                (
+                    None,
+                    Operation::ChangeCollection { path } | Operation::CreateCollection { path },
+                ) => Some((path.clone(), Default::default())),
                 (None, _) => None,
             };
             if let Some((root, access)) = location {
                 let work = match operation {
-                    Operation::Scan | Operation::ChangeCollection { .. } => Work::Reload,
+                    Operation::Scan
+                    | Operation::ChangeCollection { .. }
+                    | Operation::CreateCollection { .. } => Work::Reload,
                     _ => Work::Change,
                 };
                 if let Some(refusal) = state.refusal(work) {

@@ -53,6 +53,7 @@ fn needs_a_key(action: &Action) -> bool {
         | Action::Save
         | Action::Reload
         | Action::OpenCollection
+        | Action::NewCollection
         | Action::NewRequest
         | Action::NewFolder
         | Action::RenameItem

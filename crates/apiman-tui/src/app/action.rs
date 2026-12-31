@@ -91,6 +91,8 @@ pub enum Action {
     Reload,
     /// Opens the prompt for the folder of another collection.
     OpenCollection,
+    /// Opens the prompt for the folder of a new collection.
+    NewCollection,
     /// Opens the prompt for a new request in the selected folder.
     NewRequest,
     /// Opens the prompt for a new folder in the selected folder.

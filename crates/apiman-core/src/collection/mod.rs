@@ -57,6 +57,7 @@ pub struct Collection {
     root: PathBuf,
     access: PathAccess,
     name: String,
+    has_file: bool,
     items: Vec<IndexItem>,
     /// The child positions from the root to each item, in the order of the identifiers.
     positions: Vec<Vec<usize>>,
@@ -97,6 +98,7 @@ impl Collection {
         let mut scanner = Scanner::new(&root, access);
         let items = scanner.directory(Path::new(""), 0)?;
         let name = scanner.collection_name();
+        let has_file = root.join(COLLECTION_FILE).is_file();
         let mut positions = Vec::new();
         locate(&items, &mut Vec::new(), &mut positions);
         positions.sort_by_key(|(id, _)| id.0);
@@ -108,6 +110,7 @@ impl Collection {
             root,
             access: access.clone(),
             name,
+            has_file,
             items,
             cache: Mutex::default(),
             defaults: OnceLock::new(),
@@ -127,6 +130,11 @@ impl Collection {
     /// The name of the collection.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// True when the root has an `opencollection.yml` file. A folder without it also opens.
+    pub fn has_file(&self) -> bool {
+        self.has_file
     }
 
     /// The items of the root directory, in run order.

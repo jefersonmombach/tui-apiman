@@ -42,6 +42,8 @@ pub enum Operation {
     Delete { path: PathBuf },
     /// Opens the collection that contains this folder, or this file's folder.
     ChangeCollection { path: PathBuf },
+    /// Makes a collection of this folder, and opens it.
+    CreateCollection { path: PathBuf },
     /// Reads the names of the environments of the collection.
     ListEnvironments,
 }
@@ -56,6 +58,7 @@ impl Operation {
             Self::Rename { .. } => "rename",
             Self::Delete { .. } => "delete",
             Self::ChangeCollection { .. } => "change_collection",
+            Self::CreateCollection { .. } => "create_collection",
             Self::ListEnvironments => "environments",
         }
     }
@@ -64,7 +67,7 @@ impl Operation {
     pub fn kind(&self) -> TaskKind {
         match self {
             Self::Scan => TaskKind::Scan,
-            Self::ChangeCollection { .. } => TaskKind::Open,
+            Self::ChangeCollection { .. } | Self::CreateCollection { .. } => TaskKind::Open,
             Self::ListEnvironments => TaskKind::Scan,
             _ => TaskKind::FileChange,
         }

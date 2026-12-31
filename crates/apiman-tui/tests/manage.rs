@@ -9,8 +9,11 @@ use std::sync::Arc;
 
 use apiman_core::collection::{Collection, PathAccess};
 use apiman_core::protocol::ProtocolKind;
-use apiman_tui::app::{Action, AppState, Effect, Focus, TaskKind, TextEdit, Workspace, update};
+use apiman_tui::app::{
+    Action, AppState, Effect, Focus, Overlay, TaskKind, TextEdit, Workspace, update,
+};
 use apiman_tui::input::Input;
+use apiman_tui::input::text_input::TextInput;
 use apiman_tui::preferences::Preferences;
 use apiman_tui::runtime::action_for;
 use apiman_tui::tasks::files::{execute, execute_open};
@@ -331,13 +334,8 @@ fn a_name_prompt_takes_the_typed_keys_before_the_tree_keys() {
     ));
 }
 
-#[allow(dead_code)]
-fn unused(_: &Path) {}
-
-#[test]
-fn a_create_with_unsaved_edits_opens_the_prompt_before_the_name() {
-    let (dir, mut state) = setup();
-    act(&mut state, Action::OpenRequest(PathBuf::from("fake.yml")));
+/// Changes the target of the open request, without a save.
+fn edit_target(state: &mut AppState) {
     {
         let tabs = fake::tabs();
         let open = state.workspace.as_mut().unwrap().open.as_mut().unwrap();
@@ -347,9 +345,16 @@ fn a_create_with_unsaved_edits_opens_the_prompt_before_the_name() {
             .position(|field| field.payload_path == "target")
             .unwrap();
     }
-    update(&mut state, Action::EditorActivate);
-    update(&mut state, Action::Text(TextEdit::Insert('#')));
-    update(&mut state, Action::TextConfirm);
+    update(state, Action::EditorActivate);
+    update(state, Action::Text(TextEdit::Insert('#')));
+    update(state, Action::TextConfirm);
+}
+
+#[test]
+fn a_create_with_unsaved_edits_opens_the_prompt_before_the_name() {
+    let (dir, mut state) = setup();
+    act(&mut state, Action::OpenRequest(PathBuf::from("fake.yml")));
+    edit_target(&mut state);
     select(&mut state, "fake.yml");
 
     act(&mut state, Action::NewRequest);
@@ -379,4 +384,109 @@ fn a_create_without_a_collection_says_so() {
         state.name_draft.is_none(),
         "no prompt opens without a collection"
     );
+}
+
+/// The text of the open prompt.
+fn typed(state: &AppState) -> String {
+    state.name_draft.as_ref().expect("a prompt").input.text()
+}
+
+fn root(state: &AppState) -> &Path {
+    state.workspace.as_ref().unwrap().collection.root()
+}
+
+#[test]
+fn a_new_collection_is_created_next_to_the_open_one_and_opened() {
+    let base = tempfile::tempdir().unwrap();
+    let base = base.path().canonicalize().unwrap();
+    let old = base.join("old");
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("opencollection.yml"), "info:\n  name: Old\n").unwrap();
+    fs::write(old.join("fake.yml"), http_text("json")).unwrap();
+    let mut state = support::places::scanned(&old);
+    act(&mut state, Action::OpenRequest(PathBuf::from("fake.yml")));
+    state.focus = Focus::Response;
+
+    act(&mut state, Action::NewCollection);
+    assert_eq!(typed(&state), base.join("").display().to_string());
+    for character in "My API".chars() {
+        update(&mut state, Action::Text(TextEdit::Insert(character)));
+    }
+    act(&mut state, Action::TextConfirm);
+
+    let text = fs::read_to_string(base.join("My API/opencollection.yml")).unwrap();
+    assert_eq!(text, "opencollection: 1.0.0\n\ninfo:\n  name: My API\n");
+    assert_eq!(root(&state), base.join("My API"));
+    let workspace = state.workspace.as_ref().unwrap();
+    assert_eq!(workspace.collection.name(), "My API");
+    assert!(workspace.open.is_none());
+    assert_eq!((state.overlay, state.focus), (None, Focus::Tree));
+    assert_eq!(status_key(&state), "tui.notice.collection_created");
+}
+
+#[test]
+fn an_open_folder_without_a_collection_file_becomes_a_collection() {
+    let (dir, mut state) = setup();
+    let _ = fs::remove_file(dir.path().join("opencollection.yml"));
+    act(&mut state, Action::Reload);
+    act(&mut state, Action::OpenRequest(PathBuf::from("fake.yml")));
+    let before = fs::read(dir.path().join("fake.yml")).unwrap();
+
+    act(&mut state, Action::NewCollection);
+    assert_eq!(PathBuf::from(typed(&state)), root(&state));
+    act(&mut state, Action::TextConfirm);
+    assert!(dir.path().join("opencollection.yml").is_file());
+    let workspace = state.workspace.as_ref().unwrap();
+    assert!(workspace.collection.has_file());
+    assert!(workspace.open.is_some(), "the open request stays");
+    assert_eq!(fs::read(dir.path().join("fake.yml")).unwrap(), before);
+}
+
+#[test]
+fn a_collection_that_cannot_be_created_keeps_the_prompt_and_the_open_collection() {
+    let base = tempfile::tempdir().unwrap();
+    let base = base.path().canonicalize().unwrap();
+    let file = base.join("opencollection.yml");
+    fs::write(&file, "info:\n  name: Kept\n").unwrap();
+    let mut state = support::places::scanned(&base);
+    for (path, key) in [
+        (base.display().to_string(), "error.file.name_in_use"),
+        (
+            base.join("no/such").display().to_string(),
+            "error.file.not_found",
+        ),
+        (file.display().to_string(), "error.io"),
+        ("/".to_owned(), "error.file.invalid_name"),
+        ("  ".to_owned(), "error.file.invalid_name"),
+    ] {
+        act(&mut state, Action::NewCollection);
+        state.name_draft.as_mut().unwrap().input = TextInput::with_text(&path, true, false);
+        act(&mut state, Action::TextConfirm);
+        assert_eq!(status_key(&state), key, "{path}");
+        assert_eq!(state.overlay, Some(Overlay::NameInput), "{path}");
+        assert_eq!(typed(&state), path);
+        assert_eq!(root(&state), base);
+        assert!(!state.busy);
+        update(&mut state, Action::CloseOverlay);
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), "info:\n  name: Kept\n");
+    assert_eq!(fs::read_dir(&base).unwrap().count(), 1);
+}
+
+#[test]
+fn a_new_collection_also_starts_without_an_open_one_and_waits_for_unsaved_edits() {
+    let base = tempfile::tempdir().unwrap();
+    let mut state = AppState::new(Preferences::default());
+    act(&mut state, Action::NewCollection);
+    let path = base.path().join("first").display().to_string();
+    state.name_draft.as_mut().unwrap().input = TextInput::with_text(&path, true, false);
+    act(&mut state, Action::TextConfirm);
+    assert_eq!(state.workspace.as_ref().unwrap().collection.name(), "first");
+
+    let (_dir, mut state) = setup();
+    act(&mut state, Action::OpenRequest(PathBuf::from("fake.yml")));
+    edit_target(&mut state);
+    act(&mut state, Action::NewCollection);
+    assert_eq!(state.overlay, Some(Overlay::Confirmation));
+    assert!(state.name_draft.is_none());
 }

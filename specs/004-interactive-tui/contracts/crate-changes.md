@@ -45,6 +45,10 @@ impl RequestDocument {
 impl Collection {
     /// The nearest directory with an `opencollection.yml` file, or `start`. `start` must be a directory.
     pub fn find_root(start: &Path) -> PathBuf;
+    /// Writes `opencollection.yml` in a directory. It creates the directory, but not its parents.
+    pub fn create(directory: &Path) -> Result<(), CoreError>;
+    /// True when the root has an `opencollection.yml` file.
+    pub fn has_file(&self) -> bool;
     /// The environment names, sorted. It reads only the directory.
     pub fn environments(&self) -> Result<Vec<String>, CoreError>;
 

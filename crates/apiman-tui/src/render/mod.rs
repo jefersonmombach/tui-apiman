@@ -241,6 +241,7 @@ fn name_texts(
     let title_key = match draft.action {
         NameAction::NewRequest => "tui.prompt.new_request.title",
         NameAction::NewFolder => "tui.prompt.new_folder.title",
+        NameAction::NewCollection => "tui.prompt.new_collection.title",
         NameAction::Rename { .. } => "tui.prompt.rename.title",
     };
     let hint = catalog.get("tui.prompt.name.text");
@@ -253,6 +254,7 @@ fn name_texts(
                 .map_or("", |descriptor| catalog.get(descriptor.label_key()));
             format!("{}: {label}. {hint}", catalog.get("tui.label.protocol"))
         }
+        NameAction::NewCollection => catalog.get("tui.prompt.new_collection.text").to_owned(),
         _ => hint.to_owned(),
     };
     (catalog.get(title_key).to_owned(), hint)

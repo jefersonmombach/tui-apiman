@@ -77,6 +77,7 @@ The keys in this table work in all contexts, also in a text field. There is one 
 | `Ctrl+G` | Open or close the Git panel |
 | `Ctrl+R` | Reload the collection |
 | `Ctrl+O` | Open a different collection |
+| `Ctrl+N` | Create a collection from a folder path. `~` is the home folder, as with `Ctrl+O`. |
 | `Ctrl+T` | Hide or show the collection tree |
 | `Ctrl+Q` | Quit |
 | `F4` | Select the environment |

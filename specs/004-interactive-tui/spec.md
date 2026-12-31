@@ -59,7 +59,7 @@ These terms have one meaning in this document:
 - User accounts, cloud sync, and telemetry
 - Release installers and distribution packages
 - Tools that move or sort requests and folders
-- Tools that create, rename, or delete collections
+- Tools that rename or delete collections
 - Edits of environment files, assertions, and variable captures
 - Several open requests at the same time
 - Git branch changes, merge conflict edits, history views, and stash operations
@@ -96,6 +96,8 @@ These terms have one meaning in this document:
   mask it? → A: Yes, in the workspace and in the reports of the run command (FR-118).
 - Q: A click on the method or on the body type shows the next value, but not the possible values. How should a choice
   work? → A: It opens a list of all values, and the user selects one (FR-119).
+- Q: Can users create a collection in the workspace? The first scope did not include it. → A: Yes. Users type the folder
+  of the new collection. A folder that has requests but no `opencollection.yml` file can also become one (FR-120).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -451,7 +453,7 @@ FR-001 to FR-051 keep the numbers of the user description.
 #### Added Requirements
 
 These requirements were not in the user description. They close gaps between the description, the constitution, and
-features 001 to 003. FR-095 to FR-110 and FR-112 to FR-119 come from the clarifications. FR-111 comes from the
+features 001 to 003. FR-095 to FR-110 and FR-112 to FR-120 come from the clarifications. FR-111 comes from the
 analysis of the tasks.
 
 Start and preferences:
@@ -555,6 +557,10 @@ Create, rename, and delete:
   item of the folder has no sequence number, the new request MUST also have none. Its file name then selects its
   position. A create MUST NOT change other request files.
 - **FR-096**: Users MUST be able to create a folder in the collection or in a different folder.
+- **FR-120**: Users MUST be able to create a collection from a folder path, also when no collection is open. A folder
+  that does not exist MUST be created. A folder that exists MUST keep all its files. The name of the folder MUST become
+  the name of the collection. The create MUST NOT overwrite an `opencollection.yml` file. After the create, the
+  workspace MUST open the new collection. An error MUST keep the typed path.
 - **FR-097**: Users MUST be able to rename a request or a folder. A rename MUST change the name in the tree and the name
   on disk. It MUST keep all other content and the unsaved edits.
 - **FR-098**: Users MUST be able to delete a request or a folder. The workspace MUST ask for permission before each
@@ -566,7 +572,8 @@ Create, rename, and delete:
   - During a run or a pull, users cannot create, rename, or delete items.
   - During a run, users cannot start a pull or change the environment.
   - During a pull, users cannot start a run.
-  - During a run or a Git action, users cannot reload the collection or open a different collection.
+  - During a run or a Git action, users cannot reload the collection, or open or create a different
+    collection.
 
 Languages:
 
