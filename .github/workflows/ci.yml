@@ -150,27 +150,6 @@ jobs:
       # Windows PowerShell cannot read other characters or a byte order mark through "irm | iex".
       - run: "! LC_ALL=C grep -nP '[^\\x00-\\x7F]' scripts/install.ps1"
 
-  # Temporary: the installer tests move to release.yml.
-  installers:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-26, shell: bash, run: scripts/tests/install_test.sh }
-          - { runner: windows-2025, shell: powershell, run: scripts/tests/install_test.ps1 }
-          - { runner: windows-2025, shell: pwsh, run: scripts/tests/install_test.ps1 }
-          - { runner: windows-11-arm, shell: powershell, run: scripts/tests/install_test.ps1 -PlatformOnly }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: ${{ matrix.shell }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: ${{ matrix.run }}
-
   license:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
