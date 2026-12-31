@@ -42,12 +42,12 @@ distributions
 No item needs clarification. The maintainer made these decisions on 2026-12-31:
 
 - The first release has the platforms of the specification, not only Linux.
-- `scripts/install.sh` uses the basic system shell.
+- All shell scripts and all documented commands for Linux and macOS use the POSIX shell.
 - The install address is `releases/latest/download`.
 
 ## Constitution Check
 
-*GATE: This check passed before Phase 0, with the item in Complexity Tracking. It gave the same result after Phase 1.*
+*GATE: This check passed before Phase 0 and after Phase 1. It uses version 1.0.1 of the constitution.*
 
 | Principle | Result | Evidence |
 |-----------|--------|----------|
@@ -62,7 +62,7 @@ No item needs clarification. The maintainer made these decisions on 2026-12-31:
 | IX. Network and TLS | Pass | R10. Downloads verify the server. |
 | X. Headless engine and CLI | Pass | Each package runs a collection before the publication. |
 | XI. Quality checks | Pass | `ci.yml` runs all checks. This feature closes item D3 of features 001 to 004. |
-| XII. Releases | Pass, with item D7 | All three operating systems, both presets, and tests of both installers. |
+| XII. Releases | Pass | All three operating systems, both presets, and tests of both installers. |
 
 ## Project Structure
 
@@ -113,7 +113,7 @@ scripts/
     ├── verify_package.sh        # Starts one package on its operating system
     └── smoke/                   # Sample collection and the answer of the local server
 docs/releasing.md                # Release, withdrawal, and correction steps for maintainers
-.specify/memory/constitution.md  # Item D7
+.specify/memory/constitution.md  # Version 1.0.1, POSIX shell in section XII
 ```
 
 **Structure Decision**: The scripts contain the logic, and the workflows only call them. A developer can thus run the
@@ -121,7 +121,7 @@ package step and the Unix installer tests on a local computer.
 
 ## Implementation Order
 
-1. Correct the constitution (item D7). Add the license, the metadata, and the notices (User Story 5).
+1. Add the license, the metadata, and the notices (User Story 5).
 2. Add `ci.yml` and run it on all three operating systems. Correct the defects that macOS and Windows show. No earlier
    test ran on these systems, so this step has the largest uncertainty.
    Merge steps 1 and 2 as a separate pull request, because GitHub starts a workflow manually only from `main`.
@@ -157,9 +157,9 @@ These steps need a person, and they block the first public release:
 | Input | Plan | Reason |
 |-------|------|--------|
 | Only Linux packages | Four platforms | Decision of the maintainer, and section XII |
-| Bash with `pipefail` | POSIX shell | FR-065. The documented `\| bash` commands still work. |
+| Bash with `pipefail` | POSIX shell | FR-065 and section XII. The documented commands use `\| sh`. |
 | `raw.githubusercontent.com/.../main` | `releases/latest/download` | FR-059 |
-| `APIMAN_PRESET=headless curl ... \| bash` | `curl ... \| APIMAN_PRESET=headless bash` | The first form sets the variable only for `curl`. |
+| `APIMAN_PRESET=headless curl ... \| bash` | `curl ... \| APIMAN_PRESET=headless sh` | The first form sets the variable only for `curl`. |
 | `main "$@"` as the last line | `{ main "$@"; }` | An incomplete last line can run `main` without the options. |
 | No crate with `openssl` in its name | Exact crate names | `openssl-probe` is a permitted crate. |
 | `cargo clippy --all-targets` | Also `--workspace` | Section XI requires all crates. |
@@ -169,8 +169,8 @@ These steps need a person, and they block the first public release:
 
 ## Complexity Tracking
 
-The maintainer selected the basic shell on 2026-12-31. The approval of the pull request also approves the new text.
+No violation is open.
 
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-|-----------|------------|-------------------------------------|
-| **D7**: `scripts/install.sh` uses the POSIX shell. Section XII names Bash. | FR-065 requires an installation on systems without Bash, for example Alpine. | A Bash script cannot start on these systems. Step 1 changes "Bash" to "POSIX shell" in section XII as version 1.0.1. The script also runs in Bash. |
+Item D7 is closed. Version 1.0.0 of the constitution named Bash for `scripts/install.sh`, but FR-065 requires the POSIX
+shell. The maintainer decided on 2026-12-31 to use the POSIX shell everywhere. Version 1.0.1 contains this correction,
+and this plan changes no other rule.

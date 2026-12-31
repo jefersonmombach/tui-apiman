@@ -12,13 +12,13 @@
 Linux and macOS:
 
 ```bash
-curl -fsSL <url>/install.sh | bash
-curl -fsSL <url>/install.sh | bash -s -- --preset headless
-curl -fsSL <url>/install.sh | APIMAN_PRESET=headless bash
+curl -fsSL <url>/install.sh | sh
+curl -fsSL <url>/install.sh | sh -s -- --preset headless
+curl -fsSL <url>/install.sh | APIMAN_PRESET=headless sh
 wget -qO- <url>/install.sh | sh
 ```
 
-The environment setting must be before `bash`, not before `curl`. `sh` can replace `bash` in each command.
+The environment setting must be before `sh`, not before `curl`.
 
 Windows:
 

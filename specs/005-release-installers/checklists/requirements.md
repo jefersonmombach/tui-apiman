@@ -40,5 +40,4 @@
   - FR-061: Installer tests on macOS and Windows use the packages of the release candidate.
 - These items need an action from a maintainer:
   - The repository is private. The single-line command needs public release files.
-  - Section XII of the constitution names Bash for `scripts/install.sh`. The plan contains the correction (item D7).
   - The copyright holder and the year of the MIT license need a confirmation.

@@ -87,6 +87,8 @@ These terms have one meaning in this document:
   this specification: Linux, macOS, and Windows.
 - Q: From which address do users get the installers? → A: From the files of the latest release. The installers there
   passed release verification.
+- Q: Which shell do the scripts and the documented commands use? → A: Only the POSIX shell, which is the basic system
+  shell. The documented commands for Linux and macOS use `sh`, and Bash is not necessary.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -419,8 +421,8 @@ Publication:
   supply the source code, the installers, and the packages.
 - **FR-064**: Before the repository becomes public, a maintainer MUST examine its full Git history for secrets and
   private data. The repository MUST NOT become public while the history contains such data.
-- **FR-065**: The Linux and macOS installer MUST work with only the basic system shell. It MUST NOT need Bash. It MUST
-  accept `curl` or `wget` as the download tool.
+- **FR-065**: The Linux and macOS installer MUST work with only the POSIX shell of the system. It MUST NOT need Bash.
+  It MUST accept `curl` or `wget` as the download tool.
 - **FR-066**: The documentation MUST show one installation command for `curl` and one for `wget`.
 - **FR-067**: A maintainer MUST be able to withdraw a public release. The latest release MUST then be the newest release
   that is not withdrawn and is not a test version.
@@ -508,8 +510,7 @@ Scope:
 - The optional third preset of the constitution has the same functions as the headless preset now. The release omits it.
 - Section XII of the constitution requires packages for Linux, macOS, and Windows. It does not name the processor
   architectures. This feature selects the four initial platforms.
-- Section XII also names Bash as the language of `scripts/install.sh`. The installer for the basic system shell also
-  runs in Bash. The plan contains the correction of that text.
+- Section XII names the POSIX shell as the language of `scripts/install.sh` since version 1.0.1 of the constitution.
 
 Dependencies on the existing features:
 

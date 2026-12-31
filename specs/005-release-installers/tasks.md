@@ -43,7 +43,7 @@ but it tests both installers. It thus comes after the stories that create them.
 
 **Purpose**: Add the license, the notices, and the shared settings. The behavior of the program does not change.
 
-- [ ] T001 In section XII of `.specify/memory/constitution.md`, change "Bash" to "POSIX shell" for `scripts/install.sh` and for the script tests. Set the version `1.0.1` and the amendment date. Do not change a different rule. This task closes item D7 of the plan. **Maintainer** approval comes with the pull request.
+- [X] T001 In section XII of `.specify/memory/constitution.md`, change "Bash" to "POSIX shell" for `scripts/install.sh` and for the script tests. Set the version `1.0.1` and the amendment date. Do not change a different rule. The design pull request contains this change.
 - [ ] T002 [P] Create `LICENSE` with the standard MIT text and the copyright line of R1 (FR-001, FR-002, SC-001).
 - [ ] T003 [P] Set `license = "MIT"` in `[workspace.package]` of `Cargo.toml`. Add `license.workspace = true` to `crates/apiman-core/Cargo.toml`, `crates/apiman-engine/Cargo.toml`, `crates/apiman-proto-http/Cargo.toml`, `crates/apiman-tui/Cargo.toml`, and `crates/apiman-cli/Cargo.toml` (FR-001).
 - [ ] T004 [P] Create `.cargo/config.toml` with `+crt-static` for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc` (R4, FR-071).
@@ -66,7 +66,7 @@ preset.
 - [ ] T007 Create `.github/workflows/ci.yml` with all jobs of "ci.yml" in `workflows.md` and the input `all_platforms`. Use only the permission `contents: read`. The `scripts` job examines only the scripts that exist now (R15, FR-069, FR-070). Depends on T006.
 - [ ] T008 [P] Create `crates/apiman-core/tests/git_process_windows.rs` for Windows only. A fake `git` starts a child process and does not end. Confirm that the time limit of `GitClient` stops both processes (FR-072).
 - [ ] T009 [P] Examine all `#[cfg(unix)]` tests for functions that exist only on Linux. In `crates/apiman-core/tests/git_process.rs`, `alive` reads `/proc`, so it always returns false on macOS. Replace it with a method that works on both systems (FR-060).
-- [ ] T010 Open a first pull request with T001 to T009, and correct `.github/workflows/ci.yml` until all jobs pass. The **maintainer** merges it, because GitHub starts a workflow manually only from `main`. Depends on T007, T008, and T009.
+- [ ] T010 Open a pull request with T002 to T009, and correct `.github/workflows/ci.yml` until all jobs pass. The **maintainer** merges it, because GitHub starts a workflow manually only from `main`. Depends on T007, T008, and T009.
 - [ ] T011 Start `.github/workflows/ci.yml` with `all_platforms=true`. Correct each defect on macOS and Windows in the related crate below `crates/`. Do not skip a test without a comment that gives the reason. Repeat until all jobs pass (FR-060). Depends on T010.
 
 ### Packages
@@ -94,7 +94,7 @@ program.
 - [ ] T020 [US1] Add the detection to `scripts/install.sh`. Convert the names in `Platform.Processor names` of `data-model.md` for Linux. Look for all tools of `installers.md` before the first download, and name each missing tool (R11, FR-016, FR-052). Depends on T019.
 - [ ] T021 [US1] Add the downloads to `scripts/install.sh` with `curl` and `wget`. Select the version as R8 describes, and obey `Version.Installer input` in `data-model.md`. Add the messages for an unknown version, for no good release, and for a platform without a package (R10, FR-014, FR-017, FR-020, FR-022, FR-050, FR-055, FR-056). Depends on T020.
 - [ ] T022 [US1] Add the installation to `scripts/install.sh` in the sequence of "Installation states" in `data-model.md`. Compare the checksum before the extraction. Start the staged file with `--version`, replace the target with one `mv`, and print the result (R12, FR-023, FR-026, FR-027, FR-028, FR-029, FR-048, FR-049, FR-054). Depends on T021.
-- [ ] T023 [US1] Create `scripts/tests/install_test.sh`. It starts the local server and uses a separate home directory for each test. It uses real packages from `APIMAN_TEST_PACKAGES`, or packages with the small program of T017. Test the default installation through `| bash`, `| sh`, and `wget`, and compare the output with `installers.md` (FR-037, FR-038, SC-002). Depends on T017, T018, and T022.
+- [ ] T023 [US1] Create `scripts/tests/install_test.sh`. It starts the local server and uses a separate home directory for each test. It uses real packages from `APIMAN_TEST_PACKAGES`, or packages with the small program of T017. Test the default installation with `curl` and with `wget` through `| sh`. Run it with `dash`, with the system `sh`, and one time with `bash` (R9). Always compare the output with `installers.md` (FR-037, FR-038, SC-002). Depends on T017, T018, and T022.
 - [ ] T024 [US1] Extend `scripts/tests/install_test.sh` with these cases: a directory with spaces, no write permission, a missing tool, an unknown version, an empty server, and a platform without a package. A fake `uname` simulates the platform (R17, SC-004). Depends on T023.
 - [ ] T025 [US1] Add `shellcheck -s sh` for `scripts/install.sh` to the `scripts` job in `.github/workflows/ci.yml` (R15). Depends on T022.
 
@@ -123,7 +123,7 @@ program.
 
 **Independent Test**: Install the headless preset in a job without a terminal. Run the smoke collection.
 
-- [ ] T030 [US2] Extend `scripts/tests/install_test.sh` with the headless preset through `bash -s -- --preset headless`, `--preset=headless`, and `APIMAN_PRESET=headless` before `bash`. Confirm that an option has priority over the environment. Correct `scripts/install.sh` if a case fails (FR-018, FR-038, FR-046). Depends on T028.
+- [ ] T030 [US2] Extend `scripts/tests/install_test.sh` with the headless preset through `sh -s -- --preset headless`, `--preset=headless`, and `APIMAN_PRESET=headless` before `sh`. Confirm that an option has priority over the environment. Correct `scripts/install.sh` if a case fails (FR-018, FR-038, FR-046). Depends on T028.
 - [ ] T031 [US2] Extend `scripts/tests/install_test.sh` with an unknown preset, an unknown option, and an option without a value. Confirm that the server receives no request. Compare the valid values with `Preset.Value` in `data-model.md` (FR-047). Depends on T030.
 - [ ] T032 [US2] Extend `scripts/tests/install_test.sh` with a run without a terminal and with a closed standard input. With real packages, run `apiman --help` and the collection in `scripts/tests/smoke/`. Then replace the headless preset with the interactive preset (FR-043, FR-044, SC-003). Depends on T012 and T031.
 
@@ -275,7 +275,7 @@ The MVP is not a public release. FR-003 and FR-039 require all platforms and rel
 
 ### Incremental Delivery
 
-1. Merge T001 to T009 as the first pull request.
+1. Merge T002 to T009 as the first pull request with code. The design pull request already contains T001.
 2. Add US2, US3, and US5. Each story adds tests to the same two test scripts.
 3. Add US6, and merge the second pull request. Then do the dry runs.
 4. Complete Phase 9. The maintainer then publishes the first release.

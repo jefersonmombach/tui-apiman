@@ -14,8 +14,8 @@ These checks ran on Linux on 2026-12-31 with Rust 1.101 and Bash 5.3.
 | The headless dependency tree of all platforms contains `ratatui`, `crossterm`, `openssl`, or `libgit2-sys`. | **No** |
 | The headless tree contains a crate with `openssl` in its name. | **Yes**: `openssl-probe`. It only finds certificate files. |
 | A third-party license forbids distribution in an MIT project. | **No**. All licenses are permissive. |
-| `APIMAN_PRESET=headless curl ... \| bash` sets the variable for the script. | **No**. It sets the variable only for `curl`. |
-| `curl ... \| APIMAN_PRESET=headless bash` sets the variable for the script. | Yes |
+| `APIMAN_PRESET=headless curl ... \| sh` sets the variable for the script. | **No**. It sets the variable only for `curl`. |
+| `curl ... \| APIMAN_PRESET=headless sh` sets the variable for the script. | Yes |
 | A script that ends with `main "$@"` is safe at each cut position. | **No**. Two cut positions run `main` without the options. |
 | A script that ends with `{ main "$@"; }` is safe at each cut position. | Yes. `main` runs only when the closing brace arrived. |
 | The size of the two executables | 4.1 MB and 5.9 MB, before compression |
@@ -127,14 +127,15 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
 
 - **Decision**: `scripts/install.sh` starts with `#!/bin/sh` and uses only POSIX syntax. `main` starts with `set -eu`.
   The last line is `{ main "$@"; }`.
-- **Rationale**: The maintainer selected the basic shell on 2026-12-31. Alpine has no Bash. The same script works with
-  `| sh` and with `| bash`.
+- **Rationale**: The maintainer selected the POSIX shell on 2026-12-31 for all shell scripts. Alpine has no Bash.
+- **User commands**: All documented commands use `| sh`. This command works on each Linux distribution and on macOS. A
+  user who writes `| bash` gets the same result, because Bash can run POSIX scripts.
 - **Effects**:
   - `pipefail` and `local` do not exist in POSIX. The script checks each command and uses no important pipe.
   - `shellcheck` runs with `-s sh`, and the tests run the script with `dash`, BusyBox, and Bash 3.2 of macOS.
   - The traps for `INT`, `TERM`, and `HUP` call `exit`. The `EXIT` trap then deletes the temporary files. `dash` does
     not run the `EXIT` trap after a signal without this step.
-- **Constitution**: Section XII names Bash. Item D7 of the plan contains the correction of that text.
+- **Constitution**: Version 1.0.1 names the POSIX shell in section XII. Version 1.0.0 named Bash.
 
 ## R10. Downloads and encryption
 

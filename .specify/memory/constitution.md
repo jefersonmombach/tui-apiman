@@ -376,7 +376,7 @@ Binary name rules:
 
 Installer rules:
 
-- The project MUST provide official installer scripts at `scripts/install.sh` (Bash) and
+- The project MUST provide official installer scripts at `scripts/install.sh` (POSIX shell) and
   `scripts/install.ps1` (PowerShell).
 - Both installer scripts and their output text MUST be only in English.
 - Each installer script MUST detect the operating system and CPU architecture.
@@ -392,7 +392,7 @@ Installer rules:
 - The default installation directory MUST NOT require administrator rights.
 - If `PATH` does not contain the installation directory, the script MUST show instructions to add it.
 - The PowerShell script MUST update the user `PATH` only when the user asks for it.
-- CI MUST test the Bash and PowerShell installer scripts before CI publishes a release.
+- CI MUST test the POSIX shell and PowerShell installer scripts before CI publishes a release.
 
 **Rationale**: A small set of presets keeps releases easy to test and select. Checksum verification
 protects users from damaged or modified archives.
@@ -430,4 +430,4 @@ The constitution MUST use semantic versions in the `MAJOR.MINOR.PATCH` format:
 - A project maintainer MUST approve each recorded violation before implementation starts.
 - Reviewers MUST reject a change that contains an unrecorded violation.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-29
+**Version**: 1.0.1 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-31

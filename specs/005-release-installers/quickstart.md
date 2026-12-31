@@ -82,7 +82,7 @@ The run without a defect also proves SC-002, SC-003, SC-011, and SC-014.
 Run the documented commands on a clean computer for each operating system:
 
 ```bash
-curl -fsSL https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.sh | sh
 "$HOME/.local/bin/apiman" --version
 ```
 
