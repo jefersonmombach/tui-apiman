@@ -122,6 +122,8 @@ These results are from 2026-12-31, before the merge. The dry runs used the commi
 | Dry run without a defect | [Passed](https://github.com/jefersonmombach/tui-apiman/actions/runs/53042570947): `preview` printed 11 files, and `publish` did not run. |
 | Dry run with a package defect | [Stopped](https://github.com/jefersonmombach/tui-apiman/actions/runs/53044261404): `verify-package` and the installer tests on Linux and Alpine failed. `preview` and `publish` did not run. |
 | Dry run with an installer defect | [Stopped](https://github.com/jefersonmombach/tui-apiman/actions/runs/53044265274): `test-installers` failed on Linux, Alpine, macOS, and Windows. `preview` and `publish` did not run. |
+| Git history (T060) | `gitleaks` 8.30.1 examined all commits. It reported one value, and this value is sample data of a test. |
+| Repository settings (T060) | The repository is public, and the settings of the [release guide](../../docs/releasing.md) are active. |
 | Network requests and messages (T057) | The installers only read release files, and they send no data about the user. All messages are in English and agree with the contract. |
 
 These steps are not done, because they need a public release or a maintainer:
