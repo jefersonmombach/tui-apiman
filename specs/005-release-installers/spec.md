@@ -13,7 +13,7 @@ release packages."
 ## Overview
 
 This feature lets users install the `apiman` program with one terminal command. It puts the project under the MIT
-license. It also publishes prebuilt release packages, first for Linux on 64-bit x86 processors.
+license. It also publishes prebuilt release packages for Linux, macOS, and Windows.
 
 Users select one of two presets. Each installer verifies the package before it puts a file into the install directory.
 Automated checks examine each release before it becomes public.
@@ -23,12 +23,15 @@ These terms have one meaning in this document:
 - **Package**: One compressed file that contains the executable of one preset for one platform.
 - **Preset**: A standard set of functions in one package. The presets are `interactive` and `headless`.
 - **Platform**: One operating system together with one processor architecture.
+- **Initial platforms**: The platforms of the initial release. They are Linux on 64-bit x86, macOS on ARM64, macOS on
+  64-bit x86, and Windows on 64-bit x86.
 - **Checksum manifest**: The file that lists the cryptographic checksum of each package in one release.
 - **Installer**: The script that downloads, verifies, and installs one package.
 - **Install directory**: The directory that receives the executable.
 - **Search path**: The list of directories in which the terminal looks for a command.
 - **Release candidate**: The packages, the checksum manifest, and the installers of a release that is not public yet.
 - **Release verification**: The automated checks of one release candidate.
+- **Withdrawn release**: A public release that a maintainer marked as broken. It is not the latest release.
 
 "Feature 003" is the specification in `specs/003-git-cli-runner`. "Feature 004" is the specification in
 `specs/004-interactive-tui`.
@@ -36,8 +39,8 @@ These terms have one meaning in this document:
 ### In Scope
 
 - The MIT license in the repository, in the project metadata, and in each package
-- Packages for Linux on 64-bit x86 processors
-- A package layout that accepts macOS, Windows, and more processor architectures in later releases
+- Packages of both presets for the four initial platforms
+- A package layout that accepts more processor architectures in later releases
 - The interactive preset and the headless preset
 - One executable name for both presets
 - One checksum manifest for each release
@@ -49,11 +52,12 @@ These terms have one meaning in this document:
 - Instructions for a search path that does not contain the install directory
 - An optional update of the search path on Windows, only at the request of the user
 - Release verification of the packages and the installers
+- Automated quality checks on each pull request
 - English text in all installer output
 
 ### Out of Scope
 
-- Packages for macOS, Windows, or ARM64 in the initial release
+- Packages for Linux on ARM64 or for Windows on ARM64 in the initial release
 - A package for each possible combination of functions
 - GraphQL, gRPC, and WebSocket protocol support
 - Publication in package managers or in system app stores
@@ -63,6 +67,21 @@ These terms have one meaning in this document:
 - Translations of the installer output
 - An uninstall command and automatic updates of an installed program
 - Cryptographic signatures of the packages or the checksum manifest
+
+## Clarifications
+
+### Session 2026-12-31
+
+- Q: Where are the public download files and the source code when the first release becomes public? → A: In this
+  repository. A maintainer makes it public before the first release.
+- Q: Must the Linux install command also work on minimal systems that have no Bash and possibly no `curl`? → A: Yes. The
+  installer needs only the basic system shell and one of `curl` or `wget`. The tests include a minimal distribution.
+- Q: What can the maintainer do about a public release that is broken? → A: The maintainer withdraws it. The default
+  installation then uses the previous good release. Public files never change, and the correction is a new version.
+- Q: When do the automated checks run? → A: The quality checks run on each pull request and on each release candidate.
+  The package checks and the installer tests run only on release candidates.
+- Q: The constitution requires packages for Linux, macOS, and Windows. How does this feature obey that rule? → A: The
+  first release contains packages for all three operating systems.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -111,24 +130,27 @@ server.
 
 ---
 
-### User Story 3 - Use the Same Pattern on macOS and Windows (Priority: P3)
+### User Story 3 - Install on macOS and Windows (Priority: P2)
 
-As a cross-platform user, I want consistent single-line installers for macOS and Windows so that future platform
-releases work without workflow changes.
+As a macOS or Windows user, I want consistent single-line installers so that I can install the program with the same
+pattern on each computer.
 
-**Why this priority**: The initial release has no packages for these platforms. This story prepares later releases.
+**Why this priority**: Linux users can install the program without this story. But the constitution requires packages
+for all three operating systems. This story must thus be complete before the first public release.
 
-**Independent Test**: Run each installer on macOS and on Windows. Use the initial release first. Then use a test release
-that contains a package for that platform.
+**Independent Test**: Run each installer on a clean macOS computer and on a clean Windows computer. Then start both
+presets.
 
 **Acceptance Scenarios**:
 
 1. **Given** a macOS or Windows machine, **When** the user runs the matching installer, **Then** it detects the correct
    operating system and processor architecture.
-2. **Given** a release with a package for that platform, **When** the user runs the installer, **Then** it verifies the
-   package and installs the executable.
-3. **Given** the initial Linux release, **When** a macOS or Windows user runs the installer, **Then** it tells the user
-   that no package is available yet. It also shows the address of the source-build instructions.
+2. **Given** a macOS or Windows machine with an initial platform, **When** the user runs the installer, **Then** it
+   verifies the package and installs the executable.
+3. **Given** a Windows computer with an ARM64 processor, **When** the user runs the installer, **Then** it tells the
+   user that no package is available yet. It also shows the address of the source-build instructions.
+4. **Given** an installed preset on macOS or Windows, **When** the user starts the program, **Then** the operating
+   system does not block it.
 
 ---
 
@@ -200,6 +222,8 @@ planned defect.
    release does not become public.
 4. **Given** a release candidate that passes all checks, **When** the release becomes public, **Then** it contains the
    same files that the checks examined.
+5. **Given** a public release that is broken, **When** a maintainer withdraws it, **Then** a default installation
+   installs the previous good release.
 
 ---
 
@@ -207,8 +231,8 @@ planned defect.
 
 Platform and options:
 
-- **Platform without a package**: The installer stops on macOS, Windows, or ARM64 in the initial release. The message
-  gives the detected platform and the address of the source-build instructions.
+- **Platform without a package**: The installer stops, for example on Linux or Windows with an ARM64 processor. The
+  message gives the detected platform and the address of the source-build instructions.
 - **Terminal under processor emulation**: The installer detects the real processor of the computer and not the emulated
   one.
 - **Wrong installer for the operating system**: The Linux and macOS installer stops in a Unix shell on Windows. Its
@@ -216,6 +240,9 @@ Platform and options:
 - **Unknown preset or option**: The installer stops before a download. It shows the valid values.
 - **Unknown version**: The installer stops and shows the requested version. It also shows an example of a valid version.
 - **No interactive terminal**: The installer asks no questions and gives a clear exit status.
+- **Withdrawn version**: The installer installs it only when the user selects that version.
+- **No good release available**: The installer stops before a download. A clear error tells the user that no release is
+  available.
 
 Downloads and verification:
 
@@ -224,6 +251,8 @@ Downloads and verification:
 - **Package fails the verification**: The installer stops before the extraction. An existing executable does not change.
 - **Installer script arrives incompletely**: The incomplete script makes no change on the computer.
 - **Necessary system tool missing**: The installer stops before a download and names the missing tool.
+- **Minimal Linux system**: The installer works without Bash. It uses `curl` or `wget`, and one of them is sufficient.
+  If both are missing, the error names both tools.
 - **User interrupts the installer**: The installer deletes its temporary files. An existing executable stays usable.
 
 Install directory:
@@ -246,13 +275,17 @@ Search path:
 
 ### Functional Requirements
 
-FR-001 to FR-040 keep the numbers of the user description.
+FR-001 to FR-040 keep the numbers of the user description. The clarifications changed the content of FR-003 and FR-038.
 
 #### Licensing and Release Packages
 
 - **FR-001**: The full project MUST have the MIT license. The metadata of each project component MUST name this license.
 - **FR-002**: The repository root and each package MUST contain the MIT license file.
-- **FR-003**: The initial release MUST contain packages for Linux on 64-bit x86 processors.
+- **FR-003**: The initial release MUST contain packages of both presets for these platforms:
+  - Linux on 64-bit x86
+  - macOS on ARM64
+  - macOS on 64-bit x86
+  - Windows on 64-bit x86
 - **FR-004**: The Linux executable MUST start on common distributions without the installation of more system libraries.
 - **FR-005**: Each package name MUST identify the version, the preset, the operating system, and the processor
   architecture. The same name pattern and package layout MUST apply to all platforms.
@@ -325,6 +358,7 @@ FR-001 to FR-040 keep the numbers of the user description.
   - The installation of the headless preset
   - An upgrade from an earlier version
   - The rejection of a package with a different checksum
+  - An installation on a minimal Linux distribution without Bash and without `curl`
 - **FR-039**: The release MUST NOT become public if a package build, an integrity check, or an installer test fails.
 - **FR-040**: Installers and release checks MUST NOT send telemetry. Installers MUST NOT need a user account.
 
@@ -371,15 +405,33 @@ Publication:
 - **FR-057**: The public release MUST contain the same package files that release verification examined.
 - **FR-058**: All packages and the checksum manifest of a release MUST become public at the same time.
 - **FR-059**: The public installer MUST be a version that passed release verification.
-- **FR-060**: Release verification MUST also run all quality checks of the project.
-- **FR-061**: Installer tests MUST run on Linux, macOS, and Windows. A platform without a public package MUST use a test
-  package.
+- **FR-060**: Release verification MUST also run all quality checks of the project on Linux, macOS, and Windows.
+- **FR-061**: Installer tests MUST run on Linux, macOS, and Windows. They MUST use the packages of the release
+  candidate.
 - **FR-062**: The documentation MUST show the installation command for each operating system. It MUST also show the
   installer options and the steps to remove the program.
+- **FR-063**: The project repository MUST be public before the first release becomes public. The same repository MUST
+  supply the source code, the installers, and the packages.
+- **FR-064**: Before the repository becomes public, a maintainer MUST examine its full Git history for secrets and
+  private data. The repository MUST NOT become public while the history contains such data.
+- **FR-065**: The Linux and macOS installer MUST work with only the basic system shell. It MUST NOT need Bash. It MUST
+  accept `curl` or `wget` as the download tool.
+- **FR-066**: The documentation MUST show one installation command for `curl` and one for `wget`.
+- **FR-067**: A maintainer MUST be able to withdraw a public release. The latest release MUST then be the newest release
+  that is not withdrawn and is not a test version.
+- **FR-068**: The files of a public release MUST NOT change. The correction of a broken release MUST have a new version.
+- **FR-069**: The quality checks of the project MUST run automatically on each pull request. These checks are the format
+  check, the lint check, all tests, and the isolated feature builds. A pull request MUST pass them before its merge.
+- **FR-070**: The checks of a pull request MUST NOT have permission to publish a release.
+- **FR-071**: The macOS and Windows executables MUST start on a standard installation of the operating system. Users
+  MUST NOT need to install more system libraries.
+- **FR-072**: The manual macOS and Windows tests of features 003 and 004 MUST pass before the first public release.
+  These tests include the Git timeout on Windows and the manual scenarios of the interactive workspace.
 
 ### Key Entities
 
 - **Release**: One public version of the project. It has a version, packages, and one checksum manifest.
+  Its state is latest, earlier, test version, or withdrawn.
 - **Package**: One compressed file. It has a preset, a platform, an executable, and the license files.
 - **Preset**: A name and a fixed set of functions. The two presets have the same executable name.
 - **Checksum manifest**: A list with one package name and one checksum in each entry.
@@ -395,10 +447,10 @@ Publication:
 SC-001 to SC-009 keep the numbers of the user description.
 
 - **SC-001**: The repository and 100 percent of the public packages contain the MIT license.
-- **SC-002**: Users on Linux 64-bit x86 can install the interactive preset with one terminal command. They do not need
-  administrator rights.
-- **SC-003**: Users on Linux 64-bit x86 can install the headless preset. The installed program contains zero interactive
-  components.
+- **SC-002**: Users on each initial platform can install the interactive preset with one terminal command. They do not
+  need administrator rights.
+- **SC-003**: Users on each initial platform can install the headless preset. The installed program contains zero
+  interactive components.
 - **SC-004**: On 100 percent of the tested platforms without a package, the installer stops with a clear English
   message. It changes no file in the install directory.
 - **SC-005**: Automated tests show that the installer rejects 100 percent of the corrupted or different packages before
@@ -409,9 +461,10 @@ SC-001 to SC-009 keep the numbers of the user description.
 - **SC-009**: 100 percent of the installer output lines are in English.
 - **SC-010**: A default installation finishes in less than 60 seconds with a 10 Mbit/s connection.
 - **SC-011**: Both Linux packages start and run a collection on at least four common distributions. The tests install no
-  more system libraries.
+  more system libraries. At least one of these distributions is a minimal distribution without Bash and without `curl`.
 - **SC-012**: Release verification blocks 100 percent of the test candidates that have a planned defect.
 - **SC-013**: In 100 percent of the failed upgrade tests, the earlier version continues to start.
+- **SC-014**: The initial release contains eight packages, one for each preset on each initial platform.
 
 ## Assumptions
 
@@ -422,16 +475,18 @@ License:
 
 Publication:
 
-- The repository is private at this time. A maintainer makes the repository or its release files public before the first
-  release. The single-line command cannot work for users before that step.
+- The repository is private at this time. A maintainer makes it public before the first release (FR-063). The
+  single-line command cannot work for users before that step.
 - A maintainer starts each release with an explicit action. After that, the checks and the publication are automatic.
-- The project has no automated remote checks at this time. This feature adds them for releases only.
+- The project has no automated remote checks at this time. This feature adds them for pull requests and for releases.
 - The project keeps the installers and the packages on its present code hosting service.
 
 Security:
 
 - The checksum manifest comes from the same source as the package. It finds damaged files and changed files. It does not
   protect users if an attacker controls that source.
+- The packages have no signature of a registered publisher. macOS and Windows can block a package that a user downloads
+  with a browser. The plan must verify that the installers do not cause such a block.
 
 Installation:
 
@@ -446,10 +501,14 @@ Scope:
 
 - HTTP is the only stable protocol at this time. Both presets thus contain only the HTTP protocol.
 - The optional third preset of the constitution has the same functions as the headless preset now. The release omits it.
-- Section XII of the constitution requires packages for Linux, macOS, and Windows. This feature supplies only the Linux
-  part. The plan must record this difference, or a maintainer must amend the constitution.
+- Section XII of the constitution requires packages for Linux, macOS, and Windows. It does not name the processor
+  architectures. This feature selects the four initial platforms.
+- Section XII also names Bash as the language of `scripts/install.sh`. The installer for the basic system shell also
+  runs in Bash. A maintainer must clarify that text of the constitution.
 
 Dependencies on the existing features:
 
 - Feature 003 supplies the headless build, and feature 004 supplies the interactive build. This feature does not change
-  their behavior.
+  their behavior. It can correct defects that the macOS and Windows tests find.
+- No earlier test ran the program on macOS or Windows. The corrections for these systems can increase the work of this
+  feature.
