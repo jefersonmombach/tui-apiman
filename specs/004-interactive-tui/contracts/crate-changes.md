@@ -92,7 +92,17 @@ impl Redactor {
 /// The catalogs in the program: `en`, `pt-BR`, and `es`.
 pub struct EmbeddedCatalogs;
 impl LocaleSource for EmbeddedCatalogs { /* ... */ }
-impl EmbeddedCatalogs { pub const LOCALES: &'static [&'static str]; }
+impl EmbeddedCatalogs {
+    pub const LOCALES: &'static [&'static str];
+    /// The name of a locale in its own language.
+    pub fn name(locale: &str) -> Option<&'static str>;
+}
+
+pub trait ProtocolExecutor {
+    /// Secret texts that the executor derives from a request, for example encoded credentials.
+    /// The default is an empty list.
+    fn derived_secrets(&self, request: &RequestModel) -> Vec<String>;
+}
 ```
 
 `text` uses `spans`, so both functions always find the same secrets. If the matcher cannot be built, `spans` returns one
@@ -122,6 +132,11 @@ impl GitClient {
 - A cancel after the end of the process has no effect.
 
 ## `apiman-engine`
+
+Before each send, the runner adds these values to the secrets of the session (FR-118):
+
+- The resolved value of each field that the protocol descriptor marks with `secret`
+- Each text of `ProtocolExecutor::derived_secrets`
 
 ```rust
 // session

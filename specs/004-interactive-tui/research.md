@@ -323,3 +323,13 @@ These facts come from the code of features 001 to 003:
   number, and not only the step result.
 - **Alternatives**: Colored text on the terminal background needs less code. But its contrast depends on the terminal
   theme, and the areas stay hard to separate. A menu bar uses a full row and hides the keys behind one more step.
+
+## R20. Credentials that a server sends back
+
+- **Decision**: The engine reads the secret fields of the descriptor from the resolved request. It adds their values to
+  the secrets of the session before the send. All reports and responses of the session then use them.
+- **Encoded form**: A base64 text of `user:password` gives the password to each reader. Only the HTTP crate knows this
+  form, so `ProtocolExecutor::derived_secrets` supplies it.
+- **Length**: A secret field has the same rule as a variable with `secret: true`. Its value is masked with each length.
+  A password of one letter thus masks that letter in the full response.
+- **Alternative**: A list of field names in the engine is simple. But then the engine knows the protocol (FR-059).

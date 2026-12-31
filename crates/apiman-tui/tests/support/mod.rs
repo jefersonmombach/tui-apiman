@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod fake;
+pub mod places;
 
 /// Counts the allocations that a closure makes on this thread, with the crate `allocation-counter`.
 /// That crate holds the `unsafe` code of the counting allocator; this module has none. Only the

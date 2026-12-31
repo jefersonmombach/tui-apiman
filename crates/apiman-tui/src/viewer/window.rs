@@ -11,10 +11,24 @@ use super::index::{Row, RowIndex, next_row};
 use crate::text;
 
 /// One visible row, masked and sanitized, with its number.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PreparedRow {
     pub number: u64,
     pub text: String,
+    /// The real text, only for a copy of the row (FR-080).
+    pub plain: String,
+    /// The row has at least a part of a secret.
+    pub secret: bool,
+}
+
+impl std::fmt::Debug for PreparedRow {
+    /// Hides the real text.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedRow")
+            .field("number", &self.number)
+            .field("text", &self.text)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Reads up to `count` rows from the row `first`. The index is extended when the rows are not
@@ -50,11 +64,17 @@ pub fn read_window(
     let mut window = vec![0u8; (to - from) as usize];
     let read = stored.read_at(from, &mut window)?;
     window.truncate(read);
+    let mut secrets = Vec::new();
+    redactor.spans(&window, &mut secrets);
     let mut prepared = Vec::with_capacity(rows.len());
     for (position, row) in rows.iter().enumerate() {
         let local = (row.start - from) as usize..(row.end - from) as usize;
         prepared.push(PreparedRow {
             number: first + position as u64,
+            plain: String::from_utf8_lossy(&window[local.clone()]).into_owned(),
+            secret: secrets
+                .iter()
+                .any(|span| span.start < local.end && local.start < span.end),
             text: text::row(redactor, &window, local),
         });
     }

@@ -122,3 +122,54 @@ fn the_header_option_removes_the_header_values_from_the_json_report() {
     assert!(!report.contains(PLAIN_VALUE), "{report}");
     assert!(!report.contains(COOKIE_VALUE), "{report}");
 }
+
+/// The server sends the credentials of the request back, as an echo service does (FR-118).
+#[test]
+fn the_credentials_of_a_request_are_masked_in_the_response_values() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mock = runtime.block_on(start(|recorded: &Recorded| {
+        let sent = recorded.header("authorization").unwrap_or_default();
+        Canned {
+            status: 200,
+            headers: vec![("X-Echo".into(), sent.to_owned())],
+            body: format!(r#"{{"sent": "{sent}", "plain": "{PLAIN_VALUE}"}}"#).into_bytes(),
+        }
+    }));
+    // The base64 text is `ana:pw-5d2c`.
+    for (auth, secret) in [
+        ("{type: bearer, token: tok-literal-1}", "tok-literal-1"),
+        (
+            "{type: basic, username: ana, password: pw-5d2c}",
+            "YW5hOnB3LTVkMmM=",
+        ),
+    ] {
+        let directory = collection(&[
+            ("opencollection.yml", COLLECTION),
+            (
+                "a.yml",
+                &format!(
+                    "{}  auth: {auth}\nruntime:\n  assertions:\n    - {{expression: res.body.sent, operator: eq, value: x}}\n    - {{expression: res.body.plain, operator: eq, value: x}}\n",
+                    request("A", 1, &mock.url("/echo"))
+                ),
+            ),
+        ]);
+        for reporter in ["text", "json", "junit"] {
+            let output = apiman()
+                .args(["run", &path_of(&directory), "--reporter", reporter])
+                .output()
+                .unwrap();
+            let all = format!("{}{}", text(&output.stdout), text(&output.stderr));
+            assert!(!all.contains(secret), "{reporter}: {all}");
+            // The JUnit report has no actual values.
+            if reporter != "junit" {
+                assert!(all.contains("[REDACTED]"), "{reporter}: {all}");
+                assert!(all.contains(PLAIN_VALUE), "{reporter}: {all}");
+            }
+        }
+        assert!(mock.requests().iter().any(|request| {
+            request
+                .header("authorization")
+                .is_some_and(|value| value.contains(secret))
+        }));
+    }
+}

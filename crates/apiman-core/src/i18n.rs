@@ -8,11 +8,44 @@ use crate::yaml::parse::parse;
 
 const ENGLISH: &str = include_str!("../i18n/en.yml");
 const ENGLISH_LOCALE: &str = "en";
+const PORTUGUESE: &str = include_str!("../i18n/pt-BR.yml");
+const SPANISH: &str = include_str!("../i18n/es.yml");
 
 /// Supplies the text of a non-English catalog.
 pub trait LocaleSource {
     /// The catalog text for a locale, or `None` for an unknown locale.
     fn load(&self, locale: &str) -> Option<String>;
+}
+
+/// The catalogs that are part of the library: `en`, `pt-BR`, and `es` (FR-102).
+#[derive(Clone, Copy, Debug)]
+pub struct EmbeddedCatalogs;
+
+impl EmbeddedCatalogs {
+    /// The locale names, with English first.
+    pub const LOCALES: &'static [&'static str] = &[ENGLISH_LOCALE, "pt-BR", "es"];
+
+    /// The name of a locale in its own language. An unknown locale gives `None`.
+    pub fn name(locale: &str) -> Option<&'static str> {
+        match locale {
+            ENGLISH_LOCALE => Some("English"),
+            "pt-BR" => Some("Português (Brasil)"),
+            "es" => Some("Español"),
+            _ => None,
+        }
+    }
+}
+
+impl LocaleSource for EmbeddedCatalogs {
+    fn load(&self, locale: &str) -> Option<String> {
+        let text = match locale {
+            ENGLISH_LOCALE => ENGLISH,
+            "pt-BR" => PORTUGUESE,
+            "es" => SPANISH,
+            _ => return None,
+        };
+        Some(text.to_owned())
+    }
 }
 
 type Messages = HashMap<String, String>;

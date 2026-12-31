@@ -488,20 +488,24 @@ terminal.
 
 ### Implementation for User Story 7
 
-- [ ] T091 [US7] Add `EmbeddedCatalogs` to `crates/apiman-core/src/i18n.rs` with the definition of `crate-changes.md`. Create `crates/apiman-core/i18n/pt-BR.yml` and `crates/apiman-core/i18n/es.yml` with each key of `en.yml`, also the texts of the run command (R17, FR-102, FR-103). Extend `crates/apiman-core/tests/i18n.rs`: all catalogs have the same keys and the same argument names (SC-009).
-- [ ] T092 [US7] Use `EmbeddedCatalogs` in `crates/apiman-cli/src/locale.rs` and `crates/apiman-cli/src/app.rs`, and remove `NoCatalogs`. Depends on T091.
+- [X] T091 [US7] Add `EmbeddedCatalogs` to `crates/apiman-core/src/i18n.rs` with the definition of `crate-changes.md`. Create `crates/apiman-core/i18n/pt-BR.yml` and `crates/apiman-core/i18n/es.yml` with each key of `en.yml`, also the texts of the run command (R17, FR-102, FR-103). Extend `crates/apiman-core/tests/i18n.rs`: all catalogs have the same keys and the same argument names (SC-009).
+- [X] T092 [US7] Use `EmbeddedCatalogs` in `crates/apiman-cli/src/locale.rs` and `crates/apiman-cli/src/app.rs`, and remove `NoCatalogs`. Depends on T091.
   - The workspace selects the flag, then `APIMAN_LOCALE`, and then `Preferences.language` of `data-model.md`. The run command ignores the preference (FR-055, FR-104).
   - An unknown locale gives English text and a warning. In the workspace, the status bar shows it.
   - Extend `crates/apiman-cli/tests/usage.rs` with `--locale pt-BR`, `--locale es`, and a saved preference that `apiman run` ignores.
-- [ ] T093 [US7] Add the three languages to the overlay in `crates/apiman-tui/src/app/preferences_form.rs` from `EmbeddedCatalogs::LOCALES`. A notice tells the user that the language applies at the next start. Depends on T091.
+- [X] T093 [US7] Add the three languages to the overlay in `crates/apiman-tui/src/preferences.rs` from `EmbeddedCatalogs::LOCALES`. A notice tells the user that the language applies at the next start. Depends on T091.
 
 ### Tests for User Story 7
 
-- [ ] T094 [US7] Write `crates/apiman-tui/tests/i18n.rs` with the "Tests" section of `i18n-keys.md` (SC-009). Depends on T092 and T093. Test these items:
+- [X] T094 [US7] Write `crates/apiman-tui/tests/i18n.rs` with the "Tests" section of `i18n-keys.md` (SC-009). Depends on T092 and T093. Test these items:
   - Each `tui.` key in the source is in the English catalog, and each `tui.` key in the catalog is in use (FR-049)
   - Each panel, dialog, and overlay in each language at 80 columns and 24 rows, with a correct layout (FR-105)
   - A test language with missing entries, which shows the English text (FR-050)
   - A saved language, which the next start uses. Put this test into `crates/apiman-cli/tests/workspace.rs`.
+
+### Credentials of a request (added 2026-12-31)
+
+- [X] T105 Mask the secret fields of a sent request and their encoded form in the responses and the reports (R20, FR-118). Change `crates/apiman-engine/src/runner.rs`, `ProtocolExecutor` in `crates/apiman-core/src/protocol.rs`, and `crates/apiman-proto-http/src/auth.rs`. Test it with an echo server in `crates/apiman-cli/tests/redaction.rs`. `Y` copies the real text of the rows (FR-080).
 
 **Checkpoint**: All user stories are complete. Each text exists in three languages.
 

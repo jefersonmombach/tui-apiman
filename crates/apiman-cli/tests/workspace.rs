@@ -26,15 +26,19 @@ fn one_request() -> tempfile::TempDir {
     ])
 }
 
-/// Waits until the workspace has drawn its first screen. It returns the bytes read so far.
+/// Waits until the workspace has drawn its first screen. The collection panel has a title. It returns the bytes read so far.
 fn wait_for_screen(terminal: &mut Terminal) -> Vec<u8> {
+    wait_for_text(terminal, "Collection")
+}
+
+/// Waits until the workspace shows a text. It returns the bytes read so far.
+fn wait_for_text(terminal: &mut Terminal, expected: &str) -> Vec<u8> {
     let started = std::time::Instant::now();
     let mut seen = Vec::new();
-    // The collection panel has a title, so the first screen has its text.
     while !(seen
         .windows(ENTER_ALTERNATE.len())
         .any(|window| window == ENTER_ALTERNATE)
-        && String::from_utf8_lossy(&seen).contains("Collection"))
+        && String::from_utf8_lossy(&seen).contains(expected))
     {
         assert!(
             started.elapsed() < Duration::from_secs(15),
@@ -268,4 +272,28 @@ fn a_collection_of_500_requests_shows_the_first_screen_in_time() {
         elapsed < Duration::from_millis(200),
         "the first screen took {elapsed:?}"
     );
+}
+
+#[test]
+fn a_saved_language_applies_at_the_next_start_and_the_flag_has_priority() {
+    let directory = one_request();
+    let config = tempfile::tempdir().unwrap();
+    std::fs::create_dir(config.path().join("tui-apiman")).unwrap();
+    std::fs::write(
+        config.path().join("tui-apiman/preferences.yml"),
+        "language: pt-BR\n",
+    )
+    .unwrap();
+    let config = config.path().to_str().unwrap();
+    let env = [("XDG_CONFIG_HOME", config), ("APIMAN_LOCALE", "")];
+    for (args, title) in [
+        (vec![], "Requisição"),
+        (vec!["--locale", "es"], "Solicitud"),
+    ] {
+        let mut terminal = Terminal::spawn_with(directory.path(), &args, &env);
+        wait_for_text(&mut terminal, title);
+        terminal.type_bytes(CTRL_Q);
+        let status = terminal.wait_for_exit(Duration::from_secs(15));
+        assert_eq!(status.unwrap().code(), Some(0));
+    }
 }

@@ -117,6 +117,12 @@ pub trait ProtocolExecutor: Send + Sync {
         context: &'a ExecutionContext,
     ) -> BoxFuture<'a, Result<ResponseModel, CoreError>>;
 
+    /// The secret texts that the executor derives from a request, for example encoded
+    /// credentials. The engine masks them. It already knows the values of the secret fields.
+    fn derived_secrets(&self, _request: &RequestModel) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Deletes the state that the executor keeps between requests, for example cookies.
     fn clear_session(&self) {}
 }

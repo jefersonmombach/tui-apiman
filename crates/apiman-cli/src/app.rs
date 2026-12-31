@@ -2,12 +2,12 @@
 
 use std::ffi::OsString;
 
-use apiman_core::i18n::I18nCatalog;
+use apiman_core::i18n::{EmbeddedCatalogs, I18nCatalog};
 
 use crate::args::{self, Command, HelpTopic, UsageError};
 use crate::console::{self, Colors};
 use crate::help;
-use crate::locale::{self, NoCatalogs};
+use crate::locale;
 use crate::run::{self, Output};
 #[cfg(feature = "tui")]
 use crate::workspace;
@@ -20,7 +20,7 @@ const USAGE: u8 = 2;
 pub fn run(arguments: Vec<OsString>) -> u8 {
     let environment = std::env::var_os("APIMAN_LOCALE").and_then(|value| value.into_string().ok());
     let flag = args::find_locale(&arguments);
-    let selection = locale::select(flag.as_deref(), environment.as_deref(), &NoCatalogs);
+    let selection = locale::select(flag.as_deref(), environment.as_deref(), &EmbeddedCatalogs);
     let catalog = selection.catalog;
     let no_color_flag = arguments.iter().any(|argument| argument == "--no-color");
     let colors = console::detect(no_color_flag);

@@ -92,6 +92,8 @@ These terms have one meaning in this document:
 - Q: The first manual test found that the screen is hard to read, and that the key for a new request is not visible.
   How should the screen change? → A: Use more colors to separate the fields and the areas, with the project `tiriva` of
   the same author as the visual reference. The keys of the current panel are always visible (FR-112 to FR-117).
+- Q: A server can send a token or a password of the request back. The response then shows it. Should the application
+  mask it? → A: Yes, in the workspace and in the reports of the run command (FR-118).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -355,7 +357,7 @@ FR-001 to FR-051 keep the numbers of the user description.
 
 - **FR-001**: An interactive build MUST open the workspace when the user starts the application without a command.
 - **FR-002**: The workspace MUST NOT change the behavior of the headless run command. This rule includes its output and
-  its exit codes.
+  its exit codes. The mask of FR-118 and the languages of FR-102 are the exceptions for the output.
 - **FR-003**: The workspace MUST show four main areas: the collection tree, the request editor, the response viewer, and
   the status bar.
 - **FR-004**: The status bar MUST show the collection name, the active environment name, and the current status message.
@@ -447,7 +449,7 @@ FR-001 to FR-051 keep the numbers of the user description.
 #### Added Requirements
 
 These requirements were not in the user description. They close gaps between the description, the constitution, and
-features 001 to 003. FR-095 to FR-110 and FR-112 to FR-117 come from the clarifications. FR-111 comes from the
+features 001 to 003. FR-095 to FR-110 and FR-112 to FR-118 come from the clarifications. FR-111 comes from the
 analysis of the tasks.
 
 Start and preferences:
@@ -612,6 +614,12 @@ Visual clarity:
 - **FR-116**: A text field in edit mode MUST show its cursor and MUST look different from a selected field. A text that
   is wider than the field MUST scroll, so that the cursor stays visible.
 - **FR-117**: An empty panel MUST tell the user which key to press next.
+
+Credentials of a request:
+
+- **FR-118**: The application MUST mask the value of each secret field of a sent request in the response and in the
+  reports. This rule applies to a literal value and to the value of a variable. It MUST also mask the encoded form that
+  the protocol sends, for example the base64 text of basic authentication. The length of the value has no effect.
 
 ### Key Entities
 

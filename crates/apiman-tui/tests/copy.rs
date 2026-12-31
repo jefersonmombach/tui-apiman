@@ -138,6 +138,11 @@ fn y_upper_copies_the_visible_rows_without_line_numbers() {
         &*effects[0].text,
         "first line\ntoken=secret-token\nlast line"
     );
+    // The screen keeps the mask, and the message names no value.
+    assert_eq!(status_key(&state), "tui.notice.copied_secret");
+    let window = &state.response.as_ref().unwrap().window;
+    assert_eq!(window[1].text, "token=[REDACTED]");
+    assert!(!format!("{window:?}").contains("secret-token"));
 }
 
 #[test]

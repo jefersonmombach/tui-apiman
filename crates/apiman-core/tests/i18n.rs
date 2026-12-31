@@ -1,9 +1,12 @@
-//! Fallback order, arguments, and key coverage (FR-058 to FR-067).
+//! Fallback order, arguments, key coverage (FR-058 to FR-067), and the embedded catalogs (SC-009).
 
 use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use apiman_core::error::CoreError;
-use apiman_core::i18n::{I18nCatalog, LocaleSource};
+use apiman_core::i18n::{EmbeddedCatalogs, I18nCatalog, LocaleSource};
+use apiman_core::yaml::parse::parse;
 
 const WARNING_KEYS: [&str; 4] = [
     "warning.script_not_run",
@@ -95,4 +98,49 @@ fn contains_each_core_key_and_warning_key() {
     for key in CoreError::KEYS.iter().chain(&WARNING_KEYS) {
         assert_ne!(catalog.get(key), *key, "{key}");
     }
+}
+
+/// The entries of one embedded catalog.
+fn entries(locale: &str) -> BTreeMap<String, String> {
+    let text = EmbeddedCatalogs.load(locale).unwrap();
+    let node = parse(&text, Path::new(locale)).unwrap().node;
+    node.as_mapping()
+        .unwrap()
+        .iter()
+        .map(|(key, value)| (key.clone(), value.as_str().unwrap().to_owned()))
+        .collect()
+}
+
+/// The names in braces, for example `path` in `{path}`.
+fn arguments(text: &str) -> BTreeSet<&str> {
+    text.split('{')
+        .skip(1)
+        .filter_map(|part| part.split_once('}').map(|(name, _)| name))
+        .collect()
+}
+
+#[test]
+fn each_language_has_the_keys_and_the_arguments_of_english() {
+    let english = entries("en");
+    for locale in EmbeddedCatalogs::LOCALES {
+        let other = entries(locale);
+        let keys = |catalog: &BTreeMap<String, String>| -> BTreeSet<String> {
+            catalog.keys().cloned().collect()
+        };
+        assert_eq!(keys(&other), keys(&english), "{locale}");
+        for (key, text) in &other {
+            assert!(!text.trim().is_empty(), "{locale}: {key} is empty");
+            assert_eq!(arguments(text), arguments(&english[key]), "{locale}: {key}");
+        }
+        assert!(EmbeddedCatalogs::name(locale).is_some(), "{locale}");
+    }
+}
+
+#[test]
+fn each_language_gives_its_own_text() {
+    for (locale, text) in [("en", "Save"), ("pt-BR", "Salvar"), ("es", "Guardar")] {
+        let catalog = I18nCatalog::with_locale(locale, &EmbeddedCatalogs).unwrap();
+        assert_eq!(catalog.get("tui.choice.save"), text);
+    }
+    assert!(EmbeddedCatalogs.load("zz").is_none());
 }

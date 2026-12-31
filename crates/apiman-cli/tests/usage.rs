@@ -131,3 +131,36 @@ fn the_flag_locale_has_priority_over_the_environment() {
         .unwrap();
     assert!(text(&environment.stderr).contains("yy"));
 }
+
+#[test]
+fn each_supplied_language_translates_the_help_and_the_errors() {
+    for (locale, usage, hint) in [
+        ("pt-BR", "Uso: apiman [OPÇÕES] <COMANDO>", "para ver o uso"),
+        ("es", "Uso: apiman [OPCIONES] <COMANDO>", "para ver el uso"),
+    ] {
+        let help = run(&["--locale", locale, "--help"]);
+        assert!(text(&help.stdout).contains(usage), "{locale}");
+        assert!(help.stderr.is_empty(), "{locale}: no warning");
+        let error = run(&["--locale", locale, "frob"]);
+        assert_eq!(error.status.code(), Some(2));
+        assert!(text(&error.stderr).contains(hint), "{locale}");
+    }
+}
+
+#[test]
+fn the_run_command_ignores_the_saved_language() {
+    let config = tempfile::tempdir().unwrap();
+    std::fs::create_dir(config.path().join("tui-apiman")).unwrap();
+    std::fs::write(
+        config.path().join("tui-apiman/preferences.yml"),
+        "language: pt-BR\n",
+    )
+    .unwrap();
+    let output = apiman()
+        .env("XDG_CONFIG_HOME", config.path())
+        .args(["run", "/no/such/collection"])
+        .output()
+        .unwrap();
+    let err = text(&output.stderr);
+    assert!(err.contains("error: "), "{err}");
+}

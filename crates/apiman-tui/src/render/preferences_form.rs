@@ -42,7 +42,7 @@ pub fn draw(
         .enumerate()
         .map(|(row, key)| {
             let label = catalog.get(key);
-            let value = draft.value_text(row);
+            let value = draft.value_text(row, catalog);
             let line = text::fit(&text::sanitize(&format!("{label:<24} {value}")), width);
             let area = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
             let area = area.intersection(inner);

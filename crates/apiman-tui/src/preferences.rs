@@ -4,6 +4,7 @@ use std::path::Path;
 
 use apiman_core::collection::write;
 use apiman_core::error::CoreError;
+use apiman_core::i18n::{EmbeddedCatalogs, I18nCatalog};
 use apiman_core::yaml::Node;
 use apiman_core::yaml::parse::parse;
 use apiman_engine::report::Message;
@@ -194,15 +195,24 @@ const RUN_PRESETS: [u64; 4] = [
 ];
 
 impl Preferences {
+    /// The locale name of the saved language. The default is English.
+    pub fn language(&self) -> &str {
+        self.language.as_deref().unwrap_or("en")
+    }
+
     /// Changes the value of one row of the form. The next value comes from the row's cycle.
     /// A row out of range does nothing.
     pub fn change(&mut self, row: usize) {
         match row {
             0 => {
-                self.language = match self.language {
-                    None => Some("en".to_owned()),
-                    Some(_) => None,
-                };
+                let locales = EmbeddedCatalogs::LOCALES;
+                let current = self.language();
+                // An unknown language moves to the first one.
+                let next = locales
+                    .iter()
+                    .position(|locale| *locale == current)
+                    .map_or(0, |index| (index + 1) % locales.len());
+                self.language = Some(locales[next].to_owned());
             }
             1 => {
                 self.clipboard = match self.clipboard {
@@ -220,12 +230,16 @@ impl Preferences {
     }
 
     /// The text of the value of one row. The row names are in `tui.pref.*` keys.
-    pub fn value_text(&self, row: usize) -> String {
+    pub fn value_text(&self, row: usize, catalog: &I18nCatalog) -> String {
+        let on_off = |flag: bool| {
+            let key = if flag { "tui.pref.on" } else { "tui.pref.off" };
+            catalog.get(key).to_owned()
+        };
         match row {
-            0 => self
-                .language
-                .clone()
-                .unwrap_or_else(|| "English".to_owned()),
+            // A language has its own name, so each user finds it (FR-102).
+            0 => EmbeddedCatalogs::name(self.language())
+                .unwrap_or(self.language())
+                .to_owned(),
             1 => self.clipboard.as_str().to_owned(),
             2 => on_off(self.color),
             3 => on_off(self.mouse),
@@ -234,10 +248,6 @@ impl Preferences {
             _ => String::new(),
         }
     }
-}
-
-fn on_off(flag: bool) -> String {
-    if flag { "on" } else { "off" }.to_owned()
 }
 
 /// The next preset after the value. A value that is not a preset gives the first one.
@@ -352,10 +362,17 @@ mod tests {
     #[test]
     fn each_form_row_cycles_through_its_values() {
         let mut preferences = Preferences::default();
-        preferences.change(0);
-        assert_eq!(preferences.language.as_deref(), Some("en"));
-        preferences.change(0);
-        assert_eq!(preferences.language, None);
+        let catalog = I18nCatalog::english();
+        assert_eq!(preferences.value_text(0, &catalog), "English");
+        for (locale, name) in [
+            ("pt-BR", "Português (Brasil)"),
+            ("es", "Español"),
+            ("en", "English"),
+        ] {
+            preferences.change(0);
+            assert_eq!(preferences.language(), locale);
+            assert_eq!(preferences.value_text(0, &catalog), name);
+        }
         preferences.change(1);
         assert_eq!(preferences.clipboard, ClipboardMode::Native);
         preferences.change(2);
@@ -367,7 +384,7 @@ mod tests {
         preferences.change(5);
         assert_eq!(preferences.run_size_limit, 1024 * MEBIBYTE);
         preferences.change(99);
-        assert_eq!(preferences.value_text(5), "1 GiB");
+        assert_eq!(preferences.value_text(5, &catalog), "1 GiB");
     }
 
     #[test]

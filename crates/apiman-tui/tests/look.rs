@@ -3,28 +3,20 @@
 
 mod support;
 
-use std::fs;
-use std::sync::Arc;
-
-use apiman_core::collection::{Collection, PathAccess};
 use apiman_core::i18n::I18nCatalog;
-use apiman_tui::app::{
-    Action, AppState, Dialog, DialogKind, Effect, Focus, Overlay, TaskKind, Workspace, update,
-};
+use apiman_tui::app::{Action, AppState, Focus, Overlay, update};
 use apiman_tui::input::keys::Command;
 use apiman_tui::input::{Input, mouse};
-use apiman_tui::preferences::Preferences;
 use apiman_tui::render::hints::{binding_of, hints};
 use apiman_tui::render::layout::{HitTarget, LayoutCache};
 use apiman_tui::render::theme::Theme;
 use apiman_tui::runtime::action_for;
-use apiman_tui::tasks::files::execute_open;
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier};
-use support::fake;
+use support::places::{open, places, state};
 
 const COLOR: Theme = Theme {
     color: true,
@@ -34,41 +26,6 @@ const PLAIN: Theme = Theme {
     color: false,
     rich: true,
 };
-
-fn state() -> (tempfile::TempDir, AppState) {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(
-        dir.path().join("opencollection.yml"),
-        "info:\n  name: Look\n",
-    )
-    .unwrap();
-    fs::write(dir.path().join("fake.yml"), fake::request_text("fast")).unwrap();
-    fs::create_dir(dir.path().join("users")).unwrap();
-    let collection = Collection::scan(dir.path(), &PathAccess::default()).unwrap();
-    let mut state = AppState::new(Preferences::default());
-    state.registry = Arc::new(fake::registry());
-    state.workspace = Some(Workspace::new(Arc::new(collection), None));
-    (dir, state)
-}
-
-fn open(state: &mut AppState) {
-    let effects = update(state, Action::OpenRequest("fake.yml".into())).effects;
-    let Some(Effect::Open(job)) = effects.into_iter().next() else {
-        panic!("not an open job");
-    };
-    let generation = job.generation;
-    let event = execute_open(&job);
-    let kind = TaskKind::Open;
-    update(
-        state,
-        Action::Task {
-            kind,
-            generation,
-            event,
-        },
-    );
-    state.focus = Focus::Editor;
-}
 
 fn draw(state: &AppState, theme: &Theme) -> (Buffer, LayoutCache) {
     let catalog = I18nCatalog::english();
@@ -90,62 +47,6 @@ fn row_text(buffer: &Buffer, y: u16) -> String {
 fn back_of(buffer: &Buffer, cache: &LayoutCache, target: HitTarget) -> Color {
     let (area, _) = cache.regions.iter().find(|(_, t)| *t == target).unwrap();
     buffer[(area.right() - 1, area.y)].bg
-}
-
-/// The states of the workspace that have their own hints.
-fn places() -> Vec<(&'static str, tempfile::TempDir, AppState)> {
-    let mut places = Vec::new();
-    let mut add = |name, change: &dyn Fn(&mut AppState)| {
-        let (dir, mut state) = state();
-        change(&mut state);
-        places.push((name, dir, state));
-    };
-    add("tree", &|_| {});
-    add("no collection", &|state| state.workspace = None);
-    add("editor", &open);
-    add("editor without a request", &|state| {
-        state.focus = Focus::Editor;
-    });
-    add("edit", &|state| {
-        open(state);
-        update(state, Action::EditorClick(1));
-        assert!(
-            state
-                .workspace
-                .as_ref()
-                .unwrap()
-                .open
-                .as_ref()
-                .unwrap()
-                .input
-                .is_some()
-        );
-    });
-    add("find", &|state| {
-        update(state, Command::TreeFind.action());
-    });
-    add("git", &|state| {
-        update(state, Action::GitToggle);
-    });
-    add("commit message", &|state| {
-        update(state, Action::GitToggle);
-        update(state, Action::GitEdit);
-    });
-    add("dialog", &|state| {
-        state.dialog = Some(Dialog::new(DialogKind::UnsavedEdits));
-        state.overlay = Some(Overlay::Confirmation);
-    });
-    add("name", &|state| {
-        update(state, Action::NewRequest);
-        assert_eq!(state.overlay, Some(Overlay::NameInput));
-    });
-    add("help", &|state| state.overlay = Some(Overlay::Help));
-    add("log", &|state| state.overlay = Some(Overlay::LogViewer));
-    add("preferences", &|state| {
-        update(state, Command::OpenPreferences.action());
-        assert_eq!(state.overlay, Some(Overlay::Preferences));
-    });
-    places
 }
 
 #[test]

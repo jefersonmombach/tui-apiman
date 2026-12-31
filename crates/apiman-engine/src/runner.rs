@@ -391,6 +391,23 @@ impl CollectionRunner {
         Ok(report)
     }
 
+    /// The values of the fields that the descriptor of the protocol marks as secret.
+    fn field_secrets(&self, request: &RequestModel) -> Vec<String> {
+        let Some(descriptor) = self.registry.descriptor(&request.protocol) else {
+            return Vec::new();
+        };
+        descriptor
+            .tabs()
+            .iter()
+            .flat_map(|tab| &tab.fields)
+            .filter(|field| field.secret)
+            .filter_map(|field| {
+                let keys: Vec<&str> = field.payload_path.split('.').collect();
+                request.payload.get_path(&keys)?.as_str().map(str::to_owned)
+            })
+            .collect()
+    }
+
     /// The redactor of a session. It knows the secrets of the session, the environment,
     /// the `.env` files, the folders, and the client certificates. With a document, it also
     /// knows the variables and the certificates of that request.
@@ -413,6 +430,12 @@ impl CollectionRunner {
                 .map(|folder| folder.variables.clone())
                 .collect();
             scopes.request.clone_from(&document.model().variables);
+            // A value with a variable name is not a secret. The value of the variable is.
+            secrets.secrets.extend(
+                self.field_secrets(document.model())
+                    .into_iter()
+                    .filter(|value| !value.contains("{{")),
+            );
             secrets.secrets.extend(
                 document
                     .model()
@@ -626,6 +649,9 @@ impl CollectionRunner {
                 .iter()
                 .filter_map(|certificate| certificate.passphrase.clone()),
         );
+        // A server can send the credentials of the request back (FR-118).
+        secrets.secrets.extend(self.field_secrets(&request));
+        secrets.secrets.extend(executor.derived_secrets(&request));
 
         // The lower value applies.
         let timeout = [request.options.timeout, options.timeout]

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use apiman_core::collection::{Collection, PathAccess};
 use apiman_core::error::CoreError;
 use apiman_core::git::GitClient;
+use apiman_core::i18n::EmbeddedCatalogs;
 use apiman_engine::report::Message;
 use apiman_tui::paths::UserDirs;
 use apiman_tui::preferences::Preferences;
@@ -13,7 +14,7 @@ use apiman_tui::{Launch, TuiError};
 
 use crate::args::WorkspaceCommand;
 use crate::console::{self, Colors};
-use crate::locale::{self, NoCatalogs};
+use crate::locale;
 use crate::{protocols, run};
 
 const OK: u8 = 0;
@@ -31,7 +32,7 @@ pub fn run(command: &WorkspaceCommand, locale_flag: Option<&str>, colors: Colors
     let selection = locale::select(
         flag.as_deref(),
         preferences.language.as_deref(),
-        &NoCatalogs,
+        &EmbeddedCatalogs,
     );
     if let Some(unknown) = selection.unknown {
         warnings.push(Message::new(

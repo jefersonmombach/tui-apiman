@@ -38,24 +38,18 @@ pub fn copy_rows(state: &mut AppState, result: &mut Update) {
     let rows = state.response.as_ref().and_then(|view| {
         (view.tab == ResponseTab::Body && view.kind == BodyKind::Text && !view.window.is_empty())
             .then(|| {
-                view.window
-                    .iter()
-                    .filter(|row| row.number >= view.top)
-                    .map(|row| row.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                let rows = view.window.iter().filter(|row| row.number >= view.top);
+                Copied {
+                    secret: rows.clone().any(|row| row.secret),
+                    text: rows
+                        .map(|row| row.plain.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                }
             })
     });
     match rows {
-        // The rows are the masked text of the screen, so no secret is copied from them.
-        Some(text) => send(
-            state,
-            result,
-            Copied {
-                text,
-                secret: false,
-            },
-        ),
+        Some(copied) => send(state, result, copied),
         None => notice(state, result, "tui.notice.copy_nothing"),
     }
 }

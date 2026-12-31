@@ -133,7 +133,9 @@ pub fn draw(
                     let focused = index == open.field && open.list_entry == Some(entry);
                     let line_area = Rect::new(area.x, area.y + (row - start) as u16, area.width, 1);
                     paint_row(frame, line_area, ENTRY_INDENT, focused, state, open, theme);
-                    lines.push(entry_line(open, field, entry, focused, state, width, theme));
+                    lines.push(entry_line(
+                        open, field, entry, focused, state, width, catalog, theme,
+                    ));
                 }
                 row += 1;
             }
@@ -293,6 +295,7 @@ fn colored(value: &str, focused: bool, theme: &Theme) -> Vec<Span<'static>> {
 
 /// One entry of a list: its choice key, its name, and its value. A disabled entry says so, and a
 /// sensitive value is masked (FR-059).
+#[allow(clippy::too_many_arguments)]
 fn entry_line(
     open: &OpenRequest,
     field: &FieldDescriptor,
@@ -300,12 +303,17 @@ fn entry_line(
     focused: bool,
     state: &AppState,
     width: usize,
+    catalog: &I18nCatalog,
     theme: &Theme,
 ) -> Line<'static> {
     let Some(parts) = open.entry_parts(field, index) else {
         return Line::raw(String::new());
     };
-    let marker = if parts.disabled { "(off) " } else { "" };
+    let marker = if parts.disabled {
+        format!("{} ", catalog.get("tui.editor.entry_off"))
+    } else {
+        String::new()
+    };
     let choice = parts
         .choice
         .map(|choice| format!("{choice} "))

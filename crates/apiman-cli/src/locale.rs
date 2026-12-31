@@ -1,16 +1,7 @@
-//! Locale selection. The CLI has no locale catalogs yet, so each locale other than `en` gives
-//! English text and a warning (R14, FR-096).
+//! Locale selection. The program contains the catalogs of `EmbeddedCatalogs`. Each other locale
+//! gives English text and a warning (R14, R17, FR-096, FR-102).
 
 use apiman_core::i18n::{I18nCatalog, LocaleSource};
-
-/// The source of the CLI. It has no catalogs.
-pub struct NoCatalogs;
-
-impl LocaleSource for NoCatalogs {
-    fn load(&self, _locale: &str) -> Option<String> {
-        None
-    }
-}
 
 /// The catalog of the run and the locale name, when that locale has no catalog.
 pub struct Selection {
@@ -121,7 +112,7 @@ mod tests {
 
     #[test]
     fn an_empty_environment_value_is_not_a_locale() {
-        let selection = select(None, Some(""), &NoCatalogs);
+        let selection = select(None, Some(""), &TestCatalogs);
         assert_eq!(selection.unknown, None);
     }
 

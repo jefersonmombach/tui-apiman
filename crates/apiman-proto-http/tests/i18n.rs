@@ -38,3 +38,22 @@ fn every_http_catalog_key_is_listed() {
     }
     assert_eq!(found.len(), listed.len());
 }
+
+/// The request panel has 52 columns in a terminal of 80 columns. Each label has a space on both
+/// sides, and only the last space can be cut (FR-105 of feature 004).
+#[test]
+fn the_tabs_fit_in_the_smallest_common_terminal_in_each_language() {
+    use apiman_core::i18n::EmbeddedCatalogs;
+    use apiman_core::protocol::ProtocolUiDescriptor;
+
+    let descriptor = apiman_proto_http::HttpUiDescriptor::new();
+    for locale in EmbeddedCatalogs::LOCALES {
+        let catalog = I18nCatalog::with_locale(locale, &EmbeddedCatalogs).unwrap();
+        let columns: usize = descriptor
+            .tabs()
+            .iter()
+            .map(|tab| catalog.get(tab.label_key).chars().count() + 2)
+            .sum();
+        assert!(columns <= 53, "{locale}: {columns}");
+    }
+}

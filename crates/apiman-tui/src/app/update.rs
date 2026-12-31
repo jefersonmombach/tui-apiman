@@ -622,14 +622,16 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
             }
         }
         Action::PreferencesSaved(None) => {
+            let mut notice = "tui.notice.preferences_saved";
             if let Some(draft) = state.preferences_draft.take() {
+                // The catalog is read at the start, so a new language needs a new start.
+                if draft.language() != state.preferences.language() {
+                    notice = "tui.notice.language_next_start";
+                }
                 state.preferences = draft;
             }
             state.overlay = None;
-            state.set_status(
-                Level::Info,
-                Message::new("tui.notice.preferences_saved", Vec::new()),
-            );
+            state.set_status(Level::Info, Message::new(notice, Vec::new()));
             result.changed = true;
         }
         Action::PreferencesSaved(Some(message)) => {
@@ -1135,6 +1137,16 @@ mod tests {
             crate::preferences::ClipboardMode::Native
         );
         assert!(state.preferences_draft.is_none());
+        let notice = |state: &AppState| state.status.as_ref().unwrap().message.key;
+        assert_eq!(notice(&state), "tui.notice.preferences_saved");
+
+        // A new language applies at the next start, and the notice says so.
+        update(&mut state, Action::OpenOverlay(Overlay::Preferences));
+        state.form_row = 0;
+        update(&mut state, Action::FormChange);
+        update(&mut state, Action::PreferencesSaved(None));
+        assert_eq!(state.preferences.language(), "pt-BR");
+        assert_eq!(notice(&state), "tui.notice.language_next_start");
     }
 
     #[test]
