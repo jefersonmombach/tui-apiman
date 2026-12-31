@@ -67,7 +67,7 @@ preset.
 - [X] T008 [P] Create `crates/apiman-core/tests/git_process_windows.rs` for Windows only. Windows finds only `git.exe`, so the test compiles a small fake program with `rustc`. This program starts a child process and does not end. Confirm that the time limit of `GitClient` stops both processes (FR-072).
 - [X] T009 [P] Examine all `#[cfg(unix)]` tests for functions that exist only on Linux. In `crates/apiman-core/tests/git_process.rs`, `alive` reads `/proc`, so it always returns false on macOS. Replace it with a method that works on both systems (FR-060).
 - [X] T010 Push T002 to T009 to the pull request of this branch. Correct `.github/workflows/ci.yml` until all jobs pass on Linux. Do not merge the pull request (FR-069). Depends on T007, T008, and T009.
-- [ ] T011 Add the label `all-platforms` to the pull request to start `.github/workflows/ci.yml` on all systems. Remove the label between the corrections to save runner time. Correct each defect on macOS and Windows in the related crate below `crates/`. Do not skip a test without a comment that gives the reason. Repeat until all jobs pass (FR-060). Depends on T010.
+- [X] T011 Add the label `all-platforms` to the pull request to start `.github/workflows/ci.yml` on all systems. Remove the label between the corrections to save runner time. Correct each defect on macOS and Windows in the related crate below `crates/`. Do not skip a test without a comment that gives the reason. Repeat until all jobs pass (FR-060). Depends on T010.
 
 ### Packages
 
