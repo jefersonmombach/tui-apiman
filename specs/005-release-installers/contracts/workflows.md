@@ -18,7 +18,7 @@ pull requests, it is false.
 | `test` | `cargo test --workspace --locked`, and the tests of the builds without features and with `http` |
 | `features` | Builds of `apiman-cli` without features, with `http`, with `tui`, and with `tui,http` |
 | `msrv` | `cargo +1.88 test --workspace --locked` |
-| `scripts` | `shellcheck` for all shell scripts, `PSScriptAnalyzer` for `install.ps1`, and the self-test of the package checks |
+| `scripts` | `shellcheck` for all shell scripts, `PSScriptAnalyzer` for the PowerShell scripts, and the self-test of the package checks |
 | `license` | The MIT text in `LICENSE`, the `MIT` license of all workspace crates, and `cargo-about` |
 | `required` | It passes only if all other jobs passed. The branch rule of `main` names this job. |
 

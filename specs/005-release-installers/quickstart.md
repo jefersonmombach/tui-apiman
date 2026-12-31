@@ -109,6 +109,28 @@ irm https://github.com/jefersonmombach/tui-apiman/releases/latest/download/insta
 | Windows on ARM64, if no automated job did this check | The installer stops with the platform message. |
 | Withdrawal, in the temporary repository | A default installation gets the previous good release. |
 
+## Recorded results
+
+These results are from 2026-12-31, before the merge. The dry runs used the commit `fa90946`.
+
+| Step | Result |
+|------|--------|
+| License | Passed: the MIT title, the copyright line, and five times `"license":"MIT"` |
+| Local packages | Passed: no `INTERP` and no `NEEDED`. The self-test rejected each planned defect. The computer had no `musl-gcc`, so this build used `gcc`. The dry run used `musl-gcc`. |
+| Local installer tests | Passed on Linux: 93 tests. The Windows tests ran only in the workflows. |
+| Quality checks on three operating systems | Passed on Linux, macOS, and Windows |
+| Dry run without a defect | [Passed](https://github.com/jefersonmombach/tui-apiman/actions/runs/53042570947): `preview` printed 11 files, and `publish` did not run. |
+| Dry run with a package defect | [Stopped](https://github.com/jefersonmombach/tui-apiman/actions/runs/53044261404): `verify-package` and the installer tests on Linux and Alpine failed. `preview` and `publish` did not run. |
+| Dry run with an installer defect | [Stopped](https://github.com/jefersonmombach/tui-apiman/actions/runs/53044265274): `test-installers` failed on Linux, Alpine, macOS, and Windows. `preview` and `publish` did not run. |
+| Network requests and messages (T057) | The installers only read release files, and they send no data about the user. All messages are in English and agree with the contract. |
+
+These steps are not done, because they need a public release or a maintainer:
+
+- "After the first release", with the time of the installation (SC-010)
+- The jobs `publish` and `verify-public`. No run started them yet.
+- The rehearsal of a release and a withdrawal (T061)
+- The manual scenarios of features 003 and 004 on macOS and Windows (T059)
+
 ## References
 
 - [Installers](./contracts/installers.md)

@@ -110,7 +110,9 @@ scripts/
 ├── package.sh                   # Creates the packages and SHA256SUMS
 ├── check-packages.sh            # Checks one directory of packages
 └── tests/
+    ├── make-sample-packages.sh  # Small programs in place of the real packages
     ├── make-release-tree.sh     # Creates the two address paths for the local server
+    ├── server.py                # Local server for the Unix tests
     ├── install_test.sh
     ├── install_test.ps1
     ├── check_packages_test.sh   # One defect for each check
