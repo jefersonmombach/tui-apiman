@@ -255,7 +255,7 @@ try {
     $server = Start-Process -FilePath $python -ArgumentList $quoted -PassThru -WindowStyle Hidden
     $portFile = Join-Path $state 'port'
     for ($try = 0; -not (Test-Path -LiteralPath $portFile); $try++) {
-        if ($try -ge 100) { throw 'the server does not start' }
+        if ($try -ge 300) { throw 'the server does not start' }
         Start-Sleep -Milliseconds 100
     }
     $url = 'http://127.0.0.1:' + [IO.File]::ReadAllText($portFile).Trim()

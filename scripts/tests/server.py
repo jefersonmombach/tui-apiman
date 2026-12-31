@@ -13,6 +13,7 @@ package. The rest of the path is then the normal path.
 import functools
 import http.server
 import os
+import socketserver
 import sys
 import time
 
@@ -46,6 +47,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
+
+    def server_bind(self):
+        # The normal method asks DNS for the name of the address, and this can take many seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         # A test stops the installer during a download.

@@ -76,7 +76,7 @@ server=$!
 tries=0
 while [ ! -f "$work/state/port" ]; do
     tries=$((tries + 1))
-    [ "$tries" -lt 100 ] || fail "the server does not start"
+    [ "$tries" -lt 300 ] || fail "the server does not start"
     sleep 0.1
 done
 port=$(tr -d '\r' <"$work/state/port")

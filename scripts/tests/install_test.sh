@@ -60,7 +60,7 @@ else
     tries=0
     while [ ! -f "$work/state/port" ]; do
         tries=$((tries + 1))
-        [ "$tries" -lt 100 ] || {
+        [ "$tries" -lt 300 ] || {
             echo "error: the server does not start" >&2
             exit 1
         }
