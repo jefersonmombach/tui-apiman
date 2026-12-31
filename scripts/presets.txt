@@ -1,0 +1,4 @@
+# The presets of a release. The build and the package scripts read this file.
+# Each line has the preset name and the Cargo features of apiman-cli.
+tui tui,http
+headless http

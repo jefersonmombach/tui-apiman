@@ -1,0 +1,7 @@
+# The Windows executables contain the C runtime, so users need no Visual C++ package (FR-071).
+# Do not set RUSTFLAGS in a build, because that variable replaces these settings.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
