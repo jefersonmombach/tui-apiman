@@ -12,16 +12,19 @@ path = "src/main.rs"
 anstyle-query.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]
-rustix = { workspace = true, features = ["fs", "pty"] }
+rustix = { workspace = true, features = ["fs", "pty", "termios"] }
 
 [features]
-default = ["http"]
+default = ["tui", "http"]
+all = ["tui", "http"]
+tui = ["dep:apiman-tui"]
 http = ["dep:apiman-proto-http"]
 
 [dependencies]
 apiman-core.workspace = true
 apiman-engine.workspace = true
 apiman-proto-http = { workspace = true, optional = true }
+apiman-tui = { workspace = true, optional = true }
 lexopt.workspace = true
 tokio = { workspace = true, features = ["rt", "signal", "time"] }
 
@@ -60,3 +63,7 @@ required-features = ["http"]
 [[test]]
 name = "redaction"
 required-features = ["http"]
+
+[[test]]
+name = "workspace"
+required-features = ["tui", "http"]

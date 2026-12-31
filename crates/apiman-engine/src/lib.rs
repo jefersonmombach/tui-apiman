@@ -55,3 +55,4 @@ pub mod options;
 pub mod registry;
 pub mod report;
 pub mod runner;
+pub mod session;

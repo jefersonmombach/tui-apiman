@@ -2,11 +2,11 @@
 
 use std::fmt;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, TempPath};
 
 use crate::error::CoreError;
 
@@ -81,8 +81,9 @@ impl ResponseBodyWriter {
     /// Completes the body.
     pub fn finish(self) -> Result<ResponseBody, CoreError> {
         let storage = match self.file {
+            // The file is closed here. The path keeps the file until the body is dropped.
             Some(file) => Storage::Disk {
-                file,
+                file: file.into_temp_path(),
                 length: self.length,
             },
             None => Storage::Memory(self.buffer),
@@ -96,7 +97,11 @@ pub struct ResponseBody(Storage);
 
 enum Storage {
     Memory(Vec<u8>),
-    Disk { file: NamedTempFile, length: u64 },
+    /// The file is closed, so a body on disk holds no open file (FR-023).
+    Disk {
+        file: TempPath,
+        length: u64,
+    },
 }
 
 impl ResponseBody {
@@ -130,14 +135,47 @@ impl ResponseBody {
     pub fn reader(&self) -> Result<Box<dyn Read + Send + '_>, CoreError> {
         match &self.0 {
             Storage::Memory(bytes) => Ok(Box::new(bytes.as_slice())),
+            Storage::Disk { file, .. } => Ok(Box::new(open(file)?)),
+        }
+    }
+
+    /// Reads bytes from an offset into the buffer. The result 0 means the end of the body: the
+    /// offset is at or past the end, or the buffer is empty. A read fills the buffer unless the
+    /// body ends first. A body on disk opens its file for this call only.
+    pub fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, CoreError> {
+        if offset >= self.len() || buffer.is_empty() {
+            return Ok(0);
+        }
+        match &self.0 {
+            Storage::Memory(bytes) => {
+                let start = usize::try_from(offset).unwrap_or(usize::MAX);
+                let available = &bytes[start..];
+                let count = available.len().min(buffer.len());
+                buffer[..count].copy_from_slice(&available[..count]);
+                Ok(count)
+            }
             Storage::Disk { file, .. } => {
-                let handle: File = file
-                    .reopen()
-                    .map_err(|error| CoreError::io(file.path(), &error))?;
-                Ok(Box::new(handle))
+                let mut handle = open(file)?;
+                handle
+                    .seek(SeekFrom::Start(offset))
+                    .map_err(|error| CoreError::io(file, &error))?;
+                let mut filled = 0;
+                while filled < buffer.len() {
+                    match handle.read(&mut buffer[filled..]) {
+                        Ok(0) => break,
+                        Ok(count) => filled += count,
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                        Err(error) => return Err(CoreError::io(file, &error)),
+                    }
+                }
+                Ok(filled)
             }
         }
     }
+}
+
+fn open(path: &Path) -> Result<File, CoreError> {
+    File::open(path).map_err(|error| CoreError::io(path, &error))
 }
 
 impl fmt::Debug for ResponseBody {

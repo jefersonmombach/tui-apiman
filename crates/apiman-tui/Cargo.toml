@@ -1,0 +1,29 @@
+[package]
+name = "apiman-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+apiman-core.workspace = true
+apiman-engine.workspace = true
+arboard.workspace = true
+base64.workspace = true
+crossterm.workspace = true
+futures-core.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "signal"] }
+ratatui.workspace = true
+unicode-segmentation.workspace = true
+tempfile.workspace = true
+unicode-width.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+allocation-counter = "0.8.1"
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true, features = ["fs", "pty", "termios"] }

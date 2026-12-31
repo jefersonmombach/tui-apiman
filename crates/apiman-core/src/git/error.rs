@@ -23,6 +23,8 @@ pub enum GitError {
         command: &'static str,
         timeout_ms: u64,
     },
+    /// The user cancelled the command. The process group was stopped, so no lock file stays.
+    Cancelled { command: &'static str },
     /// Files of the repository have merge conflicts.
     Conflict { count: usize },
     /// The commit message is empty after trimming.
@@ -52,6 +54,7 @@ impl GitError {
             Self::ProgramNotFound => "error.git.program_not_found",
             Self::NotARepository { .. } => "error.git.not_a_repository",
             Self::Timeout { .. } => "error.git.timeout",
+            Self::Cancelled { .. } => "error.git.cancelled",
             Self::Conflict { .. } => "error.git.conflict",
             Self::EmptyMessage => "error.git.empty_message",
             Self::NothingStaged => "error.git.nothing_staged",
@@ -78,6 +81,7 @@ impl GitError {
                 ("command", (*command).to_owned()),
                 ("timeout_ms", timeout_ms.to_string()),
             ],
+            Self::Cancelled { command } => vec![("command", (*command).to_owned())],
             Self::Conflict { count } => vec![("count", count.to_string())],
             Self::NoUpstream { branch } => vec![("branch", branch.clone())],
             Self::OutputLimit { command, limit } => vec![

@@ -60,11 +60,27 @@ pub fn from_section(section: Option<&Node>) -> Result<Option<Authentication>, Co
     }
 }
 
+/// The encoded user name and password of basic authentication. Anyone can decode this text, so
+/// it is as secret as the password. Without a password, there is no secret.
+pub fn encoded_credentials(section: Option<&Node>) -> Option<String> {
+    let section = section?;
+    if section.get("type").and_then(Node::as_str) != Some("basic") {
+        return None;
+    }
+    let username = text(section, "username").ok()?;
+    let password = text(section, "password").ok()?;
+    (!password.is_empty()).then(|| encode(&username, &password))
+}
+
+fn encode(username: &str, password: &str) -> String {
+    BASE64_STANDARD.encode(format!("{username}:{password}"))
+}
+
 /// `Authorization: Basic`. A missing user name or password counts as empty text.
 fn basic(section: &Node) -> Result<Authentication, CoreError> {
     let username = text(section, "username")?;
     let password = text(section, "password")?;
-    let encoded = BASE64_STANDARD.encode(format!("{username}:{password}"));
+    let encoded = encode(&username, &password);
     authorization(&format!("Basic {encoded}"))
 }
 
@@ -168,6 +184,18 @@ mod tests {
         assert_eq!(name, hyper::header::AUTHORIZATION);
         assert_eq!(value.to_str().unwrap(), "Basic YWxpY2U6czNjcmV0");
         assert!(value.is_sensitive());
+    }
+
+    #[test]
+    fn only_a_basic_password_gives_encoded_credentials() {
+        let encoded = |text: &str| encoded_credentials(Some(&section(text)));
+        assert_eq!(
+            encoded("type: basic\nusername: alice\npassword: s3cret\n").as_deref(),
+            Some("YWxpY2U6czNjcmV0")
+        );
+        assert_eq!(encoded("type: basic\nusername: alice\n"), None);
+        assert_eq!(encoded("type: bearer\ntoken: t\n"), None);
+        assert_eq!(encoded_credentials(None), None);
     }
 
     #[test]

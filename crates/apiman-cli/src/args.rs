@@ -11,6 +11,19 @@ use std::path::PathBuf;
 use apiman_core::request::CallerCertificate;
 use lexopt::prelude::*;
 
+/// The commands that accept a flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Every command, and the workspace without a command.
+    Everywhere,
+    /// The `run` command only.
+    Run,
+    /// The `run` command and the workspace without a command (FR-053).
+    RunAndWorkspace,
+    /// The workspace only.
+    Workspace,
+}
+
 /// One flag of the command line.
 pub struct FlagSpec {
     pub long: &'static str,
@@ -19,8 +32,8 @@ pub struct FlagSpec {
     pub value: Option<&'static str>,
     /// The key of the help text in the catalog.
     pub help: &'static str,
-    /// The flag works only with the `run` command.
-    pub run_only: bool,
+    /// The commands that accept the flag.
+    pub scope: Scope,
 }
 
 /// Every flag of the command line. The parser, the help, and the key test use this table.
@@ -30,161 +43,168 @@ pub const FLAGS: &[FlagSpec] = &[
         short: Some('h'),
         value: None,
         help: "cli.help.flag.help",
-        run_only: false,
+        scope: Scope::Everywhere,
     },
     FlagSpec {
         long: "version",
         short: Some('V'),
         value: None,
         help: "cli.help.flag.version",
-        run_only: false,
+        scope: Scope::Everywhere,
     },
     FlagSpec {
         long: "locale",
         short: None,
         value: Some("cli.help.value.code"),
         help: "cli.help.flag.locale",
-        run_only: false,
+        scope: Scope::Everywhere,
     },
     FlagSpec {
         long: "no-color",
         short: None,
         value: None,
         help: "cli.help.flag.no_color",
-        run_only: false,
+        scope: Scope::Everywhere,
     },
     FlagSpec {
         long: "quiet",
         short: None,
         value: None,
         help: "cli.help.flag.quiet",
-        run_only: false,
+        scope: Scope::Everywhere,
     },
     FlagSpec {
         long: "env",
         short: None,
         value: Some("cli.help.value.name_or_path"),
         help: "cli.help.flag.env",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "var",
         short: None,
         value: Some("cli.help.value.pair"),
         help: "cli.help.flag.var",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "env-file",
         short: None,
         value: Some("cli.help.value.path"),
         help: "cli.help.flag.env_file",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "allow-env",
         short: None,
         value: Some("cli.help.value.name"),
         help: "cli.help.flag.allow_env",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "stop-on-failure",
         short: None,
         value: None,
         help: "cli.help.flag.stop_on_failure",
-        run_only: true,
+        scope: Scope::Run,
     },
     FlagSpec {
         long: "timeout",
         short: None,
         value: Some("cli.help.value.ms"),
         help: "cli.help.flag.timeout",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "max-redirects",
         short: None,
         value: Some("cli.help.value.count"),
         help: "cli.help.flag.max_redirects",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "max-ram-bytes",
         short: None,
         value: Some("cli.help.value.bytes"),
         help: "cli.help.flag.max_ram_bytes",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "cacert",
         short: None,
         value: Some("cli.help.value.path"),
         help: "cli.help.flag.cacert",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "ignore-default-trust-store",
         short: None,
         value: None,
         help: "cli.help.flag.ignore_default_trust_store",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "client-cert",
         short: None,
         value: Some("cli.help.value.path"),
         help: "cli.help.flag.client_cert",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "client-key",
         short: None,
         value: Some("cli.help.value.path"),
         help: "cli.help.flag.client_key",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "no-proxy",
         short: None,
         value: None,
         help: "cli.help.flag.no_proxy",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "insecure",
         short: None,
         value: None,
         help: "cli.help.flag.insecure",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "disable-cookies",
         short: None,
         value: None,
         help: "cli.help.flag.disable_cookies",
-        run_only: true,
+        scope: Scope::RunAndWorkspace,
     },
     FlagSpec {
         long: "reporter",
         short: None,
         value: Some("cli.help.value.format"),
         help: "cli.help.flag.reporter",
-        run_only: true,
+        scope: Scope::Run,
     },
     FlagSpec {
         long: "reporter-skip-all-headers",
         short: None,
         value: None,
         help: "cli.help.flag.reporter_skip_all_headers",
-        run_only: true,
+        scope: Scope::Run,
     },
     FlagSpec {
         long: "output",
         short: None,
         value: Some("cli.help.value.path"),
         help: "cli.help.flag.output",
-        run_only: true,
+        scope: Scope::Run,
+    },
+    FlagSpec {
+        long: "collection",
+        short: None,
+        value: Some("cli.help.value.path"),
+        help: "cli.help.flag.collection",
+        scope: Scope::Workspace,
     },
 ];
 
@@ -248,10 +268,10 @@ impl fmt::Debug for EnvironmentSource {
     }
 }
 
-/// The arguments of `apiman run`.
+/// The flags that the `run` command and the workspace share (FR-053). Both commands convert
+/// them the same way.
 #[derive(Clone, PartialEq, Eq)]
-pub struct RunCommand {
-    pub target: PathBuf,
+pub struct SharedArgs {
     pub environment: Option<EnvironmentSource>,
     pub variables: BTreeMap<String, String>,
     pub permitted_variables: Vec<String>,
@@ -265,17 +285,12 @@ pub struct RunCommand {
     pub timeout_ms: Option<u64>,
     pub max_redirects: Option<u32>,
     pub max_ram_bytes: Option<u64>,
-    pub stop_on_failure: bool,
-    pub reporter: Reporter,
-    pub skip_all_headers: bool,
-    pub output: Option<PathBuf>,
 }
 
-impl fmt::Debug for RunCommand {
+impl fmt::Debug for SharedArgs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Variable values and secret paths stay out of the output.
-        f.debug_struct("RunCommand")
-            .field("target", &self.target)
+        f.debug_struct("SharedArgs")
             .field("environment", &self.environment)
             .field("variables", &self.variables.keys())
             .field("permitted_variables", &self.permitted_variables)
@@ -292,10 +307,49 @@ impl fmt::Debug for RunCommand {
             .field("timeout_ms", &self.timeout_ms)
             .field("max_redirects", &self.max_redirects)
             .field("max_ram_bytes", &self.max_ram_bytes)
+            .finish()
+    }
+}
+
+/// The arguments of `apiman run`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RunCommand {
+    pub target: PathBuf,
+    pub shared: SharedArgs,
+    pub stop_on_failure: bool,
+    pub reporter: Reporter,
+    pub skip_all_headers: bool,
+    pub output: Option<PathBuf>,
+}
+
+impl fmt::Debug for RunCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunCommand")
+            .field("target", &self.target)
+            .field("shared", &self.shared)
             .field("stop_on_failure", &self.stop_on_failure)
             .field("reporter", &self.reporter)
             .field("skip_all_headers", &self.skip_all_headers)
             .field("output", &self.output)
+            .finish()
+    }
+}
+
+/// The arguments of the workspace: the flags of a command line without a command.
+#[cfg(feature = "tui")]
+#[derive(Clone, PartialEq, Eq)]
+pub struct WorkspaceCommand {
+    /// The collection that the user selected. `None` starts in the current directory.
+    pub collection: Option<PathBuf>,
+    pub shared: SharedArgs,
+}
+
+#[cfg(feature = "tui")]
+impl fmt::Debug for WorkspaceCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WorkspaceCommand")
+            .field("collection", &self.collection)
+            .field("shared", &self.shared)
             .finish()
     }
 }
@@ -306,6 +360,9 @@ pub enum Command {
     Help(HelpTopic),
     Version,
     Run(Box<RunCommand>),
+    /// The workspace. Only an interactive build has it.
+    #[cfg(feature = "tui")]
+    Workspace(Box<WorkspaceCommand>),
 }
 
 /// The command and the flags that apply to every command.
@@ -356,7 +413,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, UsageEr
     let mut switches = Switches::default();
     let mut locale = None;
     let mut run = RunBuilder::default();
-    let mut run_flags_used: Option<&'static str> = None;
+    // The first flag of each scope that the command line uses.
+    let mut run_only: Option<&'static str> = None;
+    let mut workspace_only: Option<&'static str> = None;
+    let mut shared: Option<&'static str> = None;
 
     loop {
         let arg = match parser.next() {
@@ -379,15 +439,13 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, UsageEr
             Long(name) => {
                 let spec = by_long(name)
                     .ok_or_else(|| UsageError::flag("cli.usage.unknown_flag", name))?;
-                if spec.run_only && run_flags_used.is_none() {
-                    run_flags_used = Some(spec.long);
-                }
+                note_scope(spec, &mut run_only, &mut workspace_only, &mut shared);
                 if spec.value.is_none() {
                     if parser.optional_value().is_some() {
                         return Err(UsageError::flag("cli.usage.unexpected_value", spec.long));
                     }
                     switches.set(spec.long);
-                    if spec.run_only {
+                    if spec.scope != Scope::Everywhere {
                         run.set(spec.long, OsString::new())?;
                     }
                     continue;
@@ -407,14 +465,23 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, UsageEr
     let mut positional = positional.into_iter();
     let command = match positional.next() {
         None => {
-            if let Some(flag) = run_flags_used {
+            if let Some(flag) = run_only {
                 return Err(UsageError::flag("cli.usage.unknown_flag", flag));
             }
-            switches
-                .command(HelpTopic::Main)
-                .unwrap_or(Command::Help(HelpTopic::Main))
+            if let Some(flag) = workspace_only.or(shared)
+                && !cfg!(feature = "tui")
+            {
+                return Err(UsageError::flag("cli.usage.unknown_flag", flag));
+            }
+            match switches.command(HelpTopic::Main) {
+                Some(command) => command,
+                None => workspace_command(&mut run, &workspace_only, &shared)?,
+            }
         }
         Some(word) if word == "run" => {
+            if let Some(flag) = workspace_only {
+                return Err(UsageError::flag("cli.usage.unknown_flag", flag));
+            }
             let target = positional.next();
             if positional.next().is_some() {
                 return Err(UsageError::new("cli.usage.unexpected_argument"));
@@ -422,11 +489,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, UsageEr
             match (switches.command(HelpTopic::Run), target) {
                 (Some(command), _) => command,
                 (None, None) => return Err(UsageError::new("cli.usage.missing_target")),
-                (None, Some(target)) => Command::Run(Box::new(run.finish(target)?)),
+                (None, Some(target)) => Command::Run(Box::new(run.finish_run(target)?)),
             }
         }
         Some(_) => {
-            if let Some(flag) = run_flags_used {
+            if let Some(flag) = run_only.or(workspace_only).or(shared) {
                 return Err(UsageError::flag("cli.usage.unknown_flag", flag));
             }
             return Err(UsageError::new("cli.usage.unknown_command"));
@@ -438,6 +505,46 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, UsageEr
         no_color: switches.no_color,
         quiet: switches.quiet,
     })
+}
+
+/// Records the first flag of each scope that is not everywhere.
+fn note_scope(
+    spec: &FlagSpec,
+    run_only: &mut Option<&'static str>,
+    workspace_only: &mut Option<&'static str>,
+    shared: &mut Option<&'static str>,
+) {
+    let slot = match spec.scope {
+        Scope::Everywhere => return,
+        Scope::Run => run_only,
+        Scope::Workspace => workspace_only,
+        Scope::RunAndWorkspace => shared,
+    };
+    slot.get_or_insert(spec.long);
+}
+
+/// The command without a word. An interactive build opens the workspace. A headless build has
+/// no workspace, so the flags are already rejected by the caller.
+fn workspace_command(
+    run: &mut RunBuilder,
+    workspace_only: &Option<&'static str>,
+    shared: &Option<&'static str>,
+) -> Result<Command, UsageError> {
+    let _ = (workspace_only, shared);
+    #[cfg(feature = "tui")]
+    {
+        let collection = run.collection.take();
+        let shared = run.finish_shared()?;
+        Ok(Command::Workspace(Box::new(WorkspaceCommand {
+            collection,
+            shared,
+        })))
+    }
+    #[cfg(not(feature = "tui"))]
+    {
+        let _ = run;
+        Ok(Command::Help(HelpTopic::Main))
+    }
 }
 
 /// The flags that need no value. Help wins over version.
@@ -506,6 +613,7 @@ fn absolute(flag: &str, value: OsString) -> Result<PathBuf, UsageError> {
 /// Collects the run flags. The values of repeated flags replace earlier values.
 #[derive(Default)]
 struct RunBuilder {
+    collection: Option<PathBuf>,
     environment: Option<EnvironmentSource>,
     variables: BTreeMap<String, String>,
     permitted_variables: Vec<String>,
@@ -582,14 +690,16 @@ impl RunBuilder {
             }
             "reporter-skip-all-headers" => self.skip_all_headers = true,
             "output" => self.output = Some(absolute(flag, value)?),
+            "collection" => self.collection = Some(absolute(flag, value)?),
             _ => return Err(UsageError::flag("cli.usage.unknown_flag", flag)),
         }
         Ok(())
     }
 
-    fn finish(self, target: OsString) -> Result<RunCommand, UsageError> {
-        let target = absolute("target", target)?;
-        if self.ignore_default_trust_store && self.ca_path.is_none() {
+    /// The checks and the conversion of the flags that both commands share.
+    fn finish_shared(&mut self) -> Result<SharedArgs, UsageError> {
+        let ignore_trust = self.ignore_default_trust_store;
+        if ignore_trust && self.ca_path.is_none() {
             return Err(UsageError {
                 key: "cli.usage.requires",
                 args: vec![
@@ -598,7 +708,7 @@ impl RunBuilder {
                 ],
             });
         }
-        let client_certificate = match (self.client_cert, self.client_key) {
+        let client_certificate = match (self.client_cert.take(), self.client_key.take()) {
             (Some(certificate), Some(private_key)) => Some(CallerCertificate {
                 certificate,
                 private_key,
@@ -623,14 +733,13 @@ impl RunBuilder {
                 });
             }
         };
-        Ok(RunCommand {
-            target,
-            environment: self.environment,
-            variables: self.variables,
-            permitted_variables: self.permitted_variables,
-            dotenv_file: self.dotenv_file,
-            ca_path: self.ca_path,
-            ignore_default_trust_store: self.ignore_default_trust_store,
+        Ok(SharedArgs {
+            environment: self.environment.take(),
+            variables: std::mem::take(&mut self.variables),
+            permitted_variables: std::mem::take(&mut self.permitted_variables),
+            dotenv_file: self.dotenv_file.take(),
+            ca_path: self.ca_path.take(),
+            ignore_default_trust_store: ignore_trust,
             client_certificate,
             no_proxy: self.no_proxy,
             insecure: self.insecure,
@@ -638,6 +747,15 @@ impl RunBuilder {
             timeout_ms: self.timeout_ms,
             max_redirects: self.max_redirects,
             max_ram_bytes: self.max_ram_bytes,
+        })
+    }
+
+    fn finish_run(mut self, target: OsString) -> Result<RunCommand, UsageError> {
+        let target = absolute("target", target)?;
+        let shared = self.finish_shared()?;
+        Ok(RunCommand {
+            target,
+            shared,
             stop_on_failure: self.stop_on_failure,
             reporter: self.reporter,
             skip_all_headers: self.skip_all_headers,
@@ -667,10 +785,13 @@ mod tests {
 
     #[test]
     fn help_and_version_have_their_own_forms() {
-        assert_eq!(
-            parse(args(&[])).unwrap().command,
-            Command::Help(HelpTopic::Main)
-        );
+        // An interactive build opens the workspace without a command. A headless build prints
+        // the main help.
+        #[cfg(feature = "tui")]
+        let without_command = matches!(parse(args(&[])).unwrap().command, Command::Workspace(_));
+        #[cfg(not(feature = "tui"))]
+        let without_command = parse(args(&[])).unwrap().command == Command::Help(HelpTopic::Main);
+        assert!(without_command);
         for words in [&["--help"][..], &["-h"]] {
             assert_eq!(
                 parse(args(words)).unwrap().command,
@@ -688,7 +809,7 @@ mod tests {
     fn equal_and_separate_values_are_the_same() {
         let a = run(&["run", "--timeout", "5", "t"]);
         let b = run(&["run", "--timeout=5", "t"]);
-        assert_eq!(a.timeout_ms, Some(5));
+        assert_eq!(a.shared.timeout_ms, Some(5));
         assert_eq!(a, b);
     }
 
@@ -717,28 +838,35 @@ mod tests {
     fn environment_values_split_names_from_paths() {
         let name = run(&["run", "--env", "dev", "t"]);
         assert_eq!(
-            name.environment,
+            name.shared.environment,
             Some(EnvironmentSource::Name("dev".into()))
         );
         let path = run(&["run", "--env", "envs/dev.yml", "t"]);
-        assert!(matches!(path.environment, Some(EnvironmentSource::Path(_))));
+        assert!(matches!(
+            path.shared.environment,
+            Some(EnvironmentSource::Path(_))
+        ));
     }
 
     #[test]
     fn variables_keep_the_last_value_and_hide_it_in_debug() {
         let parsed = run(&["run", "--var", "a=1", "--var", "a=s3cret", "t"]);
-        assert_eq!(parsed.variables["a"], "s3cret");
+        assert_eq!(parsed.shared.variables["a"], "s3cret");
         assert!(!format!("{parsed:?}").contains("s3cret"));
     }
 
     #[test]
     fn numbers_have_minimums_and_saturate() {
         assert_eq!(
-            run(&["run", "--timeout", "99999999999999999999999", "t"]).timeout_ms,
+            run(&["run", "--timeout", "99999999999999999999999", "t"])
+                .shared
+                .timeout_ms,
             Some(u64::MAX)
         );
         assert_eq!(
-            run(&["run", "--max-redirects", "0", "t"]).max_redirects,
+            run(&["run", "--max-redirects", "0", "t"])
+                .shared
+                .max_redirects,
             Some(0)
         );
         let error = usage(&["run", "--timeout", "0", "t"]);
@@ -768,7 +896,7 @@ mod tests {
             "k.pem",
             "t",
         ]);
-        assert!(both.client_certificate.is_some());
+        assert!(both.shared.client_certificate.is_some());
     }
 
     #[test]
@@ -801,6 +929,65 @@ mod tests {
             usage(&["run", "--no-proxy=yes", "t"]).key,
             "cli.usage.unexpected_value"
         );
+        assert_eq!(
+            usage(&["frob", "--env", "dev"]).key,
+            "cli.usage.unknown_flag"
+        );
+    }
+
+    #[test]
+    fn a_run_flag_without_a_command_is_a_usage_error() {
+        assert_eq!(usage(&["--stop-on-failure"]).key, "cli.usage.unknown_flag");
+        assert_eq!(
+            usage(&["--output", "out.txt"]).key,
+            "cli.usage.unknown_flag"
+        );
+    }
+
+    #[test]
+    fn a_collection_flag_belongs_to_the_workspace_only() {
+        assert_eq!(
+            usage(&["run", "--collection", "c", "t"]).key,
+            "cli.usage.unknown_flag"
+        );
+        assert_eq!(
+            usage(&["frob", "--collection", "c"]).key,
+            "cli.usage.unknown_flag"
+        );
+    }
+
+    #[cfg(feature = "tui")]
+    #[test]
+    fn the_workspace_takes_the_shared_flags_and_the_last_collection() {
+        let Command::Workspace(workspace) = parse(args(&[
+            "--collection",
+            "first",
+            "--collection=second",
+            "--env",
+            "dev",
+            "--timeout",
+            "5",
+        ]))
+        .unwrap()
+        .command
+        else {
+            panic!("not a workspace");
+        };
+        assert_eq!(
+            workspace.collection,
+            Some(std::path::absolute("second").unwrap())
+        );
+        assert_eq!(
+            workspace.shared.environment,
+            Some(EnvironmentSource::Name("dev".into()))
+        );
+        assert_eq!(workspace.shared.timeout_ms, Some(5));
+    }
+
+    #[cfg(not(feature = "tui"))]
+    #[test]
+    fn a_headless_build_rejects_the_workspace_flags_without_a_command() {
+        assert_eq!(usage(&["--collection", "c"]).key, "cli.usage.unknown_flag");
         assert_eq!(usage(&["--env", "dev"]).key, "cli.usage.unknown_flag");
     }
 }

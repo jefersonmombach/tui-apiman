@@ -5,15 +5,42 @@ mod support;
 use support::{apiman, run, text};
 
 #[test]
-fn no_command_and_help_print_the_main_help() {
-    for args in [&[][..], &["--help"], &["-h"]] {
+fn help_prints_the_main_help() {
+    for args in [&["--help"][..], &["-h"]] {
         let output = run(args);
         assert_eq!(output.status.code(), Some(0), "{args:?}");
         let out = text(&output.stdout);
         assert!(out.contains("Usage: apiman"), "{out}");
-        assert!(out.contains("no terminal interface"), "{out}");
+        assert_eq!(
+            out.contains("no terminal interface"),
+            !cfg!(feature = "tui"),
+            "{out}"
+        );
         assert!(output.stderr.is_empty());
     }
+}
+
+/// A headless build prints the main help without a command. An interactive build opens the
+/// workspace, which needs a terminal, so the test has none and it fails with exit code 1.
+#[cfg(not(feature = "tui"))]
+#[test]
+fn no_command_prints_the_main_help_in_a_headless_build() {
+    let output = run(&[]);
+    assert_eq!(output.status.code(), Some(0));
+    let out = text(&output.stdout);
+    assert!(out.contains("Usage: apiman"), "{out}");
+    assert!(out.contains("no terminal interface"), "{out}");
+    assert!(output.stderr.is_empty());
+}
+
+#[cfg(feature = "tui")]
+#[test]
+fn no_command_without_a_terminal_refuses_to_open_the_workspace() {
+    let output = run(&[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let err = text(&output.stderr);
+    assert!(err.contains("interactive terminal"), "{err}");
 }
 
 #[test]
@@ -103,4 +130,37 @@ fn the_flag_locale_has_priority_over_the_environment() {
         .output()
         .unwrap();
     assert!(text(&environment.stderr).contains("yy"));
+}
+
+#[test]
+fn each_supplied_language_translates_the_help_and_the_errors() {
+    for (locale, usage, hint) in [
+        ("pt-BR", "Uso: apiman [OPÇÕES] <COMANDO>", "para ver o uso"),
+        ("es", "Uso: apiman [OPCIONES] <COMANDO>", "para ver el uso"),
+    ] {
+        let help = run(&["--locale", locale, "--help"]);
+        assert!(text(&help.stdout).contains(usage), "{locale}");
+        assert!(help.stderr.is_empty(), "{locale}: no warning");
+        let error = run(&["--locale", locale, "frob"]);
+        assert_eq!(error.status.code(), Some(2));
+        assert!(text(&error.stderr).contains(hint), "{locale}");
+    }
+}
+
+#[test]
+fn the_run_command_ignores_the_saved_language() {
+    let config = tempfile::tempdir().unwrap();
+    std::fs::create_dir(config.path().join("tui-apiman")).unwrap();
+    std::fs::write(
+        config.path().join("tui-apiman/preferences.yml"),
+        "language: pt-BR\n",
+    )
+    .unwrap();
+    let output = apiman()
+        .env("XDG_CONFIG_HOME", config.path())
+        .args(["run", "/no/such/collection"])
+        .output()
+        .unwrap();
+    let err = text(&output.stderr);
+    assert!(err.contains("error: "), "{err}");
 }

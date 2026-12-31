@@ -27,10 +27,13 @@ fn names(tree: &str) -> BTreeSet<&str> {
 }
 
 /// The direct normal dependencies of each feature set.
-fn expected(http: bool) -> BTreeSet<&'static str> {
+fn expected(http: bool, tui: bool) -> BTreeSet<&'static str> {
     let mut names = BTreeSet::from(["apiman-core", "apiman-engine", "lexopt", "tokio"]);
     if http {
         names.insert("apiman-proto-http");
+    }
+    if tui {
+        names.insert("apiman-tui");
     }
     // The console colors of Windows need the ANSI switch of `anstyle-query` (R13).
     if cfg!(windows) {
@@ -42,7 +45,7 @@ fn expected(http: bool) -> BTreeSet<&'static str> {
 #[test]
 fn direct_dependencies_match_the_plan_without_features() {
     let tree = cargo_tree(&["--no-default-features", "--edges", "normal", "--depth", "1"]);
-    assert_eq!(names(&tree), expected(false));
+    assert_eq!(names(&tree), expected(false, false));
 }
 
 #[test]
@@ -56,7 +59,72 @@ fn direct_dependencies_match_the_plan_with_http() {
         "--depth",
         "1",
     ]);
-    assert_eq!(names(&tree), expected(true));
+    assert_eq!(names(&tree), expected(true, false));
+}
+
+#[test]
+fn direct_dependencies_match_the_plan_with_tui() {
+    let tree = cargo_tree(&[
+        "--no-default-features",
+        "--features",
+        "tui",
+        "--edges",
+        "normal",
+        "--depth",
+        "1",
+    ]);
+    assert_eq!(names(&tree), expected(false, true));
+}
+
+#[test]
+fn direct_dependencies_match_the_plan_with_tui_and_http() {
+    let tree = cargo_tree(&[
+        "--no-default-features",
+        "--features",
+        "tui,http",
+        "--edges",
+        "normal",
+        "--depth",
+        "1",
+    ]);
+    assert_eq!(names(&tree), expected(true, true));
+}
+
+#[test]
+fn http_preset_has_no_tui_crate() {
+    let tree = cargo_tree(&[
+        "--no-default-features",
+        "--features",
+        "http",
+        "--edges",
+        "normal",
+    ]);
+    for banned in ["apiman-tui", "ratatui", "crossterm", "arboard"] {
+        assert!(!names(&tree).contains(banned), "{banned}");
+    }
+}
+
+#[test]
+fn tui_presets_do_not_enable_tokio_process_or_multi_thread() {
+    for features in ["tui", "tui,http"] {
+        let tree = cargo_tree(&[
+            "--no-default-features",
+            "--features",
+            features,
+            "--edges",
+            "normal,features",
+            "--invert",
+            "tokio",
+        ]);
+        let enabled: BTreeSet<&str> = tree
+            .lines()
+            .filter_map(|line| line.strip_prefix("tokio feature \""))
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        for feature in ["process", "rt-multi-thread"] {
+            assert!(!enabled.contains(feature), "{features}: {feature}");
+        }
+    }
 }
 
 #[test]

@@ -21,7 +21,7 @@ use apiman_engine::options::{RunOptions, RunTarget, TlsOptions};
 use apiman_engine::report::{Message, RunReport, RunStatus, StepResult, StepStatus};
 use apiman_engine::runner::{CollectionRunner, RunControl};
 
-use crate::args::{EnvironmentSource, RunCommand};
+use crate::args::{EnvironmentSource, RunCommand, SharedArgs};
 use crate::console::{self, Colors};
 use crate::{protocols, report, signals, target};
 
@@ -43,10 +43,10 @@ pub fn run(command: &RunCommand, catalog: &I18nCatalog, output: &Output) -> u8 {
         FAILED
     };
     // The insecure warning comes before the run. It also shows with `--quiet`.
-    if command.insecure {
+    if command.shared.insecure {
         let _ = console::warning_line(catalog, catalog.get("cli.warning.insecure"), errors);
     }
-    if let Err(message) = check_files(command, catalog) {
+    if let Err(message) = check_shared(&command.shared, catalog) {
         return fail(&message);
     }
     let output_path = match check_output(command.output.as_deref(), catalog) {
@@ -149,19 +149,20 @@ fn step_warnings(report: &RunReport, catalog: &I18nCatalog, color: bool) {
     }
 }
 
-/// Checks each file of a flag: a regular file that the process can open.
-fn check_files(command: &RunCommand, catalog: &I18nCatalog) -> Result<(), String> {
+/// Checks each file of a flag: a regular file that the process can open. The run and the
+/// workspace use the same checks (FR-053).
+pub fn check_shared(shared: &SharedArgs, catalog: &I18nCatalog) -> Result<(), String> {
     let mut paths: Vec<(&str, &Path)> = Vec::new();
-    if let Some(EnvironmentSource::Path(path)) = &command.environment {
+    if let Some(EnvironmentSource::Path(path)) = &shared.environment {
         paths.push(("--env", path));
     }
-    if let Some(path) = &command.dotenv_file {
+    if let Some(path) = &shared.dotenv_file {
         paths.push(("--env-file", path));
     }
-    if let Some(path) = &command.ca_path {
+    if let Some(path) = &shared.ca_path {
         paths.push(("--cacert", path));
     }
-    if let Some(certificate) = &command.client_certificate {
+    if let Some(certificate) = &shared.client_certificate {
         paths.push(("--client-cert", &certificate.certificate));
         paths.push(("--client-key", &certificate.private_key));
     }
@@ -226,28 +227,35 @@ fn check_output(path: Option<&Path>, catalog: &I18nCatalog) -> Result<Option<Pat
 
 /// Converts the run command into engine options.
 fn options(command: &RunCommand) -> RunOptions {
+    let mut options = shared_options(&command.shared);
+    options.stop_on_failure = command.stop_on_failure;
+    options.skip_all_headers = command.skip_all_headers;
+    options
+}
+
+/// Converts the flags that the run and the workspace share into engine options. The RAM limit
+/// is the flag value, or the default of the engine when there is no flag.
+pub fn shared_options(shared: &SharedArgs) -> RunOptions {
     let mut options = RunOptions {
-        overrides: command.variables.clone(),
-        process_variables: command.permitted_variables.clone(),
-        stop_on_failure: command.stop_on_failure,
-        timeout: command.timeout_ms.map(Duration::from_millis),
-        max_redirects: command.max_redirects,
-        skip_all_headers: command.skip_all_headers,
-        use_cookie_jar: !command.disable_cookies,
-        dotenv_file: command.dotenv_file.clone(),
-        use_system_proxy: !command.no_proxy,
+        overrides: shared.variables.clone(),
+        process_variables: shared.permitted_variables.clone(),
+        timeout: shared.timeout_ms.map(Duration::from_millis),
+        max_redirects: shared.max_redirects,
+        use_cookie_jar: !shared.disable_cookies,
+        dotenv_file: shared.dotenv_file.clone(),
+        use_system_proxy: !shared.no_proxy,
         tls: TlsOptions {
-            ca_path: command.ca_path.clone(),
-            use_default_trust_store: !command.ignore_default_trust_store,
-            allow_insecure_tls: command.insecure,
-            client_certificate: command.client_certificate.clone(),
+            ca_path: shared.ca_path.clone(),
+            use_default_trust_store: !shared.ignore_default_trust_store,
+            allow_insecure_tls: shared.insecure,
+            client_certificate: shared.client_certificate.clone(),
         },
         ..RunOptions::default()
     };
-    if let Some(bytes) = command.max_ram_bytes {
+    if let Some(bytes) = shared.max_ram_bytes {
         options.ram_limit = bytes;
     }
-    match &command.environment {
+    match &shared.environment {
         Some(EnvironmentSource::Name(name)) => options.environment = Some(name.clone()),
         Some(EnvironmentSource::Path(path)) => options.environment_file = Some(path.clone()),
         None => {}

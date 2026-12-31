@@ -5,7 +5,7 @@
 mod support;
 
 use support::mock::{Canned, Mock, Recorded, start};
-use support::{COLLECTION, apiman, collection, request, run, text};
+use support::{COLLECTION, apiman, collection, has_escape, request, run, run_with_terminals, text};
 
 fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Runtime::new().unwrap()
@@ -228,97 +228,6 @@ fn a_closed_stdout_pipe_exits_one_without_a_panic() {
     std::io::Read::read_to_end(&mut child.stderr.take().unwrap(), &mut err).unwrap();
     assert_eq!(status.code(), Some(1));
     assert!(!text(&err).contains("panicked"));
-}
-
-/// Runs the binary with a pseudo-terminal for each stream that is `true`. Other streams are
-/// pipes. It returns the exit code and the bytes of each stream.
-#[cfg(unix)]
-fn run_with_terminals(
-    args: &[&str],
-    env: &[(&str, &str)],
-    stdout_terminal: bool,
-    stderr_terminal: bool,
-) -> (Option<i32>, Vec<u8>, Vec<u8>) {
-    use std::fs::File;
-    use std::io::Read;
-    use std::process::Stdio;
-    use std::thread;
-
-    use rustix::fs::{Mode, OFlags};
-    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-
-    // Opens one pseudo-terminal. It returns the master and the slave.
-    let pair = || {
-        let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
-        grantpt(&master).unwrap();
-        unlockpt(&master).unwrap();
-        let name = ptsname(&master, Vec::new()).unwrap();
-        let slave = rustix::fs::open(
-            name.as_c_str(),
-            OFlags::RDWR | OFlags::NOCTTY,
-            Mode::empty(),
-        )
-        .unwrap();
-        (master, File::from(slave))
-    };
-    let mut command = support::apiman();
-    command.args(args);
-    for (name, value) in env {
-        command.env(name, value);
-    }
-    let out_pair = stdout_terminal.then(pair);
-    let err_pair = stderr_terminal.then(pair);
-    match &out_pair {
-        Some((_, slave)) => command.stdout(Stdio::from(slave.try_clone().unwrap())),
-        None => command.stdout(Stdio::piped()),
-    };
-    match &err_pair {
-        Some((_, slave)) => command.stderr(Stdio::from(slave.try_clone().unwrap())),
-        None => command.stderr(Stdio::piped()),
-    };
-    let mut child = command.spawn().unwrap();
-    // The command holds copies of the slave ends. Drop it so that the masters see EOF.
-    drop(command);
-    // The parent drops the slave ends, so each master reads EOF after the child ends.
-    let read_master = |master: Option<rustix::fd::OwnedFd>| {
-        thread::spawn(move || {
-            let mut bytes = Vec::new();
-            if let Some(master) = master {
-                let mut file = File::from(master);
-                let _ = file.read_to_end(&mut bytes);
-            }
-            bytes
-        })
-    };
-    let out_master = out_pair.map(|(master, _)| master);
-    let err_master = err_pair.map(|(master, _)| master);
-    let out_reader = read_master(out_master);
-    let err_reader = read_master(err_master);
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
-    let pipe_reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = stdout_pipe {
-            let _ = pipe.read_to_end(&mut bytes);
-        }
-        let mut other = Vec::new();
-        if let Some(mut pipe) = stderr_pipe {
-            let _ = pipe.read_to_end(&mut other);
-        }
-        (bytes, other)
-    });
-    let status = child.wait().unwrap();
-    let (pipe_out, pipe_err) = pipe_reader.join().unwrap();
-    let out_bytes = out_reader.join().unwrap();
-    let err_bytes = err_reader.join().unwrap();
-    let stdout = if stdout_terminal { out_bytes } else { pipe_out };
-    let stderr = if stderr_terminal { err_bytes } else { pipe_err };
-    (status.code(), stdout, stderr)
-}
-
-#[cfg(unix)]
-fn has_escape(bytes: &[u8]) -> bool {
-    bytes.contains(&0x1b)
 }
 
 #[cfg(unix)]

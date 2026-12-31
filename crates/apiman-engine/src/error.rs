@@ -42,6 +42,8 @@ pub enum EngineError {
     BodyExceedsRamLimit {
         expression: String,
     },
+    /// The draft is not a request, or the run target is not the request of the draft.
+    InvalidDraft,
 }
 
 impl EngineError {
@@ -58,6 +60,7 @@ impl EngineError {
         "error.expression.not_found",
         "error.expression.body_not_json",
         "error.expression.body_exceeds_ram_limit",
+        "error.engine.invalid_draft",
     ];
 
     /// The translation key.
@@ -67,6 +70,7 @@ impl EngineError {
             Self::UnregisteredProtocol { .. } => "error.engine.unregistered_protocol",
             Self::DuplicateProtocol { .. } => "error.engine.duplicate_protocol",
             Self::UnknownTarget { .. } => "error.engine.unknown_target",
+            Self::InvalidDraft => "error.engine.invalid_draft",
             Self::Timeout { .. } => "error.engine.timeout",
             Self::AssertionFailed { .. } => "error.assertion.failed",
             Self::UnknownOperator { .. } => "error.assertion.unknown_operator",
@@ -102,6 +106,7 @@ impl EngineError {
             | Self::BodyExceedsRamLimit { expression } => {
                 vec![("expression", expression.clone())]
             }
+            Self::InvalidDraft => Vec::new(),
         }
     }
 }

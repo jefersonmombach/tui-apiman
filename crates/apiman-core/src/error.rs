@@ -76,6 +76,10 @@ pub enum CoreError {
     CommentLoss { path: PathBuf, count: usize },
     /// The target file changed after it was loaded.
     WriteConflict { path: PathBuf },
+    /// A new or renamed item would use a name that another item in the same folder has.
+    NameInUse { name: String },
+    /// The name has no usable file name.
+    InvalidName,
     /// A write would store a secret value.
     SecretValue { path: PathBuf, name: String },
     /// The file format has no section for this protocol.
@@ -109,6 +113,8 @@ impl CoreError {
         "error.io",
         "error.file.not_found",
         "error.file.outside_collection",
+        "error.file.name_in_use",
+        "error.file.invalid_name",
         "error.yaml.syntax",
         "error.yaml.invalid_field",
         "error.limit.file_size",
@@ -167,6 +173,8 @@ impl CoreError {
             Self::LimitExceeded { limit, .. } => limit.key(),
             Self::CommentLoss { .. } => "error.write.comment_loss",
             Self::WriteConflict { .. } => "error.write.conflict",
+            Self::NameInUse { .. } => "error.file.name_in_use",
+            Self::InvalidName => "error.file.invalid_name",
             Self::SecretValue { .. } => "error.write.secret_value",
             Self::UnsupportedProtocol { .. } => "error.write.unsupported_protocol",
             Self::DotenvSyntax { .. } => "error.dotenv.syntax",
@@ -185,6 +193,8 @@ impl CoreError {
     pub fn args(&self) -> MessageArgs {
         let show = |path: &Path| path.display().to_string();
         match self {
+            Self::NameInUse { name } => vec![("name", name.clone())],
+            Self::InvalidName => Vec::new(),
             Self::Io { path, detail } => vec![("path", show(path)), ("detail", detail.clone())],
             Self::NotFound { path }
             | Self::OutsideCollection { path }

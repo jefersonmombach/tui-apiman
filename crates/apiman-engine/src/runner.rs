@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use apiman_core::collection::{Collection, Defaults, IndexItem, ItemKind};
+use apiman_core::collection::{Collection, Defaults, IndexItem, ItemId, ItemKind, RequestDocument};
 use apiman_core::error::FileWarning;
 use apiman_core::protocol::ExecutionContext;
 use apiman_core::redact::{REDACTED, Redactor};
@@ -28,6 +28,7 @@ use crate::report::{
     AssertionResult, CaptureResult, Message, ResponseHeader, ResponseSummary, RunReport,
     SCHEMA_VERSION, StepResult, StepStatus, Summary,
 };
+use crate::session::{RunSession, StepObserver};
 
 /// The timeout of a request that has no other timeout.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -54,6 +55,37 @@ pub struct SingleRun {
     pub report: RunReport,
     /// The response is not redacted.
     pub response: Option<ResponseModel>,
+}
+
+/// What one run in a session executes.
+pub struct SessionRun<'a> {
+    pub collection: &'a Collection,
+    pub target: RunTarget,
+    /// The open document. It replaces the file of the request target, and it is valid only
+    /// for `RunTarget::Request`.
+    pub draft: Option<&'a RequestDocument>,
+    pub options: &'a RunOptions,
+    pub control: &'a RunControl,
+}
+
+/// The observer of `run`. It keeps no response.
+struct DropResponses {
+    ram_limit: u64,
+}
+
+impl StepObserver for DropResponses {
+    fn ram_limit(&mut self) -> u64 {
+        self.ram_limit
+    }
+
+    fn finished(
+        &mut self,
+        _index: usize,
+        _status: StepStatus,
+        _response: Option<ResponseModel>,
+        _redactor: &Redactor,
+    ) {
+    }
 }
 
 /// All secret values that the run knows.
@@ -253,11 +285,45 @@ impl CollectionRunner {
         options: &RunOptions,
         control: &RunControl,
     ) -> Result<RunReport, EngineError> {
+        let mut session = RunSession::default();
+        let mut observer = DropResponses {
+            ram_limit: options.ram_limit,
+        };
+        let run = SessionRun {
+            collection,
+            target,
+            draft: None,
+            options,
+            control,
+        };
+        self.run_in_session(run, &mut session, &mut observer).await
+    }
+
+    /// Runs the steps of a session. The run starts with the captured values and the secrets
+    /// of the session, and it keeps them at the end, also after a cancel.
+    pub async fn run_in_session(
+        &self,
+        run: SessionRun<'_>,
+        session: &mut RunSession,
+        observer: &mut dyn StepObserver,
+    ) -> Result<RunReport, EngineError> {
+        let SessionRun {
+            collection,
+            target,
+            draft,
+            options,
+            control,
+        } = run;
+        if draft.is_some() && !matches!(target, RunTarget::Request(_)) {
+            return Err(EngineError::InvalidDraft);
+        }
         let clock = Clock::start();
         let (name, items) = select(collection, target)?;
         let shared = Shared::load(collection, options)?;
         let mut secrets = Secrets::new(options);
-        let mut captured = BTreeMap::new();
+        secrets.secrets.extend(session.secrets.iter().cloned());
+        secrets.limited.extend(session.limited.iter().cloned());
+        let mut captured = session.captured.clone();
         let mut warnings_of_run = shared.warnings.clone();
         secrets.add(&shared.scopes(options, &captured));
         control.send(|| RunEvent::RunStarted {
@@ -285,20 +351,25 @@ impl CollectionRunner {
                         path: started.path,
                     }
                 });
-                self.collection_step(
-                    collection,
-                    item,
-                    &shared,
-                    &mut captured,
-                    &mut secrets,
-                    &mut warnings_of_run,
-                    options,
-                    control,
-                    &mut step,
-                )
-                .await;
+                let ram_limit = observer.ram_limit();
+                let response = self
+                    .collection_step(
+                        collection,
+                        item,
+                        draft,
+                        &shared,
+                        &mut captured,
+                        &mut secrets,
+                        &mut warnings_of_run,
+                        options,
+                        ram_limit,
+                        control,
+                        &mut step,
+                    )
+                    .await;
                 step.redact(&secrets.redactor());
                 stopped = options.stop_on_failure && step.status != StepStatus::Passed;
+                observer.finished(index, step.status, response, &secrets.redactor());
             }
             control.send(|| {
                 let mut result = Box::new(step.clone());
@@ -307,6 +378,9 @@ impl CollectionRunner {
             });
             steps.push(step);
         }
+        session.captured = captured;
+        session.secrets = secrets.secrets.clone();
+        session.limited = secrets.limited.clone();
 
         let mut report = clock.report(name.to_owned(), &warnings_of_run, steps);
         report.finish(&secrets.redactor(), control.cancel.is_cancelled());
@@ -315,6 +389,70 @@ impl CollectionRunner {
             summary: report.summary,
         });
         Ok(report)
+    }
+
+    /// The values of the fields that the descriptor of the protocol marks as secret.
+    fn field_secrets(&self, request: &RequestModel) -> Vec<String> {
+        let Some(descriptor) = self.registry.descriptor(&request.protocol) else {
+            return Vec::new();
+        };
+        descriptor
+            .tabs()
+            .iter()
+            .flat_map(|tab| &tab.fields)
+            .filter(|field| field.secret)
+            .filter_map(|field| {
+                let keys: Vec<&str> = field.payload_path.split('.').collect();
+                request.payload.get_path(&keys)?.as_str().map(str::to_owned)
+            })
+            .collect()
+    }
+
+    /// The redactor of a session. It knows the secrets of the session, the environment,
+    /// the `.env` files, the folders, and the client certificates. With a document, it also
+    /// knows the variables and the certificates of that request.
+    pub fn redactor(
+        &self,
+        collection: &Collection,
+        document: Option<(ItemId, &RequestDocument)>,
+        options: &RunOptions,
+        session: &RunSession,
+    ) -> Result<Redactor, EngineError> {
+        let shared = Shared::load(collection, options)?;
+        let mut secrets = Secrets::new(options);
+        secrets.secrets.extend(session.secrets.iter().cloned());
+        secrets.limited.extend(session.limited.iter().cloned());
+        let mut scopes = shared.scopes(options, &session.captured);
+        if let Some((id, document)) = document {
+            let folders = collection.folder_defaults(id)?;
+            scopes.folders = folders
+                .iter()
+                .map(|folder| folder.variables.clone())
+                .collect();
+            scopes.request.clone_from(&document.model().variables);
+            // A value with a variable name is not a secret. The value of the variable is.
+            secrets.secrets.extend(
+                self.field_secrets(document.model())
+                    .into_iter()
+                    .filter(|value| !value.contains("{{")),
+            );
+            secrets.secrets.extend(
+                document
+                    .model()
+                    .options
+                    .client_certificates
+                    .iter()
+                    .filter_map(|certificate| certificate.passphrase.clone()),
+            );
+        }
+        secrets.add(&scopes);
+        secrets.secrets.extend(
+            shared
+                .certificates
+                .iter()
+                .filter_map(|certificate| certificate.passphrase.clone()),
+        );
+        Ok(secrets.redactor())
     }
 
     /// Runs one request model with the variables of the caller.
@@ -355,6 +493,7 @@ impl CollectionRunner {
                     &mut secrets,
                     None,
                     options,
+                    options.ram_limit,
                     control,
                     &mut step,
                 )
@@ -374,28 +513,35 @@ impl CollectionRunner {
         Ok(SingleRun { report, response })
     }
 
-    /// Opens the file of one item, applies the defaults, and runs the request.
+    /// Opens the file of one item, applies the defaults, and runs the request. A draft
+    /// replaces the file. The response is returned, and it is not redacted.
     #[expect(clippy::too_many_arguments)]
     async fn collection_step(
         &self,
         collection: &Collection,
         item: &IndexItem,
+        draft: Option<&RequestDocument>,
         shared: &Shared,
         captured: &mut BTreeMap<String, String>,
         secrets: &mut Secrets,
         run_warnings: &mut Vec<FileWarning>,
         options: &RunOptions,
+        ram_limit: u64,
         control: &RunControl,
         step: &mut StepResult,
-    ) {
+    ) -> Option<ResponseModel> {
         // A folder is a step only when the scan could not read it.
         if item.kind == ItemKind::Folder {
             step.status = StepStatus::Error;
             step.error = item.error.as_ref().map(Message::from);
-            return;
+            return None;
         }
         let loaded = collection.is_loaded(item.id);
-        let prepared = collection.open(item.id).and_then(|document| {
+        let opened = match draft {
+            Some(draft) => Ok(Arc::new(draft.clone())),
+            None => collection.open(item.id),
+        };
+        let prepared = opened.and_then(|document| {
             step.protocol = document.model().protocol.to_string();
             step.warnings = warnings(&document);
             let folders = collection.folder_defaults(item.id)?;
@@ -416,7 +562,7 @@ impl CollectionRunner {
             Ok((request, scopes))
         });
         // The run does not keep the documents that it opened.
-        if !loaded {
+        if !loaded && draft.is_none() {
             collection.unload(item.id);
         }
         match prepared {
@@ -430,14 +576,16 @@ impl CollectionRunner {
                     secrets,
                     root,
                     options,
+                    ram_limit,
                     control,
                     step,
                 )
-                .await;
+                .await
             }
             Err(error) => {
                 step.status = StepStatus::Error;
                 step.error = Some(Message::from(&error));
+                None
             }
         }
     }
@@ -452,6 +600,7 @@ impl CollectionRunner {
         secrets: &mut Secrets,
         collection_root: Option<&Path>,
         options: &RunOptions,
+        ram_limit: u64,
         control: &RunControl,
         step: &mut StepResult,
     ) -> Option<ResponseModel> {
@@ -500,6 +649,9 @@ impl CollectionRunner {
                 .iter()
                 .filter_map(|certificate| certificate.passphrase.clone()),
         );
+        // A server can send the credentials of the request back (FR-118).
+        secrets.secrets.extend(self.field_secrets(&request));
+        secrets.secrets.extend(executor.derived_secrets(&request));
 
         // The lower value applies.
         let timeout = [request.options.timeout, options.timeout]
@@ -509,7 +661,7 @@ impl CollectionRunner {
             .unwrap_or(DEFAULT_TIMEOUT);
         request.options.timeout = Some(timeout);
         let context = ExecutionContext {
-            ram_limit: options.ram_limit,
+            ram_limit,
             temp_dir: options.temp_dir.clone(),
             collection_root: collection_root.map(Path::to_path_buf),
         };

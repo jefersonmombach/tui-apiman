@@ -17,6 +17,7 @@ use rustls::ClientConfig;
 use rustls::pki_types::CertificateDer;
 use url::Url;
 
+use crate::auth;
 use crate::body::{BodyPlan, UploadBody};
 use crate::connect::{
     Link, Proxy, ProxyEnvironment, Resolver, SystemResolver, open_tunnel, tcp_connect,
@@ -524,6 +525,18 @@ impl ProtocolExecutor for HttpExecutor {
         context: &'a ExecutionContext,
     ) -> BoxFuture<'a, Result<ResponseModel, CoreError>> {
         Box::pin(self.run(request, context))
+    }
+
+    fn derived_secrets(&self, request: &RequestModel) -> Vec<String> {
+        auth::encoded_credentials(request.payload.get("auth"))
+            .into_iter()
+            .collect()
+    }
+
+    /// Deletes the cookies and the idle connections. The TLS configurations stay.
+    fn clear_session(&self) {
+        self.cookies.clear();
+        self.idle().clear();
     }
 }
 

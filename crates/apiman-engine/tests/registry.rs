@@ -49,6 +49,10 @@ fn descriptor() -> Arc<FakeDescriptor> {
                 editor: EditorHint {
                     content_type: "json",
                 },
+                secret: false,
+                visible_when: None,
+                clear_path: None,
+                entry_choice: None,
             }],
         }],
     })
@@ -142,4 +146,44 @@ async fn the_fake_executor_can_wait_without_an_end() {
     let wait = std::time::Duration::from_secs(3600);
     let result = tokio::time::timeout(wait, executor.execute(&request, &context)).await;
     assert!(result.is_err());
+}
+
+struct NamedDescriptor(ProtocolKind);
+
+impl ProtocolUiDescriptor for NamedDescriptor {
+    fn kind(&self) -> ProtocolKind {
+        self.0.clone()
+    }
+
+    fn label_key(&self) -> &'static str {
+        "protocol.named"
+    }
+
+    fn tabs(&self) -> &[TabDescriptor] {
+        &[]
+    }
+}
+
+#[test]
+fn descriptors_are_sorted_and_only_listed_when_present() {
+    let mut registry = ExecutorRegistry::new();
+    for name in ["zeta-mq", "alpha-mq"] {
+        let kind = ProtocolKind::new(name).unwrap();
+        registry
+            .register_with_descriptor(
+                Arc::new(FakeExecutor::new(kind.clone(), [])),
+                Arc::new(NamedDescriptor(kind)),
+            )
+            .unwrap();
+    }
+    registry
+        .register(Arc::new(FakeExecutor::new(ProtocolKind::GRPC, [])))
+        .unwrap();
+
+    let kinds: Vec<String> = registry
+        .descriptors()
+        .iter()
+        .map(|descriptor| descriptor.kind().to_string())
+        .collect();
+    assert_eq!(kinds, ["alpha-mq", "zeta-mq"]);
 }

@@ -10,6 +10,8 @@ mod report;
 mod run;
 mod signals;
 mod target;
+#[cfg(feature = "tui")]
+mod workspace;
 
 use std::process::ExitCode;
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/apiman-core", "crates/apiman-engine", "crates/apiman-proto-http", "crates/apiman-cli"]
+members = ["crates/apiman-core", "crates/apiman-engine", "crates/apiman-proto-http", "crates/apiman-tui", "crates/apiman-cli"]
 default-members = ["crates/apiman-cli"]
 
 [workspace.package]
@@ -12,9 +12,15 @@ rust-version = "1.88"
 apiman-core = { path = "crates/apiman-core" }
 apiman-engine = { path = "crates/apiman-engine" }
 apiman-proto-http = { path = "crates/apiman-proto-http" }
+apiman-tui = { path = "crates/apiman-tui" }
 granit-parser = "3.1"
 tempfile = "3"
 aho-corasick = "1"
+unicode-width = "0.2"
+unicode-segmentation = "1"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29", "layout-cache"] }
+futures-core = "0.3"
+crossterm = { version = "0.29", default-features = false, features = ["events", "event-stream", "bracketed-paste", "windows"] }
 tokio = { version = "1", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -23,6 +29,7 @@ jsonschema = { version = "0.68", default-features = false }
 roxmltree = "0.21"
 url = "2"
 hyper = { version = "1.13", default-features = false, features = ["client", "http1"] }
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 base64 = "0.23"
 hyper-util = { version = "0.1", default-features = false, features = ["client-proxy", "http1", "tokio"] }
 http-body-util = "0.1"

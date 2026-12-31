@@ -19,6 +19,8 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::error::CoreError;
@@ -35,6 +37,22 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 /// The bytes that each output stream can keep.
 pub const DEFAULT_OUTPUT_LIMIT: u64 = 32 * 1024 * 1024;
 
+/// A cancel for the Git commands of one action. All copies share one state.
+#[derive(Clone, Debug, Default)]
+pub struct GitCancel(Arc<AtomicBool>);
+
+impl GitCancel {
+    /// Asks the running commands to stop. A cancel after their end has no effect.
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// True after `cancel`.
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
 /// A client for one target. The client keeps no repository state, so each operation finds the
 /// repository again (FR-011).
 #[derive(Clone, Debug)]
@@ -42,6 +60,7 @@ pub struct GitClient {
     target: PathBuf,
     timeout: Duration,
     output_limit: u64,
+    cancel: Option<GitCancel>,
 }
 
 /// The upstream of the current branch.
@@ -59,6 +78,7 @@ impl GitClient {
             target: target.into(),
             timeout: DEFAULT_TIMEOUT,
             output_limit: DEFAULT_OUTPUT_LIMIT,
+            cancel: None,
         }
     }
 
@@ -104,6 +124,97 @@ impl GitClient {
         append_paths(&mut args, paths);
         let output = self.checked(&root, "diff", args, &[])?;
         Ok(String::from_utf8_lossy(&output).into_owned())
+    }
+
+    /// Makes the commands of this client stop when `cancel` is cancelled.
+    pub fn with_cancel(mut self, cancel: GitCancel) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    /// Removes the paths from the index, and the working files stay the same. Before the first
+    /// commit, the paths leave the index with `rm --cached`, because `reset` has no `HEAD` to use.
+    /// The old path of a staged rename leaves too. A conflict gives `Conflict`, and nothing
+    /// changes, because the reset would undo the conflict state (R15).
+    pub fn unstage(&self, paths: &[PathBuf]) -> Result<(), CoreError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let root = self.repository()?;
+        let status = self.status_at(&root)?;
+        let conflicts = paths
+            .iter()
+            .filter(|path| status.conflicted.contains(path))
+            .count();
+        if conflicts > 0 {
+            return Err(CoreError::Git(GitError::Conflict { count: conflicts }));
+        }
+        let mut selected: Vec<PathBuf> = paths.to_vec();
+        for change in &status.staged {
+            if let Some(original) = &change.original_path
+                && paths.contains(&change.path)
+                && !selected.contains(original)
+            {
+                selected.push(original.clone());
+            }
+        }
+        let has_head = self
+            .run(
+                &root,
+                "rev-parse",
+                words(&["rev-parse", "--verify", "-q", "HEAD"]),
+                &[],
+            )?
+            .code
+            == Some(0);
+        let (command, mut args) = if has_head {
+            (
+                "reset",
+                words(&["--literal-pathspecs", "reset", "-q", "--"]),
+            )
+        } else {
+            (
+                "rm",
+                words(&[
+                    "--literal-pathspecs",
+                    "rm",
+                    "--cached",
+                    "-q",
+                    "-r",
+                    "--ignore-unmatch",
+                    "--",
+                ]),
+            )
+        };
+        append_paths(&mut args, &selected);
+        self.checked(&root, command, args, &[])?;
+        Ok(())
+    }
+
+    /// The text of an untracked file, as added text. The comparison is with nothing, so every
+    /// line is an addition. Exit code 1 means that there is a difference, and it is a success.
+    /// A name with a leading dash is given with `./`, so Git does not read it as an option.
+    pub fn diff_untracked(&self, path: &Path) -> Result<String, CoreError> {
+        let root = self.repository()?;
+        let name = path.display().to_string();
+        let argument = if name.starts_with('-') {
+            format!("./{name}")
+        } else {
+            name
+        };
+        let mut args = words(&[
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-index",
+            "/dev/null",
+        ]);
+        args.push(OsString::from(argument));
+        let finished = self.run(&root, "diff", args, &[])?;
+        match finished.code {
+            Some(0 | 1) => Ok(String::from_utf8_lossy(&finished.stdout).into_owned()),
+            _ => Err(failure("diff", &finished)),
+        }
     }
 
     /// Stages the paths. An empty list does nothing. A path whose deletion is already staged is
@@ -427,6 +538,7 @@ impl GitClient {
             env,
             timeout: self.timeout,
             output_limit: self.output_limit,
+            cancel: self.cancel.as_ref(),
         })
     }
 

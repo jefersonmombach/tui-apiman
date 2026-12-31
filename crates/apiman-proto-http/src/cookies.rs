@@ -27,6 +27,11 @@ impl CookieJar {
         }
     }
 
+    /// Deletes every stored cookie.
+    pub fn clear(&self) {
+        *self.lock() = CookieStore::default();
+    }
+
     /// The `Cookie` header for `url`. The caller's pairs come first. A stored cookie with a
     /// name that the caller also sends is left out, so the caller value wins (FR-095). `None`
     /// when no pair is left.
@@ -73,6 +78,14 @@ mod tests {
 
     fn url(text: &str) -> Url {
         Url::parse(text).unwrap()
+    }
+
+    #[test]
+    fn clear_deletes_every_stored_cookie() {
+        let jar = CookieJar::default();
+        jar.store(&url("http://example.test/login"), ["session=abc; Path=/"]);
+        jar.clear();
+        assert_eq!(jar.header(&url("http://example.test/next"), None), None);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Collections on disk.
 
 pub mod document;
+mod manage;
 mod merge;
 pub mod scan;
 pub mod write;
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub use document::{Defaults, RequestDocument, WriteOutcome};
+pub use manage::{DeletePreview, file_stem};
 pub use write::WriteOptions;
 
 use crate::error::{CoreError, FileWarning};
@@ -55,6 +57,7 @@ pub struct Collection {
     root: PathBuf,
     access: PathAccess,
     name: String,
+    has_file: bool,
     items: Vec<IndexItem>,
     /// The child positions from the root to each item, in the order of the identifiers.
     positions: Vec<Vec<usize>>,
@@ -79,12 +82,23 @@ fn locate(items: &[IndexItem], prefix: &mut Vec<usize>, positions: &mut Vec<(Ite
 }
 
 impl Collection {
+    /// The nearest directory with an `opencollection.yml` file, or `start`. `start` must be a
+    /// directory.
+    pub fn find_root(start: &Path) -> PathBuf {
+        start
+            .ancestors()
+            .find(|dir| dir.join(COLLECTION_FILE).is_file())
+            .unwrap_or(start)
+            .to_path_buf()
+    }
+
     /// Reads the directory tree and the `info` section of each file.
     pub fn scan(root: &Path, access: &PathAccess) -> Result<Self, CoreError> {
         let root = fs::canonicalize(root).map_err(|error| CoreError::io(root, &error))?;
         let mut scanner = Scanner::new(&root, access);
         let items = scanner.directory(Path::new(""), 0)?;
         let name = scanner.collection_name();
+        let has_file = root.join(COLLECTION_FILE).is_file();
         let mut positions = Vec::new();
         locate(&items, &mut Vec::new(), &mut positions);
         positions.sort_by_key(|(id, _)| id.0);
@@ -96,6 +110,7 @@ impl Collection {
             root,
             access: access.clone(),
             name,
+            has_file,
             items,
             cache: Mutex::default(),
             defaults: OnceLock::new(),
@@ -115,6 +130,11 @@ impl Collection {
     /// The name of the collection.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// True when the root has an `opencollection.yml` file. A folder without it also opens.
+    pub fn has_file(&self) -> bool {
+        self.has_file
     }
 
     /// The items of the root directory, in run order.
@@ -238,6 +258,30 @@ impl Collection {
         lock(&self.warnings).clone()
     }
 
+    /// The environment names, sorted. It reads only the directory. A missing directory gives
+    /// an empty list.
+    pub fn environments(&self) -> Result<Vec<String>, CoreError> {
+        let directory = self.root.join(ENVIRONMENT_DIR);
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(CoreError::io(&directory, &error)),
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| CoreError::io(&directory, &error))?;
+            let path = entry.path();
+            if path.extension().is_some_and(|extension| extension == "yml")
+                && path.is_file()
+                && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
+            {
+                names.push(stem.to_owned());
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
     /// Reads `environments/<name>.yml`.
     pub fn environment(&self, name: &str) -> Result<Environment, CoreError> {
         Ok(self.environment_with_warnings(name)?.0)
@@ -333,6 +377,35 @@ mod tests {
 
         access.permit(base.path().join("out.env"));
         assert!(access.check(&root, outside).is_ok());
+    }
+
+    #[test]
+    fn find_root_climbs_to_the_nearest_collection_file() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("top");
+        let nested = root.join("a").join("b");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(root.join(COLLECTION_FILE), "info:\n  name: t\n").unwrap();
+        assert_eq!(Collection::find_root(&nested), root);
+        assert_eq!(Collection::find_root(&root), root);
+        assert_eq!(Collection::find_root(base.path()), base.path());
+    }
+
+    #[test]
+    fn environments_are_sorted_and_missing_directory_is_empty() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("collection");
+        fs::create_dir(&root).unwrap();
+        let collection = Collection::scan(&root, &PathAccess::default()).unwrap();
+        assert!(collection.environments().unwrap().is_empty());
+
+        let environments = root.join(ENVIRONMENT_DIR);
+        fs::create_dir(&environments).unwrap();
+        fs::write(environments.join("staging.yml"), "").unwrap();
+        fs::write(environments.join("dev.yml"), "").unwrap();
+        fs::write(environments.join("notes.txt"), "").unwrap();
+        fs::create_dir(environments.join("folder.yml")).unwrap();
+        assert_eq!(collection.environments().unwrap(), ["dev", "staging"]);
     }
 
     #[test]
