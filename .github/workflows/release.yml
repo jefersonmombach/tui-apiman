@@ -5,8 +5,6 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
-    # Temporary: dry runs before the merge. The last part of the name is the planned defect.
-    branches: ["dry-run/*"]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -61,7 +59,6 @@ jobs:
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "invalid version: $version"
 
           defect=$PLANNED_DEFECT
-          case $GITHUB_REF in refs/heads/dry-run/*) defect=${GITHUB_REF#refs/heads/dry-run/} ;; esac
           case $defect in none | package | installer) ;; *) fail "unknown defect: $defect" ;; esac
 
           # A public release never changes. The answer 404 is the only good one.
