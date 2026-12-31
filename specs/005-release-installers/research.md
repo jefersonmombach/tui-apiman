@@ -170,7 +170,9 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
 - **Unix**: `mv -f` renames the file in the same directory. `umask go-w` applies before `mkdir -p`.
 - **Windows**: `[System.IO.File]::Replace` replaces an existing file, and `[System.IO.File]::Move` puts a first file.
   The backup argument is `[NullString]::Value`, because PowerShell changes `$null` to an empty text.
-- **Executable in use**: Windows refuses the replacement. The installer shows an error, and the old file stays usable.
+- **Executable in use**: Windows can replace a program that runs, but it then keeps the old file under a different name.
+  The installer thus opens the old file with exclusive access first. This step fails for a program that runs. The
+  installer shows an error, and the old file stays usable.
 - **Rationale**: FR-029 permits only a complete old file or a complete new file. The start test prevents the
   replacement of a working file with a file that cannot start. `Move-Item -Force` deletes the old file first in
   PowerShell 5.1.

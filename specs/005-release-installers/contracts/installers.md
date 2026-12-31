@@ -83,7 +83,7 @@ Each error starts with `error: `. The text between angle brackets changes.
 | Different checksum | The package name, the expected checksum, and the actual checksum |
 | Missing tool | The tool name. For the download tool: `curl` and `wget`. |
 | `wget` without certificate checks | That `wget` cannot verify the server, and `curl` as the solution |
-| No write permission | The directory, and `--install-dir` as the solution |
+| No write permission | The directory, and `--install-dir` or `-InstallDir` as the solution |
 | Executable in use | The path, and the instruction to close the program |
 | Unix shell on Windows | The PowerShell command |
 

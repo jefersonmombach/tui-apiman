@@ -159,6 +159,9 @@ param(
         for ($try = 1; ; $try++) {
             try {
                 if ([IO.File]::Exists($Target)) {
+                    # Windows can replace a program that runs, but then the old file stays under a
+                    # different name. This open fails for a program that runs.
+                    [IO.File]::Open($Target, 'Open', 'ReadWrite', 'None').Dispose()
                     # PowerShell changes $null to an empty text, so the backup name needs NullString.
                     [IO.File]::Replace($Source, $Target, [NullString]::Value)
                 } else {

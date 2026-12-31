@@ -219,7 +219,7 @@ expect_installed() {
     [ "$("$program" --version 2>/dev/null)" = "apiman $2" ] || problem "$program does not start"
     [ "$(find "${3:-$bin}" -mindepth 1 | wc -l | tr -d ' ')" = 1 ] ||
         problem "the install directory has other files"
-    [ "$1" != tui ] && [ "$1" != headless ] || expect_same_program "$1" "$2"
+    expect_same_program "$1" "$2"
     expect_clean
 }
 
@@ -383,6 +383,8 @@ expect_failure 'cannot download http://127.0.0.1:1/latest/download/SHA256SUMS'
 while read -r system machine expected; do
     begin "a platform without a package: $system $machine"
     fake_platform "$system" "$machine"
+    # The computer of the test can be an ARM64 Mac.
+    fake sysctl 'exit 1'
     # Only the packages of a different platform are in the manifest.
     zeros=0000000000000000000000000000000000000000000000000000000000000000
     echo "$zeros  apiman-$version-tui-other-platform.tar.gz" >"$release/latest/download/SHA256SUMS"
