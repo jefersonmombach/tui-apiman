@@ -358,6 +358,13 @@ impl User {
     pub async fn settle(&self) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+
+    /// Waits until the loop has ended. A script that returns earlier closes the input.
+    pub async fn exit(&self) {
+        tokio::time::timeout(PATIENCE, self.inputs.closed())
+            .await
+            .expect("the loop ends");
+    }
 }
 
 /// The text of a buffer, one line per row.

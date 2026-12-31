@@ -697,9 +697,8 @@ fn each_choice_of_a_quit_during_a_push_does_what_it_says() {
         user.sees("Git action running").await;
         user.key(KeyCode::Right);
         user.key(KeyCode::Enter);
-        user.settle().await;
-        // The answer Stop ends the loop, so this text is never read.
-        user.typed("x");
+        // The loop ends after Git has stopped.
+        user.exit().await;
     });
     assert_eq!(summary.exit, Exit::Quit);
     assert!(started.elapsed() < Duration::from_secs(15));
@@ -717,7 +716,7 @@ fn each_choice_of_a_quit_during_a_push_does_what_it_says() {
         user.ctrl('q');
         user.sees("Git action running").await;
         user.key(KeyCode::Enter);
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        user.exit().await;
     });
     assert_eq!(summary.exit, Exit::Quit);
     let count = git(remote.path(), &["rev-list", "--count", "main"]);
