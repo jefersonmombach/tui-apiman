@@ -54,14 +54,25 @@ stays (SC-004 to SC-007, SC-013).
 ## Quality checks on three operating systems
 
 ```bash
-gh workflow run ci.yml --ref 005-release-installers -f all_platforms=true
+gh pr edit --add-label all-platforms
 ```
 
 **Expected result**: All jobs pass on Linux, macOS, and Windows.
 
-GitHub accepts a manual start only for a workflow that also exists on the `main` branch.
+After the merge, use `gh workflow run ci.yml --ref main -f all_platforms=true`. GitHub accepts a manual start only for a
+workflow that also exists on the `main` branch.
 
 ## Dry run of a release
+
+Before the merge, the temporary start event of R16 makes the dry runs:
+
+```bash
+git push origin HEAD:dry-run/none
+git push origin HEAD:dry-run/package
+git push origin HEAD:dry-run/installer
+```
+
+After the merge, use these commands:
 
 ```bash
 gh workflow run release.yml --ref main
@@ -71,9 +82,9 @@ gh workflow run release.yml --ref main -f planned_defect=installer
 
 | Run | Expected result |
 |-----|-----------------|
-| Without a defect | All checks pass. `publish` prints 11 files and writes nothing. |
-| With a package defect | `verify-package` or `package` fails, and `publish` does not run (SC-012). |
-| With an installer defect | `test-installers` fails, and `publish` does not run (SC-012). |
+| Without a defect | All checks pass. `preview` prints 11 files, and `publish` does not run. |
+| With a package defect | `verify-package` fails, and `preview` and `publish` do not run (SC-012). |
+| With an installer defect | `test-installers` fails, and `preview` and `publish` do not run (SC-012). |
 
 The run without a defect also proves SC-002, SC-003, SC-011, and SC-014.
 
@@ -95,6 +106,7 @@ irm https://github.com/jefersonmombach/tui-apiman/releases/latest/download/insta
 |-------|-----------------|
 | Time with a 10 Mbit/s connection | Less than 60 seconds (SC-010) |
 | First start on macOS and Windows | The operating system does not block the program. |
+| Windows on ARM64, if no automated job did this check | The installer stops with the platform message. |
 | Withdrawal, in the temporary repository | A default installation gets the previous good release. |
 
 ## References

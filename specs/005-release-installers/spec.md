@@ -254,6 +254,8 @@ Platform and options:
 Downloads and verification:
 
 - **Download fails before its end**: The installer shows a clear error and deletes its temporary files.
+- **Installer address without an answer**: The shell receives no script and can report a success. The documentation
+  gives a command for automation that reports this failure.
 - **Checksum manifest missing or malformed**: The installer stops before the extraction and shows a clear error.
 - **Package fails the verification**: The installer stops before the extraction. An existing executable does not change.
 - **Installer script arrives incompletely**: The incomplete script makes no change on the computer.
@@ -412,7 +414,9 @@ Publication:
 - **FR-057**: The public release MUST contain the same package files that release verification examined.
 - **FR-058**: All packages and the checksum manifest of a release MUST become public at the same time.
 - **FR-059**: The public installer MUST be a version that passed release verification.
-- **FR-060**: Release verification MUST also run all quality checks of the project on Linux, macOS, and Windows.
+- **FR-060**: Release verification MUST also run all quality checks of the project. The lint check, all tests, and the
+  isolated feature builds MUST run on Linux, macOS, and Windows. A check that gives the same result on each operating
+  system runs on only one.
 - **FR-061**: Installer tests MUST run on Linux, macOS, and Windows. They MUST use the packages of the release
   candidate.
 - **FR-062**: The documentation MUST show the installation command for each operating system. It MUST also show the

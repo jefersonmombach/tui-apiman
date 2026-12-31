@@ -74,6 +74,11 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
 - **macOS**: `MACOSX_DEPLOYMENT_TARGET` is `11.0`. The check permits only libraries in `/usr/lib` and `/System`. It also
   runs `codesign --verify`, because macOS on ARM64 blocks an executable without a valid signature. The linker adds a
   local signature, and it needs no developer account.
+- **Tools**: `readelf` on Linux, `otool -L` on macOS, and `dumpbin /dependents` on Windows. `vswhere` finds `dumpbin`,
+  because it is not in the search path of the runner.
+- **Marks of downloaded files**: macOS and Windows can block a file that has the mark `com.apple.quarantine` or the
+  stream `Zone.Identifier`. Browsers write these marks, but `curl`, `wget`, and `Invoke-WebRequest` do not. The
+  installer tests confirm that the installed executable has no mark. The installers thus remove nothing.
 - **Rationale**: `.cargo/config.toml` gives the same result for a local build and for a release build.
 
 ## R5. Presets and names
@@ -190,8 +195,9 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
 
 ## R15. Continuous integration
 
-- **Decision**: `ci.yml` contains all quality checks. A pull request runs them on Linux. A manual start and
-  `release.yml` also run them on macOS and Windows (FR-060). `release.yml` calls `ci.yml`, so the checks exist one time.
+- **Decision**: `ci.yml` contains all quality checks. A pull request runs them on Linux. With the label
+  `all-platforms`, it also runs them on macOS and Windows. A manual start and `release.yml` do the same (FR-060).
+  `release.yml` calls `ci.yml`, so the checks exist one time.
 - **Rationale**: A private repository pays for runner time, and macOS time costs more. The clarification puts the
   package checks and the installer tests only in the release.
 - **Correction of the input**: `cargo clippy --all-targets` examines only `apiman-cli`, because `default-members`
@@ -207,6 +213,9 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
 - **Rationale**: Users cannot see a draft, so all files become public at the same time (FR-058). Immutable releases
   enforce FR-068.
 - **Manual start**: `workflow_dispatch` is a dry run by default. It does all steps before the draft.
+- **Dry run before the merge**: This feature has one pull request, and GitHub starts a workflow manually only from
+  `main`. A temporary start event thus makes a dry run for a push to `dry-run/none`, `dry-run/package`, or
+  `dry-run/installer`. The last part selects the planned defect. The branch removes this event before the merge.
 - **Withdrawal**: The maintainer marks the release as a pre-release and marks the previous good release as "latest".
   GitHub permits both changes for an immutable release (FR-067).
 - **After publication**: One job runs the documented commands against the public address on each operating system. A
@@ -219,10 +228,14 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
 - **Defects**: A test copies the tree and changes one item, for example one byte of a package or one manifest line.
 - **Missing platform**: A fake `uname` comes first in the search path of the Unix test. The Windows test removes the
   Windows lines of the manifest. The installers thus contain no test code.
+- **Server on minimal systems**: Alpine has no Python. The variables `APIMAN_TEST_URL` and `APIMAN_TEST_TREE` then
+  select a server and a tree directory outside the container.
 - **Upgrade**: The old executable is a small program that prints `apiman 0.0.1`. After the first release, the test also
   installs the previous public release.
 - **Linux distributions**: Debian, Ubuntu, Fedora, and Alpine. The package check runs in each unchanged image. Alpine
   also tests the installer with only BusyBox `wget` (SC-011).
+- **Windows on ARM64**: One job on the runner `windows-11-arm` confirms the platform message. If this runner is not
+  available, the quickstart guide has a manual check.
 - **Alternatives considered**: The plan input used a synthetic Windows package. The real package is now available.
 
 ## Checks during implementation
@@ -236,4 +249,5 @@ These facts need a real runner. Each one has a planned reaction.
 | The signature of a stripped macOS executable is valid. | Sign again with `codesign --sign -` after the build. |
 | `cargo-about` accepts the features and the four targets. | Create the notices from `cargo metadata` with a small script. |
 | BusyBox prints the certificate text also with the option `-q`. | Call `wget` without `-q` and hide only the normal output. |
+| The installed executable has no mark of a downloaded file. | Remove the mark after the checksum verification. |
 | The withdrawal steps return "latest" to the previous release. | Mark the previous release first, and correct the guide. |

@@ -8,7 +8,8 @@
 
 **Permission**: `contents: read`
 
-**Input**: `all_platforms`. It is false for a pull request and true for a release.
+**Input**: `all_platforms`. It is true for a release and for a pull request with the label `all-platforms`. For other
+pull requests, it is false.
 
 | Job | Content |
 |-----|---------|
@@ -21,7 +22,8 @@
 | `license` | The MIT text in `LICENSE`, the `MIT` license of all workspace crates, and `cargo-about` |
 | `required` | It passes only if all other jobs passed. The branch rule of `main` names this job. |
 
-`lint`, `test`, and `features` also run on macOS and Windows when `all_platforms` is true.
+`lint`, `test`, and `features` also run on macOS and Windows when `all_platforms` is true. The other jobs give the same
+result on each operating system (FR-060).
 
 ## `release.yml`
 
@@ -36,26 +38,28 @@
 
 ```text
 version -> quality (ci.yml) -----------------------------------------+
-        -> build (4 targets) -> package -> verify-package (all OS) --+-> publish -> verify-public
+        -> build (4 targets) -> package -> verify-package (all OS) --+-> preview -> publish -> verify-public
                                         -> test-installers (all OS) -+
 ```
 
 | Job | Content |
 |-----|---------|
-| `version` | The tag is equal to the Cargo version, and no public release has this tag |
+| `version` | Reads the Cargo version. For a tag, the tag is equal to this version, and no public release has it. |
 | `quality` | `ci.yml` with `all_platforms: true` |
 | `build` | Two executables for each target, the crate check, and the link check |
 | `package` | Notices, eight packages, `SHA256SUMS`, and `scripts/check-packages.sh` |
 | `verify-package` | The checks on each operating system, and on four Linux distributions |
 | `test-installers` | All installer tests on Linux, macOS, and Windows, with the files of `package` |
-| `publish` | Draft, upload, comparison of the checksums, and publication |
-| `verify-public` | The documented commands against the public address |
+| `preview` | Prints the names and the checksums of the 11 release files. It has no write permission. |
+| `publish` | Draft, upload, comparison of the checksums, and publication. It first deletes a draft that a failed run left. |
+| `verify-public` | The documented commands against the public address of the current repository |
 
 ## Rules
 
 - `publish` needs a success of all jobs before it. A failed, canceled, or skipped job prevents the publication.
 - `publish` uploads the files that `package` created. No job builds or packs them again (FR-057).
-- `publish` runs only for a tag. With `dry_run`, it prints the file list and the checksums, and it writes nothing.
+- `publish` and `verify-public` run only for a tag and without `dry_run`. A dry run ends after `preview`, and it needs
+  no tag.
 - A version with a test part becomes a pre-release.
 - No workflow uses `pull_request_target` (FR-070).
 - Each action has a full commit hash. Each tool that a workflow installs has a fixed version.
@@ -66,6 +70,10 @@ version -> quality (ci.yml) -----------------------------------------+
 
 | Test | Linux | macOS | Windows |
 |------|-------|-------|---------|
+| Base address with `http` outside loopback | Yes | Yes | Yes |
+| Permissions of a new install directory | Yes | Yes | Yes |
+| Full disk, with a copy step that fails | Yes | Yes | - |
+| No mark of a downloaded file on the executable | - | Yes | Yes |
 | Default installation through the pipe | Yes | Yes | Yes, with PowerShell 5.1 and 7 |
 | Headless installation, with an option and with the environment | Yes | Yes | Yes |
 | Option before environment, and invalid values | Yes | Yes | Yes |
@@ -78,6 +86,7 @@ version -> quality (ci.yml) -----------------------------------------+
 | No temporary file after each test | Yes | Yes | Yes |
 | No change of the shell files or of the search path | Yes | Yes | Yes |
 | Alpine with BusyBox `wget`, without Bash and `curl` | Yes | - | - |
+| `wget` that cannot verify certificates | Yes | - | - |
 | Executable in use | - | - | Yes |
 | `-AddToPath` two times gives one entry | - | - | Yes |
 

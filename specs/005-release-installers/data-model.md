@@ -48,8 +48,9 @@ The installers know all six targets. The checksum manifest decides which package
 - **Line**: 64 lowercase hexadecimal digits, two spaces, and one package name
 - **Validation**:
   - Each line has the correct format, and no name appears two times.
-  - The number of lines is equal to the number of packages. The initial release has eight.
   - An empty file or one malformed line makes the full manifest invalid.
+- **Entry count**: The number of lines is equal to the number of packages. The initial release has eight. Only release
+  verification examines this rule, because a later release can have more platforms (FR-055).
 
 ## Release
 

@@ -124,13 +124,15 @@ package step and the Unix installer tests on a local computer.
 1. Add the license, the metadata, and the notices (User Story 5).
 2. Add `ci.yml` and run it on all three operating systems. Correct the defects that macOS and Windows show. No earlier
    test ran on these systems, so this step has the largest uncertainty.
-   Merge steps 1 and 2 as a separate pull request, because GitHub starts a workflow manually only from `main`.
+   The label `all-platforms` on the pull request starts these checks.
 3. Add the build, `package.sh`, and `check-packages.sh`. Prove the static Linux build first.
 4. Add `install.sh` with its tests on Linux and macOS (User Stories 1, 2, 3, and 4).
 5. Add `install.ps1` with its tests (User Stories 3, 4, and 5).
-6. Add `release.yml` with the dry run and the planned defects (User Story 6).
+6. Add `release.yml` with the dry run and the planned defects (User Story 6). Temporary branches start the dry runs.
 7. Update the README and add `docs/releasing.md`. Run the quickstart guide.
-8. A maintainer does the steps before the first release.
+8. A maintainer merges the pull request and does the steps before the first release.
+
+One pull request contains the design documents and the full implementation. The maintainer merges it only after step 7.
 
 ## Steps for a Maintainer
 
@@ -143,6 +145,9 @@ These steps need a person, and they block the first public release:
 5. Rehearse a release and a withdrawal in a temporary public repository.
 6. Push the first tag.
 
+The rule for the `main` branch starts with step 4. Before that, the maintainer examines the result of `ci.yml` before
+each merge (FR-069).
+
 ## Design Rules
 
 - **Verification first**: No code reads the content of a package before the checksum is correct.
@@ -150,7 +155,7 @@ These steps need a person, and they block the first public release:
 - **No test code in the installers**: The tests change the environment, the server, and the files.
 - **One source for each list**: `scripts/targets.txt` lists the platforms. The data model lists the presets and the
   options.
-- **Same files**: After the `package` job, no job changes a release file.
+- **Same files**: After the `package` job, no job changes a release file. Only a planned defect in a dry run does this.
 
 ## Corrections of the Plan Input
 

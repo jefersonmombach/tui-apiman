@@ -51,14 +51,15 @@ A test server for `--base-url` must supply the same two paths.
 `scripts/check-packages.sh <directory> <version>` returns exit code 0 only if all of these statements are true:
 
 1. The directory contains exactly the expected packages.
-2. `SHA256SUMS` has the correct format, one entry for each package, and correct checksums.
+2. `SHA256SUMS` has the correct format, the correct entry count, and correct checksums.
 3. Each package contains exactly the four files, with the correct license text and file mode.
 4. The Linux executables are static.
 
 A check on the operating system of each package confirms these statements:
 
-1. `apiman --version` prints `apiman <version>`.
-2. `apiman run` completes a sample collection against a local server with exit code 0.
-3. The executable needs only libraries of the operating system.
+1. The checksum of the package is equal to its entry in `SHA256SUMS`. This check comes before the extraction.
+2. `apiman --version` prints `apiman <version>`.
+3. `apiman run` completes a sample collection against a local server with exit code 0.
 4. The headless executable shows the help when it starts without a command.
-5. On macOS, the signature is valid.
+
+The `build` job examines the libraries and the macOS signature with `scripts/check-binary.sh`.

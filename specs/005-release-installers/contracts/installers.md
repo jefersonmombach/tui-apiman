@@ -20,6 +20,12 @@ wget -qO- <url>/install.sh | sh
 
 The environment setting must be before `sh`, not before `curl`.
 
+A pipe hides a failed download: `sh` then receives an empty script and returns 0. An automation job must use two steps:
+
+```bash
+curl -fsSLo install.sh <url>/install.sh && sh install.sh --preset headless
+```
+
 Windows:
 
 ```powershell
@@ -27,6 +33,8 @@ irm <url>/install.ps1 | iex
 $env:APIMAN_PRESET = "headless"; irm <url>/install.ps1 | iex
 & ([scriptblock]::Create((irm <url>/install.ps1))) -Preset headless -AddToPath
 ```
+
+`$env:APIMAN_PRESET` keeps its value until the end of the PowerShell session.
 
 ## Common behavior
 
