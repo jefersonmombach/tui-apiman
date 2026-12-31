@@ -113,7 +113,12 @@ const HOSTILE_TOKEN: &str = "abc\\e[31mdef";
 fn hostile_collection() -> (tempfile::TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("opencollection.yml"), "info:\n  name: H\n").unwrap();
-    let folder = dir.path().join("a\u{1b}[31mb");
+    // Windows does not permit a control character in a name.
+    let folder = dir.path().join(if cfg!(windows) {
+        "a\u{202d}[31mb"
+    } else {
+        "a\u{1b}[31mb"
+    });
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("folder.yml"), "info:\n  name: \"F\\ax\"\n").unwrap();
     let request = format!(

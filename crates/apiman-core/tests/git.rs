@@ -452,10 +452,13 @@ fn names_with_special_characters_are_literal() {
             "ünïcode.yml",
             "-leading.yml",
             "[a].yml",
-            "*.yml",
             "b.yml",
         ] {
             write(root, name, "x\n");
+        }
+        // Windows does not permit this name.
+        if cfg!(unix) {
+            write(root, "*.yml", "x\n");
         }
         let client = GitClient::new(root);
         client.add(&[PathBuf::from("-leading.yml")]).unwrap();
@@ -466,7 +469,9 @@ fn names_with_special_characters_are_literal() {
             ])
             .unwrap();
         client.add(&[PathBuf::from("[a].yml")]).unwrap();
-        client.add(&[PathBuf::from("*.yml")]).unwrap();
+        if cfg!(unix) {
+            client.add(&[PathBuf::from("*.yml")]).unwrap();
+        }
         let staged = paths(
             &client
                 .status()
@@ -476,7 +481,7 @@ fn names_with_special_characters_are_literal() {
                 .map(|c| c.path.clone())
                 .collect::<Vec<_>>(),
         );
-        assert!(staged.contains(&"*.yml".to_owned()));
+        assert_eq!(staged.contains(&"*.yml".to_owned()), cfg!(unix));
         assert!(
             !staged.contains(&"b.yml".to_owned()),
             "the pattern is literal: {staged:?}"
