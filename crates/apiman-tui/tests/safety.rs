@@ -18,8 +18,10 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use support::Screen;
+#[cfg(unix)]
+use support::fake;
 use support::places::requests;
-use support::{Screen, fake};
 
 const SECRET: &str = "hunter22-secret";
 
@@ -257,6 +259,7 @@ fn a_failed_step_is_logged_and_its_error_shows_no_secret() {
     assert_safe(&text);
 }
 
+#[cfg(unix)]
 fn git(dir: &std::path::Path, args: &[&str]) {
     let status = std::process::Command::new("git")
         .args(args)

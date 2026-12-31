@@ -8,6 +8,7 @@ mod support;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use apiman_core::error::CoreError;
@@ -32,21 +33,24 @@ fn path_with(fake: &tempfile::TempDir) -> String {
     format!("{}:/usr/bin:/bin", fake.path().display())
 }
 
-/// True while a process runs. A zombie has ended.
+/// True while a process runs. A zombie has ended. Linux and macOS both have `ps`.
 fn alive(pid: u32) -> bool {
-    match fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Ok(stat) => {
-            let state = stat
-                .rsplit(')')
-                .next()
-                .unwrap_or_default()
-                .trim_start()
-                .chars()
-                .next();
-            state != Some('Z')
-        }
-        Err(_) => false,
-    }
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .expect("the program ps is available");
+    let state = String::from_utf8_lossy(&output.stdout);
+    let state = state.trim();
+    !state.is_empty() && !state.starts_with('Z')
+}
+
+#[test]
+fn the_process_check_knows_running_and_ended_processes() {
+    let mut child = Command::new("sleep").arg("100").spawn().unwrap();
+    assert!(alive(child.id()), "the process runs");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(!alive(child.id()), "the process has ended");
 }
 
 /// Waits until a process has ended. It gives up after 5 seconds.

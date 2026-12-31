@@ -3,7 +3,6 @@
 
 mod support;
 
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -490,6 +489,7 @@ fn names_with_special_characters_are_literal() {
 #[cfg(unix)]
 #[test]
 fn a_name_that_is_not_utf8_is_kept_exactly() {
+    use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     isolated("a_name_that_is_not_utf8_is_kept_exactly", || {
         let dir = repo();
