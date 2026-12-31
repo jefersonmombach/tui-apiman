@@ -61,8 +61,8 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
 
 - **Rationale**: The plan input named only Linux. The maintainer confirmed on 2026-12-31 that the platforms of the
   specification apply. A native runner can also start the executable that it builds.
-- **Extension**: One matrix entry adds a platform, for example Linux on ARM64. The installers read the available
-  packages from the checksum manifest, so their code and the user commands stay the same (FR-055).
+- **Extension**: One line in `scripts/targets.txt` adds a platform, for example Linux on ARM64. The installers read
+  the available packages from the checksum manifest, so their code and the user commands stay the same (FR-055).
 - **Alternatives considered**: Cross-compilation from Linux needs the Apple SDK and cannot start the result.
 
 ## R4. Link rules

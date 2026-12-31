@@ -101,6 +101,8 @@ crates/
 scripts/
 ├── install.sh
 ├── install.ps1
+├── targets.txt                  # Target, runner, and package format of each platform
+├── check-binary.sh              # Link rules and crate check of one executable
 ├── package.sh                   # Creates the packages and SHA256SUMS
 ├── check-packages.sh            # Checks one directory of packages
 └── tests/
@@ -108,6 +110,7 @@ scripts/
     ├── install_test.sh
     ├── install_test.ps1
     ├── check_packages_test.sh   # One defect for each check
+    ├── verify_package.sh        # Starts one package on its operating system
     └── smoke/                   # Sample collection and the answer of the local server
 docs/releasing.md                # Release, withdrawal, and correction steps for maintainers
 .specify/memory/constitution.md  # Item D7
@@ -145,7 +148,8 @@ These steps need a person, and they block the first public release:
 - **Verification first**: No code reads the content of a package before the checksum is correct.
 - **One replacement**: Only one command changes the installed executable, and it is the last change.
 - **No test code in the installers**: The tests change the environment, the server, and the files.
-- **One source for each list**: The build matrix lists the platforms. The data model lists the presets and the options.
+- **One source for each list**: `scripts/targets.txt` lists the platforms. The data model lists the presets and the
+  options.
 - **Same files**: After the `package` job, no job changes a release file.
 
 ## Corrections of the Plan Input

@@ -59,7 +59,8 @@ version -> quality (ci.yml) -----------------------------------------+
 - A version with a test part becomes a pre-release.
 - No workflow uses `pull_request_target` (FR-070).
 - Each action has a full commit hash. Each tool that a workflow installs has a fixed version.
-- One matrix list contains the target, the runner, and the package format of each platform.
+- `scripts/targets.txt` contains the target, the runner, and the package format of each platform. The build matrix and
+  the package scripts read this file.
 
 ## Installer tests
 
