@@ -1,0 +1,367 @@
+# Builds, checks, and publishes a release. Only a tag publishes. A manual start is a dry run by
+# default. The rules are in specs/005-release-installers/contracts/workflows.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Do all steps except the publication
+        type: boolean
+        default: true
+      planned_defect:
+        description: Put a defect into the candidate (always a dry run)
+        type: choice
+        options: [none, package, installer]
+        default: none
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      prerelease: ${{ steps.read.outputs.prerelease }}
+      publish: ${{ steps.read.outputs.publish }}
+      defect: ${{ steps.read.outputs.defect }}
+      previous: ${{ steps.read.outputs.previous }}
+      targets: ${{ steps.read.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          PLANNED_DEFECT: ${{ inputs.planned_defect || 'none' }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "invalid version: $version"
+
+          defect=$PLANNED_DEFECT
+          case $defect in none | package | installer) ;; *) fail "unknown defect: $defect" ;; esac
+
+          # A public release never changes. The answer 404 is the only good one.
+          publish=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] ||
+              fail "the tag $GITHUB_REF_NAME is different from the version $version in Cargo.toml"
+            if [ "$DRY_RUN" != true ] && [ "$defect" = none ]; then
+              publish=true
+              if answer=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" 2>&1); then
+                fail "the release v$version is public already"
+              fi
+              case $answer in *"HTTP 404"*) ;; *) fail "cannot read the releases: $answer" ;; esac
+            fi
+          fi
+
+          # The installer tests upgrade from the latest public release, if there is one.
+          previous=''
+          if [ "$VISIBILITY" = public ] && gh api "repos/$GITHUB_REPOSITORY/releases/latest" >/dev/null 2>&1; then
+            previous=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases
+          fi
+
+          prerelease=false
+          case $version in *-*) prerelease=true ;; esac
+          targets=$(grep -v '^#' scripts/targets.txt | jq -Rcn '[inputs | split(" ") | {target: .[0], runner: .[1]}]')
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "publish=$publish"
+            echo "defect=$defect"
+            echo "previous=$previous"
+            echo "targets=$targets"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  quality:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      all_platforms: true
+
+  build:
+    needs: version
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.version.outputs.targets) }}
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ matrix.target }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      CC_x86_64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The crate ring has C code. The version of the package comes from the system of the runner.
+      - if: ${{ endsWith(matrix.target, '-linux-musl') }}
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends musl-tools
+      - run: |
+          rustup toolchain install "$(cat .github/rust-version)" --profile minimal --target "$TARGET"
+          rustup default "$(cat .github/rust-version)"
+      - run: |
+          program=apiman
+          case $TARGET in *-windows-*) program=apiman.exe ;; esac
+          grep -v '^#' scripts/presets.txt | while read -r preset features; do
+            cargo build -p apiman-cli --release --locked --target "$TARGET" \
+              --no-default-features --features "$features"
+            mkdir -p "executables/$TARGET/$preset"
+            cp "target/$TARGET/release/$program" "executables/$TARGET/$preset/"
+            # The linker signs only ARM64 executables. This local signature needs no account.
+            case $TARGET in *-apple-darwin)
+              codesign --force --sign - "executables/$TARGET/$preset/$program" ;;
+            esac
+            scripts/check-binary.sh "$TARGET" "$preset" "executables/$TARGET/$preset/$program"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: executables-${{ matrix.target }}
+          path: executables/
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      DEFECT: ${{ needs.version.outputs.defect }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: executables-*
+          merge-multiple: true
+          path: input
+      - run: |
+          rustup toolchain install "$(cat .github/rust-version)" --profile minimal
+          rustup default "$(cat .github/rust-version)"
+          cargo install cargo-about --version 0.9.3 --locked --features cli
+      - run: |
+          grep -v '^#' scripts/presets.txt | while read -r preset _; do
+            scripts/notices.sh "$preset" "input/THIRD-PARTY-LICENSES-$preset"
+          done
+      - run: scripts/package.sh input "$VERSION" release
+      - run: scripts/check-packages.sh release "$VERSION"
+      - run: cp scripts/install.sh scripts/install.ps1 release/
+      # A dry run with a defect proves that the later jobs stop a bad release (SC-012).
+      - if: ${{ needs.version.outputs.defect == 'package' }}
+        run: printf 'x' | dd of="release/apiman-$VERSION-tui-x86_64-unknown-linux-musl.tar.gz" bs=1 seek=1000 conv=notrunc
+      - if: ${{ needs.version.outputs.defect == 'installer' }}
+        run: |
+          # shellcheck disable=SC2016 # The text contains the variables of the installers.
+          {
+            sed -i 's/^    if \[ "\$actual" != "\$expected" \]; then$/    if false; then/' release/install.sh
+            sed -i 's/if (\$actual -cne \$expected)/if ($false)/' release/install.ps1
+          }
+          for file in install.sh install.ps1; do
+            if cmp -s "scripts/$file" "release/$file"; then exit 1; fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  verify-package:
+    needs: [version, package]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.version.outputs.targets) }}
+    name: verify-package (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - run: |
+          for preset in tui headless; do
+            scripts/tests/verify_package.sh release "$VERSION" "$TARGET" "$preset"
+          done
+      - if: ${{ endsWith(matrix.target, '-linux-musl') }}
+        run: |
+          for image in debian:13 ubuntu:24.04 fedora:44 alpine:3.23; do
+            for preset in tui headless; do
+              scripts/tests/verify_package.sh release "$VERSION" "$TARGET" "$preset" "$image"
+            done
+          done
+
+  test-installers:
+    needs: [version, package]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, runner: ubuntu-24.04 }
+          - { name: macOS ARM64, runner: macos-26 }
+          - { name: macOS x86_64, runner: macos-26-intel }
+          - { name: Alpine, runner: ubuntu-24.04 }
+          - { name: Windows PowerShell, runner: windows-2025 }
+          - { name: PowerShell 7, runner: windows-2025 }
+          - { name: Windows ARM64, runner: windows-11-arm }
+    name: test-installers (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      APIMAN_TEST_PACKAGES: release
+      APIMAN_TEST_PREVIOUS: ${{ needs.version.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - if: ${{ matrix.name == 'Linux' || startsWith(matrix.name, 'macOS') }}
+        run: scripts/tests/install_test.sh
+      # Alpine has no Bash, no curl, and no Python, so the server runs outside the container.
+      - if: ${{ matrix.name == 'Alpine' }}
+        run: |
+          mkdir "$RUNNER_TEMP/tree" "$RUNNER_TEMP/state"
+          python3 scripts/tests/server.py "$RUNNER_TEMP/tree" "$RUNNER_TEMP/state" &
+          for _ in $(seq 100); do [ -f "$RUNNER_TEMP/state/port" ] && break; sleep 0.1; done
+          docker run --rm --network host -v "$PWD:/repository:ro" -v "$RUNNER_TEMP/tree:/tree" \
+            -e APIMAN_TEST_PACKAGES=/repository/release -e APIMAN_TEST_PREVIOUS -e APIMAN_TEST_TREE=/tree \
+            -e "APIMAN_TEST_URL=http://127.0.0.1:$(cat "$RUNNER_TEMP/state/port")" \
+            alpine:3.23 sh /repository/scripts/tests/install_test.sh
+      - if: ${{ matrix.name == 'Windows PowerShell' }}
+        shell: powershell
+        run: scripts/tests/install_test.ps1 -Packages release -Previous $env:APIMAN_TEST_PREVIOUS
+      - if: ${{ matrix.name == 'PowerShell 7' }}
+        shell: pwsh
+        run: scripts/tests/install_test.ps1 -Packages release -Previous $env:APIMAN_TEST_PREVIOUS
+      - if: ${{ matrix.name == 'Windows ARM64' }}
+        shell: powershell
+        run: scripts/tests/install_test.ps1 -Packages release -PlatformOnly
+
+  preview:
+    needs: [version, quality, build, package, verify-package, test-installers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - working-directory: release
+        run: |
+          sha256sum -- * | tee "$RUNNER_TEMP/files"
+          [ "$(wc -l <"$RUNNER_TEMP/files")" -eq 11 ]
+
+  publish:
+    needs: [version, preview]
+    if: ${{ needs.version.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      # A failed run can leave a draft. Users never see a draft.
+      - run: |
+          gh api --paginate "repos/$GH_REPO/releases" \
+            --jq '.[] | select(.draft and .tag_name == env.TAG) | .id' |
+            while read -r id; do gh api --method DELETE "repos/$GH_REPO/releases/$id"; done
+      - run: |
+          gh release create "$TAG" --draft --verify-tag --title "apiman ${TAG#v}" --generate-notes \
+            --prerelease="$PRERELEASE" release/*
+      - run: |
+          gh release download "$TAG" --dir uploaded
+          (cd release && sha256sum -- *) >expected
+          (cd uploaded && sha256sum -- *) | diff expected -
+      # All files become public in this step.
+      - run: |
+          latest=true
+          [ "$PRERELEASE" = false ] || latest=false
+          gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE" --latest="$latest"
+
+  verify-public:
+    needs: [version, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, runner: ubuntu-24.04 }
+          - { name: macOS ARM64, runner: macos-26 }
+          - { name: macOS x86_64, runner: macos-26-intel }
+          - { name: Windows PowerShell, runner: windows-2025 }
+          - { name: PowerShell 7, runner: windows-2025 }
+    name: verify-public (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases
+      # The installers know only the address of the project, so a rehearsal needs this setting.
+      APIMAN_BASE_URL: ${{ github.repository != 'jefersonmombach/tui-apiman' && format('{0}/{1}/releases', github.server_url, github.repository) || '' }}
+      # A test version is never the latest release.
+      APIMAN_VERSION: ${{ needs.version.outputs.prerelease == 'true' && needs.version.outputs.version || '' }}
+      FILES: ${{ needs.version.outputs.prerelease == 'true' && format('download/v{0}', needs.version.outputs.version) || 'latest/download' }}
+    steps:
+      - if: ${{ !startsWith(matrix.name, 'Windows') && !startsWith(matrix.name, 'PowerShell') }}
+        run: |
+          curl -fsSL "$RELEASES/$FILES/install.sh" | sh
+          [ "$("$HOME/.local/bin/apiman" --version)" = "apiman $VERSION" ]
+          curl -fsSL "$RELEASES/$FILES/install.sh" | sh -s -- --preset headless
+          [ "$("$HOME/.local/bin/apiman" --version)" = "apiman $VERSION" ]
+      - if: ${{ matrix.name == 'Linux' }}
+        run: |
+          wget -qO- "$RELEASES/$FILES/install.sh" | sh
+          [ "$("$HOME/.local/bin/apiman" --version)" = "apiman $VERSION" ]
+      - if: ${{ matrix.name == 'Windows PowerShell' }}
+        shell: powershell
+        run: &windows |
+          foreach ($preset in 'tui', 'headless') {
+            $env:APIMAN_PRESET = $preset
+            irm "$env:RELEASES/$env:FILES/install.ps1" | iex
+            $output = & "$env:LOCALAPPDATA\Programs\tui-apiman\apiman.exe" --version
+            if ($output -ne "apiman $env:VERSION") { throw "wrong version: $output" }
+          }
+      - if: ${{ matrix.name == 'PowerShell 7' }}
+        shell: pwsh
+        run: *windows

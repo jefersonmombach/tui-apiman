@@ -18,8 +18,10 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use support::Screen;
+#[cfg(unix)]
+use support::fake;
 use support::places::requests;
-use support::{Screen, fake};
 
 const SECRET: &str = "hunter22-secret";
 
@@ -111,7 +113,12 @@ const HOSTILE_TOKEN: &str = "abc\\e[31mdef";
 fn hostile_collection() -> (tempfile::TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("opencollection.yml"), "info:\n  name: H\n").unwrap();
-    let folder = dir.path().join("a\u{1b}[31mb");
+    // Windows does not permit a control character in a name.
+    let folder = dir.path().join(if cfg!(windows) {
+        "a\u{202d}[31mb"
+    } else {
+        "a\u{1b}[31mb"
+    });
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("folder.yml"), "info:\n  name: \"F\\ax\"\n").unwrap();
     let request = format!(
@@ -257,6 +264,7 @@ fn a_failed_step_is_logged_and_its_error_shows_no_secret() {
     assert_safe(&text);
 }
 
+#[cfg(unix)]
 fn git(dir: &std::path::Path, args: &[&str]) {
     let status = std::process::Command::new("git")
         .args(args)

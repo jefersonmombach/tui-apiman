@@ -139,20 +139,27 @@ mod tests {
         assert_eq!(expand(Path::new("~/a"), None), PathBuf::from("~/a"));
     }
 
+    /// The absolute path of this host for a Unix path.
+    fn host(path: &str) -> String {
+        let drive = if cfg!(windows) { "C:" } else { "" };
+        format!("{drive}{path}")
+    }
+
     #[test]
     fn linux_uses_the_xdg_variables_when_they_are_absolute() {
+        let path = |end: &str| Some(PathBuf::from(host(end)));
         let dirs = resolve(
             false,
             &lookup(&[
-                ("XDG_CONFIG_HOME", "/x/config"),
-                ("XDG_CACHE_HOME", "/x/cache"),
-                ("XDG_STATE_HOME", "/x/state"),
+                ("XDG_CONFIG_HOME", &host("/x/config")),
+                ("XDG_CACHE_HOME", &host("/x/cache")),
+                ("XDG_STATE_HOME", &host("/x/state")),
             ]),
             Some(Path::new("/home/u")),
         );
-        assert_eq!(dirs.config, Some(PathBuf::from("/x/config/tui-apiman")));
-        assert_eq!(dirs.cache, Some(PathBuf::from("/x/cache/tui-apiman")));
-        assert_eq!(dirs.logs, Some(PathBuf::from("/x/state/tui-apiman")));
+        assert_eq!(dirs.config, path("/x/config/tui-apiman"));
+        assert_eq!(dirs.cache, path("/x/cache/tui-apiman"));
+        assert_eq!(dirs.logs, path("/x/state/tui-apiman"));
     }
 
     #[test]
@@ -185,9 +192,10 @@ mod tests {
 
     #[test]
     fn without_a_home_directory_only_absolute_variables_count() {
-        let dirs = resolve(false, &lookup(&[("XDG_CACHE_HOME", "/x/cache")]), None);
+        let cache = host("/x/cache");
+        let dirs = resolve(false, &lookup(&[("XDG_CACHE_HOME", &cache)]), None);
         assert_eq!(dirs.config, None);
-        assert_eq!(dirs.cache, Some(PathBuf::from("/x/cache/tui-apiman")));
+        assert_eq!(dirs.cache, Some(PathBuf::from(cache).join("tui-apiman")));
         assert_eq!(dirs.logs, None);
     }
 

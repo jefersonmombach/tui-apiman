@@ -1,0 +1,5 @@
+opencollection: 1.0.0
+
+info:
+  name: Smoke
+  summary: One request that proves that an installed executable runs a collection

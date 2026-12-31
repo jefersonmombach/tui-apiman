@@ -1,0 +1,181 @@
+# The quality checks. A pull request runs them on Linux. The label "all-platforms", a manual
+# start, and a release also run them on macOS and Windows.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      all_platforms:
+        description: Run the checks also on macOS and Windows
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      all_platforms:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# A new push stops the old run of the same pull request. A release never stops.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  platforms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      runners: ${{ steps.select.outputs.runners }}
+    steps:
+      - id: select
+        env:
+          ALL: ${{ inputs.all_platforms || contains(github.event.pull_request.labels.*.name, 'all-platforms') }}
+        run: |
+          if [ "$ALL" = true ]; then
+            echo 'runners=["ubuntu-24.04","macos-26","windows-2025"]' >>"$GITHUB_OUTPUT"
+          else
+            echo 'runners=["ubuntu-24.04"]' >>"$GITHUB_OUTPUT"
+          fi
+
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal --component rustfmt
+      - run: cargo "+$(cat .github/rust-version)" fmt --all --check
+
+  lint:
+    needs: platforms
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.platforms.outputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$(cat .github/rust-version)" --profile minimal --component clippy
+          rustup default "$(cat .github/rust-version)"
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p apiman-cli --all-targets --locked --no-default-features -- -D warnings
+      - run: cargo clippy -p apiman-cli --all-targets --locked --no-default-features --features http -- -D warnings
+      - run: cargo clippy -p apiman-cli --all-targets --locked --no-default-features --features tui -- -D warnings
+
+  test:
+    needs: platforms
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.platforms.outputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$(cat .github/rust-version)" --profile minimal
+          rustup default "$(cat .github/rust-version)"
+      - run: cargo test --workspace --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo test -p apiman-cli --locked --no-fail-fast --no-default-features
+      - if: ${{ !cancelled() }}
+        run: cargo test -p apiman-cli --locked --no-fail-fast --no-default-features --features http
+
+  features:
+    needs: platforms
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.platforms.outputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$(cat .github/rust-version)" --profile minimal
+          rustup default "$(cat .github/rust-version)"
+      - run: cargo build -p apiman-cli --locked --no-default-features
+      - run: cargo build -p apiman-cli --locked --no-default-features --features http
+      - run: cargo build -p apiman-cli --locked --no-default-features --features tui
+      - run: cargo build -p apiman-cli --locked --no-default-features --features "tui,http"
+
+  msrv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.88 --profile minimal
+      - run: cargo +1.88 test --workspace --locked
+
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The scripts in .specify come from Spec Kit.
+      - run: git ls-files -z '*.sh' ':!.specify' | xargs -0 shellcheck -s sh
+      - run: scripts/tests/check_packages_test.sh
+      # The parameters are used in the inner block, and an installer needs no confirmation.
+      - shell: pwsh
+        run: |
+          $rules = 'PSReviewUnusedParameter', 'PSUseShouldProcessForStateChangingFunctions'
+          Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity Warning, Error -ExcludeRule $rules -EnableExit
+      # Windows PowerShell cannot read other characters or a byte order mark through "irm | iex".
+      - run: "! LC_ALL=C grep -nP '[^\\x00-\\x7F]' scripts/install.ps1"
+
+  license:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$(cat .github/rust-version)" --profile minimal
+          rustup default "$(cat .github/rust-version)"
+      - run: scripts/check-license.sh
+      - run: cargo install cargo-about --version 0.9.3 --locked --features cli
+      - run: scripts/notices.sh tui "$RUNNER_TEMP/notices-tui"
+      - run: scripts/notices.sh headless "$RUNNER_TEMP/notices-headless"
+
+  # The rule of the main branch names only this job.
+  required:
+    if: ${{ always() }}
+    needs: [platforms, format, lint, test, features, msrv, scripts, license]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

@@ -17,6 +17,9 @@ use rustix::termios::{Termios, Winsize, tcgetattr, tcsetwinsize};
 pub struct Terminal {
     pub child: Child,
     master: File,
+    /// The other end, for the mode of the terminal. Only Linux gives the mode through the master.
+    /// An open copy hides the end of the output, so Linux keeps none.
+    slave: Option<File>,
     output: Receiver<Vec<u8>>,
     /// The mode of the terminal before the program started.
     pub initial_mode: Termios,
@@ -29,17 +32,6 @@ impl Terminal {
         grantpt(&master).unwrap();
         unlockpt(&master).unwrap();
         let name = ptsname(&master, Vec::new()).unwrap();
-        let initial_mode = tcgetattr(&master).unwrap();
-        tcsetwinsize(
-            &master,
-            Winsize {
-                ws_row: 24,
-                ws_col: 80,
-                ws_xpixel: 0,
-                ws_ypixel: 0,
-            },
-        )
-        .unwrap();
         let slave = File::from(
             rustix::fs::open(
                 name.as_c_str(),
@@ -48,6 +40,18 @@ impl Terminal {
             )
             .unwrap(),
         );
+        let initial_mode = tcgetattr(&slave).unwrap();
+        tcsetwinsize(
+            &slave,
+            Winsize {
+                ws_row: 24,
+                ws_col: 80,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap();
+        let kept = (!cfg!(target_os = "linux")).then(|| slave.try_clone().unwrap());
         command.stdin(Stdio::from(slave.try_clone().unwrap()));
         command.stdout(Stdio::from(slave.try_clone().unwrap()));
         command.stderr(Stdio::from(slave));
@@ -76,6 +80,7 @@ impl Terminal {
         Terminal {
             child,
             master,
+            slave: kept,
             output,
             initial_mode,
         }
@@ -88,7 +93,7 @@ impl Terminal {
 
     /// The mode of the terminal now. After the program ends, it is the mode before the start.
     pub fn current_mode(&self) -> Termios {
-        tcgetattr(&self.master).unwrap()
+        tcgetattr(self.slave.as_ref().unwrap_or(&self.master)).unwrap()
     }
 
     /// Reads output until the text appears, and returns all the bytes read. It fails after the

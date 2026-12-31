@@ -5,7 +5,9 @@
 mod support;
 
 use support::mock::{Canned, Mock, Recorded, start};
-use support::{COLLECTION, apiman, collection, has_escape, request, run, run_with_terminals, text};
+use support::{COLLECTION, collection, request, run, text};
+#[cfg(unix)]
+use support::{apiman, has_escape, run_with_terminals};
 
 fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Runtime::new().unwrap()
@@ -215,19 +217,24 @@ fn a_directory_that_loses_write_permission_keeps_the_old_file() {
 fn a_closed_stdout_pipe_exits_one_without_a_panic() {
     let runtime = runtime();
     let (directory, _mock) = passing(&runtime);
-    let mut child = apiman()
-        .args(["run", &path_of(&directory), "--reporter", "json"])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
     // Closing the read end makes the report write fail.
-    drop(child.stdout.take());
-    let status = child.wait().unwrap();
-    let mut err = Vec::new();
-    std::io::Read::read_to_end(&mut child.stderr.take().unwrap(), &mut err).unwrap();
-    assert_eq!(status.code(), Some(1));
-    assert!(!text(&err).contains("panicked"));
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    drop(reader);
+    // A process that a parallel test starts can hold a copy of the read end for a moment. The
+    // program must start only after the last copy is closed.
+    let started = std::time::Instant::now();
+    while std::io::Write::write(&mut writer, b"x").is_ok() {
+        let limit = std::time::Duration::from_secs(10);
+        assert!(started.elapsed() < limit, "the pipe still has a reader");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let output = apiman()
+        .args(["run", &path_of(&directory), "--reporter", "json"])
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!text(&output.stderr).contains("panicked"));
 }
 
 #[cfg(unix)]

@@ -175,7 +175,11 @@ fn a_change_to_another_folder_resets_the_workspace() {
     run_jobs(&mut state, effects);
 
     let workspace = state.workspace.as_ref().unwrap();
-    assert_eq!(workspace.collection.root(), second.path());
+    // The temporary directory of macOS is a link.
+    assert_eq!(
+        workspace.collection.root(),
+        second.path().canonicalize().unwrap()
+    );
     assert!(
         workspace.open.is_none(),
         "no request of the old folder stays open"
@@ -216,6 +220,6 @@ fn unsaved_edits_block_the_change_of_folder() {
     );
     assert_eq!(
         state.workspace.as_ref().unwrap().collection.root(),
-        first.path()
+        first.path().canonicalize().unwrap()
     );
 }

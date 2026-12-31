@@ -7,6 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use apiman_core::collection::{Collection, PathAccess};
@@ -36,6 +37,17 @@ fn git(dir: &Path, args: &[&str]) -> String {
         "git {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    // The panel starts Git without these variables, and a computer can have no identity.
+    if matches!(args.first(), Some(&"init" | &"clone")) {
+        for (name, value) in [
+            ("user.name", "Test"),
+            ("user.email", "test@example.invalid"),
+            ("commit.gpgSign", "false"),
+            ("core.autocrlf", "false"),
+        ] {
+            git(dir, &["config", name, value]);
+        }
+    }
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
@@ -685,9 +697,8 @@ fn each_choice_of_a_quit_during_a_push_does_what_it_says() {
         user.sees("Git action running").await;
         user.key(KeyCode::Right);
         user.key(KeyCode::Enter);
-        user.settle().await;
-        // The answer Stop ends the loop, so this text is never read.
-        user.typed("x");
+        // The loop ends after Git has stopped.
+        user.exit().await;
     });
     assert_eq!(summary.exit, Exit::Quit);
     assert!(started.elapsed() < Duration::from_secs(15));
@@ -705,7 +716,7 @@ fn each_choice_of_a_quit_during_a_push_does_what_it_says() {
         user.ctrl('q');
         user.sees("Git action running").await;
         user.key(KeyCode::Enter);
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        user.exit().await;
     });
     assert_eq!(summary.exit, Exit::Quit);
     let count = git(remote.path(), &["rev-list", "--count", "main"]);
