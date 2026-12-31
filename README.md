@@ -7,6 +7,102 @@ The project has one program, `apiman`. Without a command, it opens the interacti
 `run` command, it runs collections, folders, and request files in a script or in a continuous integration
 job.
 
+## Install
+
+There are two presets. Each one is a complete program with the name `apiman`:
+
+| Preset | Content |
+|--------|---------|
+| `tui` (the default) | The interactive workspace, the `run` command, and HTTP |
+| `headless` | Only the `run` command and HTTP, for a server or an automation job |
+
+The installers need no administrator rights and no account. They compare the checksum of the package before they
+open it.
+
+### Linux and macOS
+
+The packages are for Linux on x86_64, macOS on ARM64, and macOS on x86_64. The Linux program works on each
+distribution, because it needs no system library. Use `curl` or `wget`:
+
+```bash
+curl -fsSL https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.sh | sh
+wget -qO- https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.sh | sh
+```
+
+To install the headless preset, use an option or an environment setting:
+
+```bash
+curl -fsSL https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.sh | sh -s -- --preset headless
+curl -fsSL https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.sh | APIMAN_PRESET=headless sh
+```
+
+A pipe hides a failed download. An automation job must thus use two steps:
+
+```bash
+curl -fsSLo install.sh https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.sh &&
+  sh install.sh --preset headless
+```
+
+### Windows
+
+The package is for Windows on x86_64. Run this command in PowerShell:
+
+```powershell
+irm https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.ps1 | iex
+```
+
+To install the headless preset, or to add the directory to your search path:
+
+```powershell
+$env:APIMAN_PRESET = "headless"; irm https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.ps1 | iex
+& ([scriptblock]::Create((irm https://github.com/jefersonmombach/tui-apiman/releases/latest/download/install.ps1))) -AddToPath
+```
+
+`$env:APIMAN_PRESET` keeps its value until you close the terminal.
+
+### Options
+
+| Linux and macOS | Windows | Environment | Default |
+|-----------------|---------|-------------|---------|
+| `--preset <tui\|headless>` | `-Preset` | `APIMAN_PRESET` | `tui` |
+| `--version <version>` | `-Version` | `APIMAN_VERSION` | `latest` |
+| `--install-dir <path>` | `-InstallDir` | `APIMAN_INSTALL_DIR` | `~/.local/bin`, or `%LOCALAPPDATA%\Programs\tui-apiman` |
+| `--base-url <url>` | `-BaseUrl` | `APIMAN_BASE_URL` | The releases of this repository |
+| - | `-AddToPath` | `APIMAN_ADD_TO_PATH=1` | The search path does not change |
+
+An option has priority over the environment. Run the installer again to upgrade, or to change the preset.
+
+### Remove the program
+
+On Linux and macOS, delete the program:
+
+```bash
+rm ~/.local/bin/apiman
+```
+
+On Windows, delete the directory. If you used `-AddToPath`, also remove the directory from the `Path` variable of
+your user in the Windows settings.
+
+```powershell
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\tui-apiman"
+```
+
+The workspace can also have preferences, logs, and temporary files. The section
+[Interactive workspace](#interactive-workspace) gives their paths.
+
+## Build from source
+
+Build the program for a different platform or with a different set of features. You need the tools of the section
+[Requirements](#requirements).
+
+```bash
+cargo install --git https://github.com/jefersonmombach/tui-apiman apiman-cli --locked
+cargo install --git https://github.com/jefersonmombach/tui-apiman apiman-cli --locked --no-default-features --features http
+```
+
+The first command builds the preset `tui`, and the second command builds the preset `headless`. The section
+[Command line program](#command-line-program) lists the other feature sets.
+
 ## Crates
 
 | Crate | Function |
@@ -100,10 +196,11 @@ The exit codes are:
 | 2 | An argument is not valid. |
 | 130 | A second interrupt stopped the process at once. |
 
-Each preset is a set of features:
+You can build these sets of features. The first one is the release preset `tui`, and the set with only HTTP is the
+release preset `headless`.
 
-| Preset | Command |
-|--------|---------|
+| Features | Command |
+|----------|---------|
 | Workspace and HTTP (the default) | `cargo build -p apiman-cli` |
 | All features | `cargo build -p apiman-cli --no-default-features --features all` |
 | HTTP without the workspace, for a server or a job | `cargo build -p apiman-cli --no-default-features --features http` |
@@ -177,3 +274,12 @@ Git wrapper and the `apiman` program. To validate that feature, obey its
 The [interactive workspace feature directory](specs/004-interactive-tui/) contains the specification for
 the workspace. To validate that feature, obey its
 [quickstart guide](specs/004-interactive-tui/quickstart.md).
+
+The [release feature directory](specs/005-release-installers/) contains the specification for the packages and the
+installers. To validate that feature, obey its [quickstart guide](specs/005-release-installers/quickstart.md). The
+[release guide](docs/releasing.md) gives the steps for a maintainer.
+
+## License
+
+This project has the [MIT license](LICENSE). Each package also contains the licenses of the other software in the
+program, in the file `THIRD-PARTY-LICENSES`.
