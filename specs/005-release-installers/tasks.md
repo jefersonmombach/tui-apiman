@@ -44,11 +44,11 @@ but it tests both installers. It thus comes after the stories that create them.
 **Purpose**: Add the license, the notices, and the shared settings. The behavior of the program does not change.
 
 - [X] T001 In section XII of `.specify/memory/constitution.md`, change "Bash" to "POSIX shell" for `scripts/install.sh` and for the script tests. Set the version `1.0.1` and the amendment date. Do not change a different rule. Commit `4a58c64` contains this change.
-- [ ] T002 [P] Create `LICENSE` with the standard MIT text and the copyright line of R1 (FR-001, FR-002, SC-001).
-- [ ] T003 [P] Set `license = "MIT"` in `[workspace.package]` of `Cargo.toml`. Add `license.workspace = true` to `crates/apiman-core/Cargo.toml`, `crates/apiman-engine/Cargo.toml`, `crates/apiman-proto-http/Cargo.toml`, `crates/apiman-tui/Cargo.toml`, and `crates/apiman-cli/Cargo.toml` (FR-001).
-- [ ] T004 [P] Create `.cargo/config.toml` with `+crt-static` for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc` (R4, FR-071).
-- [ ] T005 [P] Create `scripts/targets.txt`. Each line contains the target, the runner, and the package format of one initial platform. Take the values from `Platform.Target` and `Platform.Format` in `data-model.md` and the runners from R3 (FR-003, FR-055).
-- [ ] T006 Create `about.toml` with the accepted licenses of R2 and the four targets. Create `about.hbs`, which also contains the notices of the Rust standard library and of musl. Generate one file for each preset into `target/`, and compare the crate names with `cargo tree`. If `cargo-about` cannot do this, use the reaction in "Checks during implementation" of `research.md` (FR-041). Depends on T003.
+- [X] T002 [P] Create `LICENSE` with the standard MIT text and the copyright line of R1 (FR-001, FR-002, SC-001).
+- [X] T003 [P] Set `license = "MIT"` in `[workspace.package]` of `Cargo.toml`. Add `license.workspace = true` to `crates/apiman-core/Cargo.toml`, `crates/apiman-engine/Cargo.toml`, `crates/apiman-proto-http/Cargo.toml`, `crates/apiman-tui/Cargo.toml`, and `crates/apiman-cli/Cargo.toml` (FR-001).
+- [X] T004 [P] Create `.cargo/config.toml` with `+crt-static` for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc` (R4, FR-071).
+- [X] T005 [P] Create `scripts/targets.txt`. Each line contains the target, the runner, and the package format of one initial platform. Take the values from `Platform.Target` and `Platform.Format` in `data-model.md` and the runners from R3 (FR-003, FR-055).
+- [X] T006 Create `about.toml` with the accepted licenses of R2 and the four targets. Create `about.hbs`, which also contains the notices of the Rust standard library and of musl. Generate one file for each preset into `target/`, and compare the crate names with `cargo tree`. If `cargo-about` cannot do this, use the reaction in "Checks during implementation" of `research.md` (FR-041). Depends on T003.
 
 **Checkpoint**: `cargo metadata` shows the MIT license for five crates. Both notice files contain all crates of their
 preset.
@@ -63,9 +63,9 @@ preset.
 
 ### Quality checks
 
-- [ ] T007 Create `.github/workflows/ci.yml` with all jobs of "ci.yml" in `workflows.md` and the input `all_platforms`. Use only the permission `contents: read`. Start the macOS and Windows jobs only for the label `all-platforms` or for the input. The `scripts` job examines only the scripts that exist now (R15, FR-069, FR-070). Depends on T002, T003, and T006.
-- [ ] T008 [P] Create `crates/apiman-core/tests/git_process_windows.rs` for Windows only. Windows finds only `git.exe`, so the test compiles a small fake program with `rustc`. This program starts a child process and does not end. Confirm that the time limit of `GitClient` stops both processes (FR-072).
-- [ ] T009 [P] Examine all `#[cfg(unix)]` tests for functions that exist only on Linux. In `crates/apiman-core/tests/git_process.rs`, `alive` reads `/proc`, so it always returns false on macOS. Replace it with a method that works on both systems (FR-060).
+- [X] T007 Create `.github/workflows/ci.yml` with all jobs of "ci.yml" in `workflows.md` and the input `all_platforms`. Use only the permission `contents: read`. Start the macOS and Windows jobs only for the label `all-platforms` or for the input. The `scripts` job examines only the scripts that exist now (R15, FR-069, FR-070). Depends on T002, T003, and T006.
+- [X] T008 [P] Create `crates/apiman-core/tests/git_process_windows.rs` for Windows only. Windows finds only `git.exe`, so the test compiles a small fake program with `rustc`. This program starts a child process and does not end. Confirm that the time limit of `GitClient` stops both processes (FR-072).
+- [X] T009 [P] Examine all `#[cfg(unix)]` tests for functions that exist only on Linux. In `crates/apiman-core/tests/git_process.rs`, `alive` reads `/proc`, so it always returns false on macOS. Replace it with a method that works on both systems (FR-060).
 - [ ] T010 Push T002 to T009 to the pull request of this branch. Correct `.github/workflows/ci.yml` until all jobs pass on Linux. Do not merge the pull request (FR-069). Depends on T007, T008, and T009.
 - [ ] T011 Add the label `all-platforms` to the pull request to start `.github/workflows/ci.yml` on all systems. Remove the label between the corrections to save runner time. Correct each defect on macOS and Windows in the related crate below `crates/`. Do not skip a test without a comment that gives the reason. Repeat until all jobs pass (FR-060). Depends on T010.
 

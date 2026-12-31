@@ -92,6 +92,7 @@ README.md                        # Installation, options, removal, and source bu
 about.toml                       # Accepted licenses and the four targets
 about.hbs                        # Template of THIRD-PARTY-LICENSES
 .cargo/config.toml               # Static C runtime for the MSVC targets
+.github/rust-version             # Compiler version of the workflows
 .github/workflows/
 ├── ci.yml                       # Quality checks
 └── release.yml                  # Build, checks, and publication
@@ -102,6 +103,9 @@ scripts/
 ├── install.sh
 ├── install.ps1
 ├── targets.txt                  # Target, runner, and package format of each platform
+├── presets.txt                  # Cargo features of each preset
+├── check-license.sh             # MIT text and license of each crate
+├── notices.sh                   # Creates and checks THIRD-PARTY-LICENSES
 ├── check-binary.sh              # Link rules and crate check of one executable
 ├── package.sh                   # Creates the packages and SHA256SUMS
 ├── check-packages.sh            # Checks one directory of packages
@@ -153,8 +157,8 @@ each merge (FR-069).
 - **Verification first**: No code reads the content of a package before the checksum is correct.
 - **One replacement**: Only one command changes the installed executable, and it is the last change.
 - **No test code in the installers**: The tests change the environment, the server, and the files.
-- **One source for each list**: `scripts/targets.txt` lists the platforms. The data model lists the presets and the
-  options.
+- **One source for each list**: `scripts/targets.txt` lists the platforms, and `scripts/presets.txt` lists the presets. The
+  data model lists the options.
 - **Same files**: After the `package` job, no job changes a release file. Only a planned defect in a dry run does this.
 
 ## Corrections of the Plan Input

@@ -43,6 +43,8 @@ Microsoft documents that `OSArchitecture` can report the emulated processor
   platforms. The template also contains the notices of the Rust standard library and of musl.
 - **Rationale**: FR-041 requires the texts in each package. `cargo-about` reads only crates, so it does not see the
   standard library and musl. A list of accepted licenses in `about.toml` also rejects a new incompatible license.
+- **General text**: Some packages contain no license text that a tool can read. `cargo-about` then uses a text without a
+  copyright holder. The template names the holders of these crates, and `scripts/notices.sh` fails for a missing name.
 - **Accepted licenses**: `MIT`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-3-Clause`, `BSL-1.0`, `ISC`,
   `Unicode-3.0`, and `Zlib`
 - **Alternatives considered**: A file that a person writes becomes wrong after each dependency update. A file for each
