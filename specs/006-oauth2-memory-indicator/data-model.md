@@ -176,7 +176,7 @@ A handle that all copies share.
 
 ## `apiman-tui`
 
-### Sign-in attempt
+### SignInAttempt
 
 | Field | Description |
 |-------|-------------|
@@ -200,12 +200,12 @@ exchange -> failed    the token call fails
 
 The listener closes when the state `waiting` ends.
 
-### Token panel
+### Token section
 
 The prepared text of the token section: source, state, remaining time, scope, refresh token, and masked token.
 `update()` writes the text only when it changes.
 
-### Memory indicator
+### MemoryIndicator
 
 | Field | Description |
 |-------|-------------|

@@ -96,6 +96,14 @@ This contract contains only the additions. All other rules of feature 004 stay t
 
 Show, copy, and clear are always permitted. A refused action shows the notice of feature 004 (FR-101).
 
+## Token warnings
+
+- After a token action, the status bar shows the first warning of the action at the warning level. An error has
+  priority.
+- If the selected result has a warning of the group `warning.oauth2.*`, the response panel shows it. This rule applies
+  to a send and to a run.
+- The display of other step warnings does not change.
+
 ## Hint after a 401 response
 
 If the selected result used an OAuth 2.0 token and has the status 401, the response panel shows a hint. The hint names

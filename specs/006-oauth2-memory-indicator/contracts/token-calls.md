@@ -63,6 +63,8 @@ The engine reads the response in this sequence:
 - The engine reads `access_token`, `token_type`, `expires_in`, `refresh_token`, `scope`, `error`, and
   `error_description`. It ignores all other fields.
 - The error text goes through the mask by value, the mask by name, and the sanitizer. It has at most 256 characters.
+- `scope` and `token_type` are also text from the identity provider. They go through the same steps before the workspace
+  shows them.
 - A body above 1 MiB gives `error.response.too_large`. The application creates no file.
 
 An address with `http://` and a host that is not local gives the warning `warning.oauth2.insecure_address`.

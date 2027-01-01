@@ -71,7 +71,8 @@ These facts come from the code of features 001 to 005:
 - **Rationale**: Only the collection file permits the key `extensions`. The map supports a different prefix for each
   request and folder.
 - **Consequences**:
-  - A save with a changed prefix prepares both files first. It then renames the collection file and the edited file.
+  - A save with a changed prefix reads the collection file again and prepares both files. It then renames the collection
+    file and the edited file. Each file has its own write permissions.
   - `rename` adds the new key before the rename, and it removes the old key after it. `delete` removes the keys.
   - A rename with a different tool loses the prefix. The request then uses `Bearer`.
   - A folder without `opencollection.yml` cannot have a custom prefix. A save shows an error.
@@ -141,6 +142,9 @@ These facts come from the code of features 001 to 005:
 
 - **Decision**: The expiry time is a monotonic `Instant`. The margin is the constant `EXPIRY_MARGIN` of 10 seconds
   (FR-033). Tests use the paused clock of Tokio.
+- **Decision**: The fields are `std::time::Instant`, because `apiman-core` has no Tokio. The engine reads the
+  current time only with `tokio::time::Instant::now().into_std()`. The standard clock ignores the
+  paused clock of the tests.
 - **Decision**: The request that caused a token call always uses the new token, also when the token expires in less than
   10 seconds. This rule prevents an endless sequence of token calls.
 - **Decision**: `expires_in` can be a number or a text with a number. A different value means "no expiry time".
@@ -256,6 +260,8 @@ These facts come from the code of features 001 to 005:
 - **Decision**: Logs contain only the action and the error key of a token call (FR-070).
 - **Decision**: The sign-in dialog shows the address through the mask. The copy action gives the real address, as
   FR-080 of feature 004 requires.
+- **Decision**: The state value is not a secret of FR-064. The engine does not add it to the mask, so the dialog shows
+  it. With the PKCE method `plain`, the address contains the PKCE secret, and the mask covers that part.
 
 ## R20. Tests
 

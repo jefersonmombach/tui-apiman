@@ -73,8 +73,14 @@ pub struct Defaults {
 - `Collection::save_with_prefix` saves a document and one prefix. It prepares both files before the first rename.
 - `rename` and `delete` keep the prefix map correct. They write `opencollection.yml` only if the map has an entry for
   the item or for its content.
-- The write of a prefix uses the comment check and the conflict check of `opencollection.yml`. A rename or a delete
-  thus can return `CoreError::CommentLoss` for this file. `delete` therefore gets the parameter `WriteOptions`.
+- The write of a prefix reads `opencollection.yml` immediately before the change, and it changes only the prefix map.
+  The fingerprint of this read is the expected content. An old copy of the file thus never replaces newer content.
+- `save_with_prefix`, `rename`, and `delete` get a separate `WriteOptions` for `opencollection.yml`. A permission for
+  one file never applies to the other file. In these options, `allow_overwrite` has no effect.
+- A save of the collection settings changes only one file. It uses the fingerprint and the options of the
+  `DefaultsDocument`, also for the prefix.
+- All checks of both files come before the first rename. `CommentLoss` and `WriteConflict` contain the path of the file,
+  and the workspace shows this path in its dialog or its message.
 
 ## Protocol metadata
 

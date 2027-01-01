@@ -32,7 +32,7 @@
 ## Notes
 
 - Validation passed on the second iteration. The first iteration found eight long sentences and four long lines.
-- The user description ends after FR-005. FR-006 to FR-079 and SC-001 to SC-014 are not in the user description. The
+- The user description ends after FR-005. FR-006 to FR-081 and SC-001 to SC-014 are not in the user description. The
   user must review them before the plan.
 - OAuth 2.0 protocol terms, such as PKCE and `S256`, are part of the user description or of the file format.
 - These decisions change visible behavior and need special attention:

@@ -12,8 +12,9 @@ description: "Task list for OAuth 2.0 authorization and the memory indicator"
 
 **Tests**: The specification requires automated tests (SC-002 to SC-014). This list contains them.
 
-**Organization**: Each user story has one phase. The two P1 stories come first. The three P2 stories follow the
-implementation order of the plan. Each phase ends with a checkpoint.
+**Organization**: Each user story has one phase. The two P1 stories come first. The three P2 stories follow
+their dependencies. The headless runs come later than in the plan, because they need the refresh of User Story 3. Each
+phase ends with a checkpoint.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -89,7 +90,7 @@ implementation order of the plan. Each phase ends with a checkpoint.
   - Follow `TokenKey.environment`, `TokenKey.config`, `TokenStore.entries`, and `TokenStore.secrets` in `data-model.md`.
   - Follow `TokenState.None`, `TokenState.Active`, and `TokenState.Expired` in `data-model.md`. Use the constant `EXPIRY_MARGIN`.
   - Implement `state`, `access_token`, `clear`, `clear_all`, and `TokenSnapshot` with the signatures of `engine-oauth2.md`. `TokenSnapshot` and each `Debug` form contain no token.
-  - Test with the paused clock of Tokio. Test that a token call that ends after a clear action stores no token that a later request can find.
+  - Read the current time only with `tokio::time::Instant::now().into_std()` (R9). Test with the paused clock of Tokio. Test that a token call that ends after a clear action stores no token that a later request can find.
 - [ ] T011 Add the store to `RunSession` in `crates/apiman-engine/src/session.rs`, with `tokens()`. `RunSession::clear` must call `clear_all` on the shared handle before it replaces the value, so that an earlier copy of the handle is also empty (FR-039). Extend `crates/apiman-engine/tests/session.rs`. Depends on T010.
 - [ ] T012 [P] Add a 2-second timer to `turns` in `crates/apiman-tui/src/runtime.rs`, which sends a new action `Tick` to `update()` in `crates/apiman-tui/src/app/update.rs` (R16, R17). A tick causes a draw only if `update()` reports a change. The test `no_frame_is_drawn_for_ten_seconds_without_an_event` must pass without a change. Do not log a tick. Depends on T002.
 - [ ] T013 [P] Write `crates/apiman-core/tests/auth.rs`, and extend `crates/apiman-core/tests/schema.rs` and `crates/apiman-core/tests/redaction.rs`. Depends on T007 and T005.
@@ -115,14 +116,15 @@ Authorization Code configuration gives `error.oauth2.sign_in_required`.
 ### Token Engine
 
 - [ ] T014 [P] [US1] Create the token request in `crates/apiman-engine/src/oauth2/call.rs` for Client Credentials and Password Credentials (R5, FR-016 to FR-018, FR-021). Follow the sections "Token call" and "Request options" of `token-calls.md`. Use a `RequestModel` and no HTTP crate. Encode both client values for a form before the header, and add the encoded forms to the mask (FR-065). Test the exact body, the header, and each place of an extra parameter. Depends on T010 and T004.
-- [ ] T015 [P] [US1] Read and write the prefix map in `crates/apiman-core/src/collection/prefixes.rs` with the rules "Token prefix" of `collection-file.md` (R3, FR-008, FR-026). Follow `TokenPrefixes` in `data-model.md`. Add `Defaults.token_prefixes` in `crates/apiman-core/src/collection/document.rs`. Add `Collection::save_with_prefix` for a `RequestDocument`, which prepares both files before the first rename. Without a collection file, a custom prefix gives `error.write.prefix_needs_collection` and writes nothing. Extend `crates/apiman-core/tests/write.rs`. Depends on T003.
-- [ ] T016 [US1] Read the token response in `crates/apiman-engine/src/oauth2/call.rs` with the sequence "Response" of `token-calls.md` (R5, R9, FR-020, FR-022, FR-029). Depends on T014 and T005.
+- [ ] T015 [P] [US1] Read and write the prefix map in `crates/apiman-core/src/collection/prefixes.rs` with the rules "Token prefix" of `collection-file.md` (R3, FR-008, FR-026). Follow `TokenPrefixes` in `data-model.md`. Add `Defaults.token_prefixes` in `crates/apiman-core/src/collection/document.rs`. Add `Collection::save_with_prefix` for a `RequestDocument`, which checks and prepares both files before the first rename. Follow the rules for `opencollection.yml` in `core-auth.md`: a new read, and a separate `WriteOptions`. Without a collection file, a custom prefix gives `error.write.prefix_needs_collection` and writes nothing. Extend `crates/apiman-core/tests/write.rs`, also with a collection file that changed after the scan, and with comments in only one of the two files. Depends on T003.
+- [ ] T016 [US1] Keep the prefix map correct in `rename` and `delete` in `crates/apiman-core/src/collection/manage.rs` with the rules of `core-auth.md` (R3, FR-008). Add the new key before a rename, and remove the old key after it. Include the content of a folder. Update the callers in `crates/apiman-tui/src/tasks/files.rs` and `crates/apiman-tui/src/app/manage.rs`. A `CommentLoss` error opens the existing comment dialog, which names the file. Extend `crates/apiman-core/tests/manage.rs` with a rename and a delete of a request and of a folder. Without an entry in the map, they do not write the collection file. Depends on T015.
+- [ ] T017 [US1] Read the token response in `crates/apiman-engine/src/oauth2/call.rs` with the sequence "Response" of `token-calls.md` (R5, R9, FR-020, FR-022, FR-029). Depends on T014 and T005.
   - Add the access token and the refresh token to the store secrets and to the redactor before any other use.
   - Send the provider text through the mask by value, `credential_values`, and the sanitizer, in this sequence (FR-069). Limit it to 256 characters.
   - Give `warning.oauth2.insecure_address` for an address without encryption on a different computer (FR-023).
   - Give `error.oauth2.token_timeout` when the time limit ends.
-- [ ] T017 [US1] Return the source of the effective authorization from `crates/apiman-engine/src/inherit.rs`: the item path and its prefix from `Defaults.token_prefixes`. An inherited configuration uses the key of its source. Keep the existing rule for `inherit` unchanged. Depends on T015.
-- [ ] T018 [US1] Add the token steps to `execute` in `crates/apiman-engine/src/runner.rs`, between steps 5 and 6 of "Step sequence" in `engine-oauth2.md` (R7, R8, FR-019, FR-024, FR-025, FR-027, FR-034, FR-037). Depends on T016, T017, and T011.
+- [ ] T018 [US1] Return the source of the effective authorization from `crates/apiman-engine/src/inherit.rs`: the item path and its prefix from `Defaults.token_prefixes`. An inherited configuration uses the key of its source. Keep the existing rule for `inherit` unchanged. Depends on T015.
+- [ ] T019 [US1] Add the token steps to `execute` in `crates/apiman-engine/src/runner.rs`, between steps 5 and 6 of "Step sequence" in `engine-oauth2.md` (R7, R8, FR-019, FR-024, FR-025, FR-027, FR-034, FR-037). Depends on T017, T018, and T011.
   - Put the steps in `crates/apiman-engine/src/oauth2/mod.rs`, and call them from the runner.
   - Resolve the section in strict mode. Hold the lock of the entry during the token call.
   - Use an active token. In all other states, get a new token if `auto_fetch` is on. If it is off, give `error.oauth2.no_token`.
@@ -130,9 +132,9 @@ Authorization Code configuration gives `error.oauth2.sign_in_required`.
   - Add the name of the token header with `Redactor::add_header`. Call the new function `StepObserver::token_attached` in `crates/apiman-engine/src/session.rs`.
   - The cancel token stops a token call, and the step gets the status `cancelled`. `run_request` uses an empty store.
   - A token call needs the HTTP executor. If the registry does not have it, the step fails with `error.engine.unregistered_protocol`.
-- [ ] T019 [US1] Add `AuthItem::Request`, `AuthView`, `TokenAction::Get`, `TokenOutcome`, `CollectionRunner::authorization`, and `CollectionRunner::token_action` to `crates/apiman-engine/src/runner.rs` with the signatures of `engine-oauth2.md` (FR-040). `authorization` makes no network call. A "get" action that fails or that the user cancels does not change the store. Depends on T018.
-- [ ] T020 [P] [US1] Write `crates/apiman-engine/tests/oauth2.rs` with a fake executor that counts token calls (R20). Add the fake to `crates/apiman-engine/tests/support/mod.rs`. Test the token steps, `auto_fetch` off, each validation error with zero network calls, a cancel, the report without the token call (FR-024), and a failed "get" action. Depends on T019.
-- [ ] T021 [P] [US1] Write `crates/apiman-proto-http/tests/oauth2.rs` with a mock identity provider on the existing mock server (R20, SC-002). Depends on T018.
+- [ ] T020 [US1] Add `AuthItem::Request`, `AuthView`, `TokenAction::Get`, `TokenOutcome`, `CollectionRunner::authorization`, and `CollectionRunner::token_action` to `crates/apiman-engine/src/runner.rs` with the signatures of `engine-oauth2.md` (FR-040). `authorization` makes no network call. A "get" action that fails or that the user cancels does not change the store. Depends on T019.
+- [ ] T021 [P] [US1] Write `crates/apiman-engine/tests/oauth2.rs` with a fake executor that counts token calls (R20). Add the fake to `crates/apiman-engine/tests/support/mod.rs`. Test the token steps, `auto_fetch` off, each validation error with zero network calls, a cancel, the report without the token call (FR-024), and a failed "get" action. Depends on T020.
+- [ ] T022 [P] [US1] Write `crates/apiman-proto-http/tests/oauth2.rs` with a mock identity provider on the existing mock server (R20, SC-002). Depends on T019.
   - Test Client Credentials and Password Credentials, both credential places, no secret, and extra parameters.
   - Test a redirect of the token address, 1 MiB and more of data with no temporary file, and a private certificate authority.
   - Test the header with a custom prefix and no prefix, a custom header name, and the query parameter. Test that a header with the same name is replaced.
@@ -140,24 +142,27 @@ Authorization Code configuration gives `error.oauth2.sign_in_required`.
 
 ### Editor and Token Section
 
-- [ ] T022 [P] [US1] Add the fields of the table in `core-auth.md` to the tab `auth` in `crates/apiman-proto-http/src/ui.rs`, with `authorization: true` and the labels `ui.http.field.auth_*` (FR-010, FR-012, FR-013, FR-049). Update the test of the secret fields as T001 permits. The executor continues to reject the type `oauth2`. Depends on T009.
-- [ ] T023 [US1] Support the new metadata in `crates/apiman-tui/src/app/editor.rs` and `crates/apiman-tui/src/render/editor.rs` (R14, FR-009, FR-010). Extend `crates/apiman-tui/tests/support/fake.rs` with fields that use this metadata. Depends on T009.
+- [ ] T023 [P] [US1] Add the fields of the table in `core-auth.md` to the tab `auth` in `crates/apiman-proto-http/src/ui.rs`, with `authorization: true` and the labels `ui.http.field.auth_*` (FR-010, FR-012, FR-013, FR-049). Update the test of the secret fields as T001 permits. The executor continues to reject the type `oauth2`. Depends on T009.
+- [ ] T024 [US1] Support the new metadata in `crates/apiman-tui/src/app/editor.rs` and `crates/apiman-tui/src/render/editor.rs` (R14, FR-009, FR-010). Extend `crates/apiman-tui/tests/support/fake.rs` with fields that use this metadata. Depends on T009.
   - Show a default value with the mark `(default)` only while `excludes` has no value. A toggle with the shown default `true` changes to `false` first.
   - After a change of a choice, move the values of hidden fields to the drafts, and write the `Written` defaults. The values come back with the old choice. The test `a_hidden_value_stays_in_the_request` must pass without a change.
   - Setting a field removes the value at its `excludes` path. A `whole_value` option replaces the full section.
   - Hide the enable control for `entry_toggle: false`. Keep a `FieldStore::TokenPrefix` value outside the document, show `(none)` for an empty prefix, and restore the default with `Backspace`.
-- [ ] T024 [US1] Save a changed prefix with `save_with_prefix` in `crates/apiman-tui/src/tasks/files.rs` and `crates/apiman-tui/src/app/save.rs` (FR-008). A change of only the prefix also marks the request as modified. An error keeps the edits. Extend `crates/apiman-tui/tests/save.rs`. Depends on T023 and T015.
-- [ ] T025 [US1] Add the background tasks for `authorization` and `token_action` to `crates/apiman-tui/src/tasks/engine.rs`, with their effects and messages in `crates/apiman-tui/src/app/action.rs` and `crates/apiman-tui/src/runtime.rs` (R16, FR-044). Add a `TaskKind` for each task in `crates/apiman-tui/src/app/state.rs`, so that an old answer has no effect. `stop_work` cancels a token action. Depends on T019 and T023.
-- [ ] T026 [US1] Implement the token section in `crates/apiman-tui/src/app/token.rs` (FR-040, FR-041, FR-044, FR-045). Follow "Token panel" in `data-model.md`. Depends on T025 and T012.
+- [ ] T025 [US1] Save a changed prefix with `save_with_prefix` in `crates/apiman-tui/src/tasks/files.rs` and `crates/apiman-tui/src/app/save.rs` (FR-008). A change of only the prefix also marks the request as modified. Keep the permissions of the two files separate. The comment dialog names the file. A conflict of the collection file shows its path and keeps the edits, as each other error does. Extend `crates/apiman-tui/tests/save.rs`. Depends on T024 and T016.
+- [ ] T026 [US1] Add the background tasks for `authorization` and `token_action` to `crates/apiman-tui/src/tasks/engine.rs`, with their effects and messages in `crates/apiman-tui/src/app/action.rs` and `crates/apiman-tui/src/runtime.rs` (R16, FR-044). Add a `TaskKind` for each task in `crates/apiman-tui/src/app/state.rs`, so that an old answer has no effect. `stop_work` cancels a token action. Depends on T020 and T024.
+- [ ] T027 [US1] Implement the token section in `crates/apiman-tui/src/app/token.rs` (FR-040, FR-041, FR-044, FR-045). Follow "Token section" in `data-model.md`. Depends on T026 and T012.
   - Keep a copy of the store handle in `AppState`, because the engine thread has the session during a run. Show, copy, and clear then also work during a run.
+  - After a run, take the handle of the returned session. If the run ends without its session, call `clear_all` on the old handle, and take the handle of the new session.
   - Calculate the view again after an open, an edit of the authorization, a save, a reload, and a change of the environment.
   - Show the state, the remaining time in minutes, the scope, the presence of a refresh token, and the masked token. A configuration problem replaces the state.
+  - The scope is text from the identity provider. Send it through the mask and `crates/apiman-tui/src/text.rs` before it is shown (FR-069).
   - The action `Tick` updates the remaining time. A draw follows only when the text changes.
-  - Implement get and clear. Add the refused actions of "Operations at the same time" in `workspace-ui.md` to `Work` and `refusal` in `crates/apiman-tui/src/app/state.rs`. `Ctrl+C` cancels a token action.
+  - Keep the warnings of `TokenOutcome.warnings` and the step warnings of the group `warning.oauth2.*` in the state, as "Token warnings" in `workspace-ui.md` describes (FR-020, FR-023).
+  - Implement get and clear. Show the error of a failed action in the status bar. Add the refused actions of "Operations at the same time" in `workspace-ui.md` to `Work` and `refusal` in `crates/apiman-tui/src/app/state.rs`. `Ctrl+C` cancels a token action.
   - Build the session redactor again after each token call.
-- [ ] T027 [US1] Draw the token section in `crates/apiman-tui/src/render/token.rs`, and connect it in `crates/apiman-tui/src/render/editor.rs` ("Authorization tab" of `workspace-ui.md`). Add `HitTarget::TokenButton` to `crates/apiman-tui/src/render/layout.rs`, its clicks to `crates/apiman-tui/src/input/mouse.rs`, the keys `t` and `x` to `crates/apiman-tui/src/input/keys.rs`, and the hints to `crates/apiman-tui/src/render/hints.rs`. On a different tab, these keys have no effect. Depends on T026.
-- [ ] T028 [US1] Show the access token with `F7`, and copy it with `y`, in `crates/apiman-tui/src/app/copy.rs` and `crates/apiman-tui/src/app/token.rs` (FR-042). The rules of feature 004 for masked values apply: a different item or a second press hides the token again. Depends on T027.
-- [ ] T029 [US1] Write `crates/apiman-tui/tests/authorization.rs`. Do the four acceptance scenarios of User Story 1 with the keyboard and with the mouse. Test the fields of each grant type, a change of the grant type and back, default values, a cancel of a token call, and each refused action. Depends on T028 and T024.
+- [ ] T028 [US1] Draw the token section in `crates/apiman-tui/src/render/token.rs`, and connect it in `crates/apiman-tui/src/render/editor.rs` ("Authorization tab" of `workspace-ui.md`). Add `HitTarget::TokenButton` to `crates/apiman-tui/src/render/layout.rs`, its clicks to `crates/apiman-tui/src/input/mouse.rs`, the keys `t` and `x` to `crates/apiman-tui/src/input/keys.rs`, and the hints to `crates/apiman-tui/src/render/hints.rs`. On a different tab, these keys have no effect. Draw the token warnings of the selected result in `crates/apiman-tui/src/render/response.rs` (FR-023). Depends on T027.
+- [ ] T029 [US1] Show the access token with `F7`, and copy it with `y`, in `crates/apiman-tui/src/app/copy.rs` and `crates/apiman-tui/src/app/token.rs` (FR-042). The rules of feature 004 for masked values apply: a different item or a second press hides the token again. Depends on T028.
+- [ ] T030 [US1] Write `crates/apiman-tui/tests/authorization.rs`. Do the four acceptance scenarios of User Story 1 with the keyboard and with the mouse. Test the fields of each grant type, a change of the grant type and back, default values, a cancel of a token call, and each refused action. Test that both token warnings are visible after a token action, a send, and a run (FR-023). Depends on T029 and T025.
 
 **Checkpoint**: User Story 1 works for requests. `cargo test --workspace` passes. Do not use real credentials before
 Phase 4 is complete.
@@ -172,16 +177,16 @@ before its first use. This phase adds the remaining rules and the proof.
 **Independent Test**: Use known test values for each secret and token. Save, send, and run with them. Then search all
 files, logs, reports, and screens for these values.
 
-- [ ] T030 [P] [US5] Extend `CollectionRunner::redactor` and the step secrets in `crates/apiman-engine/src/runner.rs` (R19, FR-064 to FR-066). Add all values of `TokenStore.secrets`, the secrets of an inherited configuration, and the token header name. Add also the secret extra parameters and the parameters with a value from a secret variable. Depends on T019.
-- [ ] T031 [P] [US5] Apply the literal-secret rule to lists with `credential_names: true` in `crates/apiman-tui/src/app/save.rs`. Use `is_secret_parameter` (FR-068). A harmless name with a literal value stays visible and is saved. Mask the value of a secret parameter in `crates/apiman-tui/src/render/editor.rs` and in `crates/apiman-tui/src/app/copy.rs`. Depends on T028.
-- [ ] T032 [P] [US5] Find the literal values of the new secret fields and of secret parameters in `crates/apiman-tui/src/app/secrets.rs`. The Git panel then masks them also for items that are not open. Take the names from the descriptors. Depends on T028.
-- [ ] T033 [P] [US5] In `crates/apiman-tui/src/runtime.rs`, log only the action and the error key of a token call (FR-070). Log no address, no provider text, and no response data. Depends on T028.
-- [ ] T034 [P] [US5] Extend `crates/apiman-engine/tests/redaction.rs`. Each value of FR-064 and its encoded forms are absent from events, errors, captures, and both report formats. Use a server that sends the credentials and the token back. Depends on T030.
-- [ ] T035 [P] [US5] Extend `crates/apiman-proto-http/tests/redaction.rs`. An identity provider error that contains a credential or an unknown `access_token` value is masked. An error with a request address masks the query token. Depends on T030.
-- [ ] T036 [P] [US5] Extend `crates/apiman-cli/tests/redaction.rs`. Run a Client Credentials collection with each reporter and with `--output`. Search both streams, the report file, and the temporary directory for each known value (SC-008). Depends on T030.
-- [ ] T037 [US5] Extend `crates/apiman-tui/tests/safety.rs` (SC-008, SC-009, FR-067, FR-069). Depends on T030, T031, T032, and T033.
+- [ ] T031 [P] [US5] Extend `CollectionRunner::redactor` and the step secrets in `crates/apiman-engine/src/runner.rs` (R19, FR-064 to FR-066). Add all values of `TokenStore.secrets`, the secrets of an inherited configuration, and the token header name. Add also the secret extra parameters and the parameters with a value from a secret variable. Depends on T020.
+- [ ] T032 [P] [US5] Apply the literal-secret rule to lists with `credential_names: true` in `crates/apiman-tui/src/app/save.rs`. Use `is_secret_parameter` (FR-068). A harmless name with a literal value stays visible and is saved. Mask the value of a secret parameter in `crates/apiman-tui/src/render/editor.rs` and in `crates/apiman-tui/src/app/copy.rs`. Depends on T029.
+- [ ] T033 [P] [US5] Find the literal values of the new secret fields and of secret parameters in `crates/apiman-tui/src/app/secrets.rs`. The Git panel then masks them also for items that are not open. Take the names from the descriptors. Depends on T029.
+- [ ] T034 [P] [US5] In `crates/apiman-tui/src/runtime.rs`, log only the action and the error key of a token call (FR-070). Log no address, no provider text, and no response data. Depends on T029.
+- [ ] T035 [P] [US5] Extend `crates/apiman-engine/tests/redaction.rs`. Each value of FR-064 and its encoded forms are absent from events, errors, captures, and both report formats. Use a server that sends the credentials and the token back. Depends on T031.
+- [ ] T036 [P] [US5] Extend `crates/apiman-proto-http/tests/redaction.rs`. An identity provider error that contains a credential or an unknown `access_token` value is masked. An error with a request address masks the query token. Depends on T031.
+- [ ] T037 [P] [US5] Extend `crates/apiman-cli/tests/redaction.rs`. Run a Client Credentials collection with each reporter and with `--output`. Search both streams, the report file, and the temporary directory for each known value (SC-008). Depends on T031.
+- [ ] T038 [US5] Extend `crates/apiman-tui/tests/safety.rs` (SC-008, SC-009, FR-067, FR-069). Depends on T031, T032, T033, and T034.
   - Get a token, save, send, and run. Search the collection directory, the log file, the cache directory, and each screen for each known value.
-  - Give hostile provider text with control characters and escape sequences. The screen contains none of them.
+  - Give hostile provider text with control characters and escape sequences in the error, the description, and the `scope` of a token. The screen contains none of them.
   - A literal client secret, a literal password, and a literal secret parameter stop the save and keep the file unchanged.
 
 **Checkpoint**: The two P1 stories are complete. This is the MVP.
@@ -198,11 +203,10 @@ count the token calls. Then let the token expire and send one request again.
 
 ### Files and Engine
 
-- [ ] T038 [P] [US3] Implement `DefaultsDocument` in `crates/apiman-core/src/collection/defaults.rs`, and add `Collection::open_defaults` to `crates/apiman-core/src/collection/mod.rs` with the signatures of `core-auth.md` (R15, FR-001). Follow `DefaultsDocument.owner`, `DefaultsDocument.tree`, `DefaultsDocument.saved_tree`, and `DefaultsDocument.fingerprint` in `data-model.md`, and the rules for a missing file there. Extend `Collection::save_with_prefix` to this type. A save of the collection settings with a prefix writes `opencollection.yml` one time. Depends on T015.
-- [ ] T039 [US3] Keep the prefix map correct in `rename` and `delete` in `crates/apiman-core/src/collection/manage.rs` (R3). Add the new key before a rename, and remove the old key after it. Include the content of a folder. Add the parameter `WriteOptions` to `delete`. Update the callers in `crates/apiman-tui/src/tasks/files.rs` and `crates/apiman-core/tests/manage.rs`. A `CommentLoss` error opens the existing prompt in `crates/apiman-tui/src/app/manage.rs`. Depends on T038.
-- [ ] T040 [US3] Write `crates/apiman-core/tests/defaults.rs`, and extend `crates/apiman-core/tests/manage.rs`. Test schema validity, comments, a conflict, missing files, and unknown keys in `extensions`. Test a rename and a delete of a request and of a folder. Without an entry in the map, they do not write the collection file. Depends on T039.
-- [ ] T041 [P] [US3] Add the refresh call to `crates/apiman-engine/src/oauth2/call.rs`. Complete the token decision in `crates/apiman-engine/src/oauth2/mod.rs` with the tables "Token decision for one request" and "Result of a token call" in `data-model.md` (FR-035, FR-036, FR-038). Add `TokenAction::Refresh` to `crates/apiman-engine/src/runner.rs`. Without a refresh token, it gives `error.oauth2.no_refresh_token`. Depends on T030.
-- [ ] T042 [US3] Add `AuthItem::Folder` and `AuthItem::Collection` to `crates/apiman-engine/src/runner.rs`, and set `AuthView.inherited_from` (FR-002, FR-011). The unsaved content of the open document applies. Depends on T041 and T038.
+- [ ] T039 [P] [US3] Implement `DefaultsDocument` in `crates/apiman-core/src/collection/defaults.rs`, and add `Collection::open_defaults` to `crates/apiman-core/src/collection/mod.rs` with the signatures of `core-auth.md` (R15, FR-001). Follow `DefaultsDocument.owner`, `DefaultsDocument.tree`, `DefaultsDocument.saved_tree`, and `DefaultsDocument.fingerprint` in `data-model.md`, and the rules for a missing file there. Extend `Collection::save_with_prefix` to this type. A save of the collection settings with a prefix writes `opencollection.yml` one time. Depends on T015.
+- [ ] T040 [US3] Write `crates/apiman-core/tests/defaults.rs`. Test schema validity, comments, a conflict, missing files, and unknown keys in `extensions`. Depends on T039.
+- [ ] T041 [P] [US3] Add the refresh call to `crates/apiman-engine/src/oauth2/call.rs`. Complete the token decision in `crates/apiman-engine/src/oauth2/mod.rs` with the tables "Token decision for one request" and "Result of a token call" in `data-model.md` (FR-035, FR-036, FR-038). Add `TokenAction::Refresh` to `crates/apiman-engine/src/runner.rs`. Without a refresh token, it gives `error.oauth2.no_refresh_token`. Depends on T031.
+- [ ] T042 [US3] Add `AuthItem::Folder` and `AuthItem::Collection` to `crates/apiman-engine/src/runner.rs`, and set `AuthView.inherited_from` (FR-002, FR-011). The unsaved content of the open document applies. Depends on T041 and T039.
 - [ ] T043 [US3] Extend `crates/apiman-engine/tests/oauth2.rs` with the paused clock. Depends on T042.
   - A run of 100 requests that inherit one configuration makes one token call (SC-005). Concurrent callers of one key also make one call.
   - An expired token with a refresh token always succeeds (SC-006). Test a new refresh token, no new refresh token, and a rejected refresh token.
@@ -212,15 +216,15 @@ count the token calls. Then let the token expire and send one request again.
 
 ### Settings of Folders and Collections
 
-- [ ] T044 [P] [US3] Return the tab `auth` from `defaults_tabs` in `crates/apiman-proto-http/src/ui.rs`. Depends on T022.
-- [ ] T045 [US3] Change `crates/apiman-tui/src/app/editor.rs`, `edits.rs`, `save.rs`, and `copy.rs` in the same directory, so that the open item can have a `RequestDocument` or a `DefaultsDocument`. This task adds no function for the user. All tests pass without a change of an expected result. Commit it separately. Depends on T037 and T038.
-- [ ] T046 [US3] Open and save the settings of a folder and of the collection (R15, FR-001, FR-009, FR-068). Follow "Settings of a folder or a collection" in `workspace-ui.md`. Depends on T045, T044, and T039.
+- [ ] T044 [P] [US3] Return the tab `auth` from `defaults_tabs` in `crates/apiman-proto-http/src/ui.rs`. Depends on T023.
+- [ ] T045 [US3] Change `crates/apiman-tui/src/app/editor.rs`, `edits.rs`, `save.rs`, and `copy.rs` in the same directory, so that the open item can have a `RequestDocument` or a `DefaultsDocument`. This task adds no function for the user. All tests pass without a change of an expected result. Commit it separately. Depends on T038 and T039.
+- [ ] T046 [US3] Open and save the settings of a folder and of the collection (R15, FR-001, FR-009, FR-068). Follow "Settings of a folder or a collection" in `workspace-ui.md`. Depends on T045 and T044.
   - Add the keys `e` and `E` to `crates/apiman-tui/src/input/keys.rs` and the hints to `crates/apiman-tui/src/render/hints.rs`.
   - Add the open job and the save job to `crates/apiman-tui/src/tasks/files.rs`. Scan the collection again after a save.
   - Show the name of the item as the title in `crates/apiman-tui/src/render/mod.rs`. The collection does not offer `inherit`.
   - Discard, the prompt for unsaved edits, the conflict dialog, the check for literal secrets, and the prefix work as for a request. `F5` shows a notice.
 - [ ] T047 [US3] In `crates/apiman-tui/src/app/token.rs` and `crates/apiman-tui/src/render/token.rs`, show the parent that supplies the configuration, and permit the token actions on folders and collections (FR-011, FR-040). Depends on T046 and T042.
-- [ ] T048 [US3] Add the key `r`, the button, and the hint for the refresh to the files of T027 (FR-040). Record `token_attached` in the observer in `crates/apiman-tui/src/tasks/engine.rs` and in `crates/apiman-tui/src/app/responses.rs`. Show `tui.notice.token_rejected` after a 401 response in `crates/apiman-tui/src/render/response.rs` (FR-080). Depends on T047.
+- [ ] T048 [US3] Add the key `r`, the button, and the hint for the refresh to the files of T028 (FR-040). Record `token_attached` in the observer in `crates/apiman-tui/src/tasks/engine.rs` and in `crates/apiman-tui/src/app/responses.rs`. Show `tui.notice.token_rejected` after a 401 response in `crates/apiman-tui/src/render/response.rs` (FR-080). Depends on T047.
 - [ ] T049 [US3] Extend `crates/apiman-tui/tests/authorization.rs`. Do the independent test of this story and its four acceptance scenarios. Test also a change of the environment, a different collection, an exit, and the 401 hint (FR-039). Test a literal secret on a folder and on the collection, and a custom prefix without a collection file (FR-008). Depends on T048.
 
 **Checkpoint**: One configuration on a collection serves all its requests, and an expired token needs no user action.
@@ -263,7 +267,7 @@ a pasted callback address. Then send a callback with a wrong state value.
   - Follow `SignInRequest.address`, `SignInRequest.callback`, `SignInRequest.state`, and `SignInRequest.verifier` in `data-model.md`.
   - Create the address with "Sign-in address" in `token-calls.md`. Accept only addresses that start with `http://` or `https://`.
   - Only `accept_callback` and `accept_pasted` create a code. Each callback address with a missing or different state value gives `error.oauth2.state_mismatch`. A pasted code without an address is accepted.
-- [ ] T056 [US2] Add the code exchange to `crates/apiman-engine/src/oauth2/call.rs`, and add `CollectionRunner::with_authorizer` to `crates/apiman-engine/src/runner.rs`. Use the same `redirect_uri` text as in the sign-in address. Add the state value, the verifier, and the code to the mask before their first use. A failed or cancelled sign-in goes into the error map of T051. Get the code again after a rejected refresh. Depends on T055.
+- [ ] T056 [US2] Add the code exchange to `crates/apiman-engine/src/oauth2/call.rs`, and add `CollectionRunner::with_authorizer` to `crates/apiman-engine/src/runner.rs`. Use the same `redirect_uri` text as in the sign-in address. Add the verifier and the code to the mask before their first use. The state value is not a secret, and the dialog must show it (FR-047). A failed or cancelled sign-in goes into the error map of T051. Get the code again after a rejected refresh. Depends on T055.
 - [ ] T057 [P] [US2] Extend `crates/apiman-engine/tests/oauth2.rs` with a scripted authorizer. Test the default authorizer, and a wrong state value with zero token calls (SC-004). Test a fixed state value, the method `plain`, no PKCE, a cancel, and no second sign-in in one run (FR-061). Depends on T056.
 - [ ] T058 [P] [US2] Extend `crates/apiman-proto-http/tests/oauth2.rs` with an Authorization Code flow. The mock checks the PKCE challenge, the `redirect_uri`, and the client credentials (SC-002). Depends on T056.
 
@@ -276,8 +280,8 @@ a pasted callback address. Then send a callback with a wrong state value.
   - A wrong state value shows an error, and the wait continues. A port in use or an external address permits only the paste.
   - Close the port after the correct callback, a cancel, an error of the identity provider, or 5 minutes. Permit one active sign-in.
 - [ ] T061 [US2] Implement the state of the dialog in `crates/apiman-tui/src/app/sign_in.rs`, and add its overlay to `crates/apiman-tui/src/app/state.rs` and its actions to `crates/apiman-tui/src/app/update.rs` (FR-044, FR-047, FR-050). Depends on T060.
-  - Follow the fields and the state transitions of "Sign-in attempt" in `data-model.md`.
-  - Show the address through the mask, and copy the real address with the clipboard mode of feature 004, also over SSH (R19).
+  - Follow `SignInAttempt.address`, `SignInAttempt.listening`, `SignInAttempt.input`, `SignInAttempt.error`, `SignInAttempt.answers`, and `SignInAttempt.cancel` in `data-model.md`, and the state transitions there.
+  - Show the address through the mask, which covers only the secrets of FR-064. Copy the full address with the clipboard mode of feature 004, also over SSH (R19).
   - Reject an incorrect paste in the dialog, and keep it open. `Esc` cancels only the sign-in.
 - [ ] T062 [US2] Draw the dialog in `crates/apiman-tui/src/render/sign_in.rs` with "Sign-in dialog" in `workspace-ui.md`. Add the keys `F3`, `Enter`, `Esc`, `Up`, and `Down` to `crates/apiman-tui/src/input/keys.rs`, the buttons to `crates/apiman-tui/src/input/mouse.rs`, and the texts `tui.sign_in.*`. The pasted text is masked. Depends on T061.
 - [ ] T063 [US2] Give the authorizer to each send, run, and token action in `crates/apiman-tui/src/tasks/engine.rs` and `crates/apiman-tui/src/runtime.rs` (FR-045). `stop_work` cancels an active sign-in and waits until the port is closed. `Ctrl+C` also cancels the run. Depends on T062.
@@ -301,7 +305,7 @@ response, and then make the window narrow.
 This story needs only T012. It can start after Phase 2.
 
 - [ ] T066 [US6] Implement the memory reader as a trait and its system version in `crates/apiman-tui/src/memory.rs` (R17, FR-071, FR-078). Parse `VmRSS` on Linux. Add `memory-stats` 1.2 to `Cargo.toml` and to `crates/apiman-tui/Cargo.toml` only for macOS and Windows. Update the list in `crates/apiman-tui/tests/boundaries.rs` for these systems. Add `memory-stats` to the rejected crates of the headless presets in `crates/apiman-cli/tests/boundaries.rs`. Depends on T012.
-- [ ] T067 [US6] Add the indicator to `crates/apiman-tui/src/memory.rs`, `crates/apiman-tui/src/app/state.rs`, and the timer in `crates/apiman-tui/src/runtime.rs` (FR-073 to FR-075). Follow "Memory indicator" in `data-model.md` for `megabytes`, `full`, and `short`. Read the value one time at the start. Put the reader in `LoopContext`. The tests in `crates/apiman-tui/tests/support/mod.rs` use a reader without a value, so that their screens do not change. Depends on T066.
+- [ ] T067 [US6] Add the indicator to `crates/apiman-tui/src/memory.rs`, `crates/apiman-tui/src/app/state.rs`, and the timer in `crates/apiman-tui/src/runtime.rs` (FR-073 to FR-075). Follow `MemoryIndicator.megabytes`, `MemoryIndicator.full`, and `MemoryIndicator.short` in `data-model.md`. Read the value one time at the start. Put the reader in `LoopContext`. The tests in `crates/apiman-tui/tests/support/mod.rs` use a reader without a value, so that their screens do not change. Depends on T066.
 - [ ] T068 [US6] Draw the indicator at the right end of the row in `crates/apiman-tui/src/render/status_bar.rs` with the sequence "Status bar" of `workspace-ui.md` (R18, FR-072, FR-076, FR-077). Write borrowed text directly into the buffer. The message gets the remaining columns. Add no click target. Depends on T067.
 - [ ] T069 [US6] Change the small window in `crates/apiman-tui/src/render/mod.rs` and `crates/apiman-tui/src/render/hints.rs` (FR-081). Below 60 columns or 16 rows, show `F1 Help` and the indicator in the two last rows, below the resize message. This rule needs 3 or more rows. The help overlay opens also at this size. Update `a_small_screen_shows_only_the_resize_message` in the same file and `a_screen_below_60_columns_shows_only_the_resize_message` in `crates/apiman-tui/tests/layout.rs`. Depends on T068.
 - [ ] T070 [US6] Write `crates/apiman-tui/tests/memory.rs`, and extend `crates/apiman-tui/tests/frames.rs`. Depends on T069.
@@ -351,16 +355,16 @@ Phase 1 --> Phase 2 --> Phase 3 US1 --> Phase 4 US5 --> Phase 5 US3 --> Phase 6 
 
 - Do the tasks in ID order. A `Depends on` note gives the exact prerequisites.
 - T003, T006, T007, T010, and T011 are the longest chain in Phase 2.
-- T014, T016, T018, T019, T025, T026, T027, T028, and T029 are the longest chain in US1.
-- T038, T039, T046, T047, T048, and T049 are the longest chain in US3.
+- T014, T017, T019, T020, T026, T027, T028, T029, and T030 are the longest chain in US1.
+- T039, T045, T046, T047, T048, and T049 are the longest chain in US3.
 - T055, T056, T060, T061, T062, T063, T064, and T065 are the longest chain in US2.
 
 ### Parallel Opportunities
 
 - Phase 2: T004 and T005 with T003. T008 can run with T006. T012 can run at any time.
-- US1: T014, T015, and T022. T023 can run with the engine tasks. Then T020 and T021.
-- US5: T030, T031, T032, and T033. Then T034, T035, and T036.
-- US3: T038, T041, and T044
+- US1: T014, T015, and T023. T024 can run with the engine tasks. Then T021 and T022.
+- US5: T031, T032, T033, and T034. Then T035, T036, and T037.
+- US3: T039, T041, and T044
 - US4: This story has no parallel group. The full story can run in parallel with T045 to T049.
 - US2: T053, T054, and T059. Then T057 and T058.
 - US6: The full story can run in parallel with Phases 3 to 7.
@@ -382,15 +386,15 @@ Task: "T012 Add the 2-second timer to crates/apiman-tui/src/runtime.rs"
 # User Story 1, after Phase 2
 Task: "T014 Create the token request in crates/apiman-engine/src/oauth2/call.rs"
 Task: "T015 Implement crates/apiman-core/src/collection/prefixes.rs"
-Task: "T022 Add the fields to crates/apiman-proto-http/src/ui.rs"
+Task: "T023 Add the fields to crates/apiman-proto-http/src/ui.rs"
 
-# User Story 5, after T030
-Task: "T034 Extend crates/apiman-engine/tests/redaction.rs"
-Task: "T035 Extend crates/apiman-proto-http/tests/redaction.rs"
-Task: "T036 Extend crates/apiman-cli/tests/redaction.rs"
+# User Story 5, after T031
+Task: "T035 Extend crates/apiman-engine/tests/redaction.rs"
+Task: "T036 Extend crates/apiman-proto-http/tests/redaction.rs"
+Task: "T037 Extend crates/apiman-cli/tests/redaction.rs"
 
 # User Story 3, after User Story 5
-Task: "T038 Implement crates/apiman-core/src/collection/defaults.rs"
+Task: "T039 Implement crates/apiman-core/src/collection/defaults.rs"
 Task: "T041 Add the refresh call to crates/apiman-engine/src/oauth2/call.rs"
 Task: "T044 Return the tab from defaults_tabs in crates/apiman-proto-http/src/ui.rs"
 

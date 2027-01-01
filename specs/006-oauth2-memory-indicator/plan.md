@@ -198,6 +198,8 @@ The user approved these items on 2027-01-01. The specification contains all chan
 | S2 | FR-008 had no rule for a folder without a collection file. | A save with a custom prefix gives a translated error there. See R3. |
 | S3 | Feature 004 shows only the resize message below 60 columns. SC-012 requires the F1 control there. | Below 60 columns, the two last rows show the F1 control and the indicator. The help overlay also opens. See FR-081 and R18. |
 | S4 | SC-014 did not permit changes to the test of the secret fields, or changes that a test needs to compile. | Also permit these two changes. The expected results of the second group stay the same. See [core-auth.md](./contracts/core-auth.md). |
+| S5 | FR-013 permitted the places header and body for a parameter of the sign-in. | A parameter of the sign-in has only the place query. See R2. |
+| S6 | FR-047 required the full address on the screen, and FR-064 requires a mask. | The screen masks only the secrets of FR-064. The copy contains the full address. See R19. |
 
 ## Risks
 

@@ -333,7 +333,8 @@ later requirements come from its scope, its stories, the constitution, and the r
 - **FR-011**: The editor MUST show the name of the parent that supplies an inherited configuration.
 - **FR-012**: Users MUST be able to use variables in each text field of the configuration.
 - **FR-013**: Users MUST be able to add, change, and remove extra parameters for the sign-in, the token call, and the
-  refresh. Each extra parameter MUST have a place: header, query, or body.
+  refresh. Each extra parameter of a token call or a refresh MUST have a place: header, query, or body. An extra
+  parameter of a sign-in MUST have the place query, because a browser only opens an address.
 - **FR-014**: An extra parameter MUST NOT replace a standard parameter of the protocol. The application MUST show a
   translated error for such a name.
 - **FR-015**: For an unsupported value, the application MUST show a translated error that names the value. It MUST NOT
@@ -406,8 +407,9 @@ later requirements come from its scope, its stories, the constitution, and the r
 #### Sign-In
 
 - **FR-046**: The workspace MUST open the sign-in address in the default browser when a local browser is available.
-- **FR-047**: The workspace MUST always show the full sign-in address and let the user copy it. The copy MUST also work
-  in a remote terminal session.
+- **FR-047**: The workspace MUST always show the sign-in address and let the user copy it. On the screen, the workspace
+  MUST mask only the secrets of FR-064 in this address. The copy MUST contain the full address without a mask. The copy
+  MUST also work in a remote terminal session.
 - **FR-048**: The workspace MUST open only sign-in addresses that start with `http://` or `https://`.
 - **FR-049**: The workspace MUST receive the callback automatically when the callback address is on the same computer.
   Other computers MUST NOT have access to the callback port. If the callback address is empty, the workspace MUST use
