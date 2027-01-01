@@ -518,6 +518,8 @@ later requirements come from its scope, its stories, the constitution, and the r
   - The tests that expect an error for OAuth 2.0
   - The tests that contain the exact list of dependencies
   - The test that expects only the resize message in a small window
+  - The test that contains the exact list of secret fields
+  - The tests that need a new field or a new parameter to compile. Their expected results MUST stay the same.
 
 ## Assumptions
 
