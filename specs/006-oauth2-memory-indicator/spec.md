@@ -64,12 +64,28 @@ These terms have one meaning in this document:
 
 - The deprecated Implicit grant type
 - The Device Authorization grant type and SAML bearer assertions
+- Attachment of identity tokens to requests
 - Storage of access tokens or refresh tokens on disk
 - OAuth 1.0, Digest, AWS Signature, and NTLM authorization
 - CPU graphs, full system monitors, and memory history charts
 - GraphQL, gRPC, and WebSocket protocol support
 - Request scripts and custom authentication plugins
 - Telemetry and storage of credentials in cloud accounts
+
+## Clarifications
+
+### Session 2027-01-01
+
+- Q: What does the workspace do when the callback address of Authorization Code is empty? → A: It uses the fixed default
+  `http://127.0.0.1:8765/callback`. The editor shows this default, so that the user can register it.
+- Q: In a workspace run, what happens to later requests after a failed or cancelled sign-in or token call? → A: The run
+  does not try again with the same configuration. These requests fail with the same error. The other requests continue.
+- Q: Are the values of extra parameters secrets? → A: The content decides. The application masks values from secret
+  variables. A parameter with a credential name is a secret field. Other values stay visible.
+- Q: What does the application do when a file selects the identity token as the token source? → A: It treats the option
+  as unsupported. It sends no request and shows a translated error. A save keeps the option unchanged.
+- Q: Does the application keep a usable token after a 401 response? → A: Yes. The workspace shows a translated hint to
+  refresh or clear the token. A headless run continues with the same token.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -221,7 +237,12 @@ Configuration:
 
 - **Implicit grant type in a file**: The application does not send the request. A translated error names the grant type.
   A save keeps the configuration unchanged.
+- **Identity token selected in a file**: The application does not send the request. A translated error names the option.
+  A save keeps the option unchanged.
 - **Necessary field empty or absent**: The application makes no network call. A translated error names the field.
+- **Callback address empty**: The workspace uses the default callback address. This field is not a necessary field.
+- **Extra parameter with a harmless name and a literal value**: The value stays visible, and a save writes it. An
+  example is `audience`.
 - **Variable without a value**: The application makes no network call. A translated error names the variable.
 - **Request without authorization settings**: It sends no token. Only the explicit value `inherit` uses the parent
   configuration (feature 001).
@@ -239,7 +260,7 @@ Token calls:
 - **Token address without encryption on a different computer**: The application shows a warning and makes the token
   call.
 - **Target server rejects a usable token**: The user sees the real response. The application does not repeat the
-  request.
+  request and keeps the token. After a 401 response, the workspace also shows a hint.
 - **Access token with control characters**: The application rejects the token and sends no request.
 - **Computer clock that changes during the session**: The remaining time of a token stays correct.
 
@@ -252,6 +273,8 @@ Sign-in:
 - **User denies the access**: The workspace shows the sanitized reason of the identity provider.
 - **Sign-in page that the user closes**: The workspace waits until the time limit. The user can cancel before that.
 - **Pasted code without a state value**: The workspace accepts it, because the user supplied it with an explicit action.
+- **Sign-in that fails or that the user cancels during a run**: The run opens no second sign-in for the same
+  configuration. Requests with other authorization settings continue. A new run or a manual action tries again.
 - **Unrelated request to the callback port**: The workspace rejects it and continues to wait.
 
 Session:
@@ -306,8 +329,10 @@ later requirements come from its scope, its stories, the constitution, and the r
   refresh. Each extra parameter MUST have a place: header, query, or body.
 - **FR-014**: An extra parameter MUST NOT replace a standard parameter of the protocol. The application MUST show a
   translated error for such a name.
-- **FR-015**: For an unsupported value, such as the Implicit grant type, the application MUST show a translated error.
-  It MUST NOT send the request.
+- **FR-015**: For an unsupported value, the application MUST show a translated error that names the value. It MUST NOT
+  send the request. A save MUST keep the value unchanged. These values are unsupported:
+  - The Implicit grant type
+  - The identity token as the token source (`source: id_token`)
 
 #### Token Calls
 
@@ -351,6 +376,8 @@ later requirements come from its scope, its stories, the constitution, and the r
   refresh MUST be active unless the configuration turns it off.
 - **FR-036**: If a refresh fails, the application MUST delete the old token. It MUST then follow the rule of automatic
   fetch.
+- **FR-080**: A 401 response MUST NOT delete a cached token and MUST NOT cause a token call. The workspace MUST show a
+  translated hint that the user can refresh or clear the token.
 - **FR-037**: Without a usable token and without automatic fetch, the workspace MUST NOT send the request. The
   translated error MUST tell the user how to get a token.
 - **FR-038**: If a refresh response contains a new refresh token, the application MUST replace the old one.
@@ -376,7 +403,8 @@ later requirements come from its scope, its stories, the constitution, and the r
   in a remote terminal session.
 - **FR-048**: The workspace MUST open only sign-in addresses that start with `http://` or `https://`.
 - **FR-049**: The workspace MUST receive the callback automatically when the callback address is on the same computer.
-  Other computers MUST NOT have access to the callback port.
+  Other computers MUST NOT have access to the callback port. If the callback address is empty, the workspace MUST use
+  `http://127.0.0.1:8765/callback`. The editor MUST show this default.
 - **FR-050**: During each sign-in, users MUST be able to paste a callback address or an authorization code.
 - **FR-051**: Each sign-in MUST use a new random state value, unless the configuration contains a state value.
 - **FR-052**: The workspace MUST reject a received or pasted callback address with a missing or different state value.
@@ -397,7 +425,8 @@ later requirements come from its scope, its stories, the constitution, and the r
 - **FR-060**: If a request needs a sign-in, the run command MUST record a translated error for it. The error MUST name
   the grant type. The run command MUST NOT send this request.
 - **FR-061**: After a failed token call, the run command MUST NOT repeat it with the same configuration in the same run.
-  Each later request with that configuration MUST fail with the same error.
+  Each later request with that configuration MUST fail with the same error. Folder runs and collection runs in the
+  workspace MUST follow the same rule. There, the rule also applies to a failed or cancelled sign-in.
 - **FR-062**: A failed token call MUST cause exit code 1. The stop-on-failure option MUST apply to it.
 - **FR-063**: The headless preset MUST contain all functions of this section.
 
@@ -407,13 +436,17 @@ later requirements come from its scope, its stories, the constitution, and the r
   - Client secrets and passwords
   - Access tokens and refresh tokens
   - Authorization codes and PKCE secrets
+  - Extra parameters that are secret fields or that get their value from a secret variable
 - **FR-065**: The mask MUST also cover the encoded forms of these values. An example is the base64 text of the client
   credentials.
 - **FR-066**: The mask MUST also cover an access token in a query parameter of a request address.
 - **FR-067**: A save MUST NOT write an access token, a refresh token, an authorization code, or a resolved secret value
   to a collection file.
 - **FR-068**: The client secret and the password MUST be secret fields. The rules of feature 004 for literal secrets
-  MUST apply to them on requests, folders, and collections.
+  MUST apply to them on requests, folders, and collections. An extra parameter MUST also be a secret field in each of
+  these conditions:
+  - Its name is `client_assertion`.
+  - Its name contains `secret`, `password`, `token`, or `key`. The comparison MUST ignore upper case and lower case.
 - **FR-069**: The application MUST neutralize unsafe control characters in all text from an identity provider before it
   shows or records the text.
 - **FR-070**: Logs MUST NOT contain the content of a token call or its response.
