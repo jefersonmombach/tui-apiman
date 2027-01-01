@@ -86,6 +86,12 @@ These terms have one meaning in this document:
   as unsupported. It sends no request and shows a translated error. A save keeps the option unchanged.
 - Q: Does the application keep a usable token after a 401 response? → A: Yes. The workspace shows a translated hint to
   refresh or clear the token. A headless run continues with the same token.
+- Q: What is the format and the position of the memory indicator? → A: It shows a whole number of megabytes. It is in
+  the status bar, and the F1 help control is in the row directly above it.
+- Q: What does a save do with a custom token prefix in a folder without a collection file? → A: The workspace does not
+  save the file. It shows a translated error and keeps the edits.
+- Q: What does the workspace show below 60 columns? → A: The resize message, and below it the F1 help control and the
+  indicator. The help overlay also opens at this size.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -319,7 +325,8 @@ later requirements come from its scope, its stories, the constitution, and the r
   - Automatic fetch and automatic refresh
 - **FR-007**: Files with a configuration MUST be valid against the official OpenCollection schema.
 - **FR-008**: The official schema has no field for the token prefix. The application MUST store a custom prefix in the
-  extension area of the collection file, which the schema permits.
+  extension area of the collection file, which the schema permits. If the folder has no collection file, a save with a
+  custom prefix MUST NOT write a file. The workspace MUST show a translated error and MUST keep the edits.
 - **FR-009**: The workspace MUST supply an editor for the authorization settings of a request, a folder, and a
   collection. Users MUST be able to operate it with the keyboard and with the mouse.
 - **FR-010**: The editor MUST show only the fields that apply to the selected grant type.
@@ -462,6 +469,8 @@ later requirements come from its scope, its stories, the constitution, and the r
 - **FR-076**: In a narrow window, the indicator MUST first become shorter and then disappear. It MUST NOT show an
   incomplete number.
 - **FR-077**: The F1 help control and the TLS warning MUST have priority over the indicator.
+- **FR-081**: Below 60 columns or 16 rows, the workspace MUST show the F1 help control and the indicator below the
+  resize message. This rule needs a window with 3 or more rows. The help overlay MUST also open at this size.
 - **FR-078**: If the operating system gives no value, the workspace MUST hide the indicator.
 
 #### Translations
@@ -505,8 +514,10 @@ later requirements come from its scope, its stories, the constitution, and the r
 - **SC-012**: In each window width from 20 to 200 columns, the F1 help control is visible and usable. The indicator is
   complete or absent.
 - **SC-013**: While the visible number stays the same, the indicator causes zero screen draws.
-- **SC-014**: All tests of features 001 to 005 continue to pass. The tests that expect an error for OAuth 2.0 are the
-  only exception.
+- **SC-014**: All tests of features 001 to 005 continue to pass. Only these tests can change:
+  - The tests that expect an error for OAuth 2.0
+  - The tests that contain the exact list of dependencies
+  - The test that expects only the resize message in a small window
 
 ## Assumptions
 
