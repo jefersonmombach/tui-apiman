@@ -111,7 +111,7 @@ irm https://github.com/jefersonmombach/tui-apiman/releases/latest/download/insta
 
 ## Recorded results
 
-These results are from 2026-12-31, before the merge. The dry runs used the commit `fa90946`.
+These results are from 2026-12-31. The first table is from before the merge. The dry runs used the commit `fa90946`.
 
 | Step | Result |
 |------|--------|
@@ -126,11 +126,20 @@ These results are from 2026-12-31, before the merge. The dry runs used the commi
 | Repository settings (T060) | The repository is public, and the settings of the [release guide](../../docs/releasing.md) are active. |
 | Network requests and messages (T057) | The installers only read release files, and they send no data about the user. All messages are in English and agree with the contract. |
 
-These steps are not done, because they need a public release or a maintainer:
+### First release
 
-- "After the first release", with the time of the installation (SC-010)
-- The jobs `publish` and `verify-public`. No run started them yet.
-- The rehearsal of a release and a withdrawal (T061)
+Version 0.1.0 became public on 2026-12-31.
+
+| Step | Result |
+|------|--------|
+| Release workflow | [Passed](https://github.com/jefersonmombach/tui-apiman/actions/runs/53049567864): all jobs, also `publish` and `verify-public`. The release has 11 files and is immutable. |
+| Documented commands | `verify-public` passed on Linux, macOS (ARM64 and x86_64), and Windows (PowerShell 5.1 and 7). The operating systems did not block the program. |
+| Time with a 10 Mbit/s connection (SC-010) | 3.4 seconds on Linux, for the default preset. `curl` had a limit of 1250 kB/s. |
+| Public files | All checksums are correct, and `scripts/check-packages.sh` accepts the eight packages. |
+
+These steps are not done. The maintainer decided to publish before them:
+
+- The rehearsal of a release and a withdrawal (T061). No withdrawal was done yet.
 - The manual scenarios of features 003 and 004 on macOS and Windows (T059)
 
 ## References

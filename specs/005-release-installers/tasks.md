@@ -202,7 +202,7 @@ program.
 - [ ] T059 **Maintainer**: Do the manual scenarios of `specs/003-git-cli-runner/quickstart.md` and `specs/004-interactive-tui/quickstart.md` on macOS and Windows with the packages of the dry run. Record the results there (FR-072). Depends on T054.
 - [X] T060 **Maintainer**: Examine the full Git history for secrets and private data, with a scanner and with a manual review. Then make the repository public, and apply the settings in `docs/releasing.md` (FR-063, FR-064, FR-069). Depends on T056, T058, and T059.
 - [ ] T061 **Maintainer**: Rehearse a release and a withdrawal in a temporary public repository. Correct `docs/releasing.md` if "latest" does not return to the previous release (FR-067). Depends on T056.
-- [ ] T062 **Maintainer**: Push the first tag. Then do "After the first release" in `specs/005-release-installers/quickstart.md`, and record the time of the installation (FR-058, SC-002, SC-010). Depends on T060 and T061.
+- [X] T062 **Maintainer**: Push the first tag. Then do "After the first release" in `specs/005-release-installers/quickstart.md`, and record the time of the installation (FR-058, SC-002, SC-010). Depends on T060 and T061.
 
 ---
 
