@@ -148,3 +148,23 @@ fn each_language_gives_its_own_text() {
     }
     assert!(EmbeddedCatalogs.load("zz").is_none());
 }
+
+/// The editor has 14 columns for the label of a field (feature 006, FR-079).
+#[test]
+fn each_label_of_the_authorization_fits_its_column() {
+    let text = EmbeddedCatalogs.load("en").unwrap();
+    let keys: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("ui.http.field.auth_"))
+        .filter_map(|line| line.split_once(':'))
+        .map(|(key, _)| key)
+        .collect();
+    assert!(keys.len() >= 24, "{keys:?}");
+    for locale in EmbeddedCatalogs::LOCALES {
+        let catalog = I18nCatalog::with_locale(locale, &EmbeddedCatalogs).unwrap();
+        for key in &keys {
+            let label = catalog.get(key);
+            assert!(label.chars().count() <= 14, "{locale}: {key}: {label}");
+        }
+    }
+}

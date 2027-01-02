@@ -124,7 +124,7 @@ fn the_text_of_each_prompt_fits_in_each_language() {
     for locale in EmbeddedCatalogs::LOCALES {
         let catalog = catalog(locale);
         for (place, _dir, state) in places() {
-            if !matches!(place, "dialog" | "preferences") {
+            if !matches!(place, "dialog" | "preferences" | "sign-in") {
                 continue;
             }
             // The status bar and the panels can shorten a name. A prompt must not.
