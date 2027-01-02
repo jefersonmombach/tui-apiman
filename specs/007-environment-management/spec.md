@@ -23,11 +23,14 @@ These terms have one meaning in this document:
 - **Environment**: A named set of variables of one collection. Each environment is one file in `environments/`.
 - **Active environment**: The environment that supplies the variables of each send and each run.
 - **Environment selector**: The dialog that shows the environments of the collection. `F4` opens it today.
-- **Environment editor**: The view that shows and changes the variables of one environment.
+- **Environment editor**: The window that shows and changes the variables of one environment. It opens from the
+  environment selector.
 - **Plain variable**: A variable with its value in the environment file.
 - **Secret variable**: A variable with a secret mark. The environment file contains its name, but not its value.
 - **Secret value**: The value of a secret variable.
-- **Secret file**: The `.env` file that the environment uses. It is not an OpenCollection file.
+- **Secret file**: The file with the secret values of an environment. Its name is `.env` or starts with `.env.`, and it
+  is not an OpenCollection file.
+- **Own secret file**: A secret file with the name `.env.<environment>` that one environment file names.
 - **Credential name**: A name that contains `secret`, `password`, `token`, or `key`. Uppercase and lowercase are equal.
 - **Remembered environment**: The environment that the workspace selects at the next start with the same collection.
 - **Mask**: To show the fixed marker `[REDACTED]` in the place of a secret value.
@@ -64,6 +67,13 @@ These terms have one meaning in this document:
 - Q: Where does the workspace keep a secret value that the user types in the environment editor? → A: In the secret file
   of the environment, and only if Git ignores this file. If Git does not ignore it, the workspace offers to add it to
   `.gitignore` (FR-023, FR-046 to FR-052).
+- Q: What happens when two environments have a secret variable with the same name and get different values? → A: Each
+  environment that the workspace creates has its own secret file, for example `.env.dev`. Its values are thus always
+  separate (FR-053 to FR-055).
+- Q: Where does the environment editor open: in a window above the workspace, or in the panel of the request? → A: In a
+  window above the workspace. The open request stays as it is, also with unsaved edits (FR-056, FR-057).
+- Q: What happens to the secret file when the user deletes its environment? → A: The permission dialog asks. The default
+  deletes only the environment. The other choice also deletes the own secret file (FR-005, FR-058).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -84,7 +94,7 @@ Send a request that uses `{{host}}`, and examine the address that the server rec
 1. **Given** a collection without environments, **When** the user opens the environment selector, **Then** it tells how
    to create the first environment.
 2. **Given** the open selector, **When** the user creates an environment with a valid name, **Then** the workspace
-   creates its file. It makes this environment active and opens the environment editor.
+   creates its file and its secret file. It makes this environment active and opens the environment editor.
 3. **Given** the open editor, **When** the user adds a variable and saves, **Then** the file contains the variable. The
    next send uses its value.
 4. **Given** an environment with the name `dev`, **When** the user creates a different one with this name, **Then** the
@@ -116,6 +126,8 @@ not know. Change one value, save, and compare the file with its old content.
    or continue.
 5. **Given** two enabled variables with the same name, **When** the user saves, **Then** the workspace shows a
    translated error with the name. It writes no file.
+6. **Given** a request with unsaved edits, **When** the user changes an environment and closes the editor, **Then** the
+   request still has its edits. One key sends it.
 
 ---
 
@@ -144,6 +156,8 @@ in each collection file, in the log, and on each screen.
    contains the value. The next send uses it.
 7. **Given** a secret file that Git does not ignore, **When** the user saves a secret value, **Then** the workspace
    offers to correct `.gitignore`. Without this permission, it writes no value.
+8. **Given** the environments `dev` and `prod` from the workspace, **When** the user changes the secret of `dev`,
+   **Then** the value in `prod` does not change.
 
 ---
 
@@ -192,6 +206,8 @@ files and the status bar.
    old session are not available.
 4. **Given** a new name that is already in use, **When** the user renames an environment, **Then** the workspace shows a
    translated error. It changes no file.
+5. **Given** an environment with its own secret file, **When** the user deletes it with the default choice, **Then** the
+   secret file stays. With the other choice, both files disappear.
 
 ### Edge Cases
 
@@ -213,10 +229,14 @@ files and the status bar.
   workspace does not remember it.
 - **Secret value that is already in an environment file**: The editor masks it. A save keeps it until the user changes
   the variable, and the workspace shows a warning.
-- **Two environments with the same secret name and the same secret file**: They share one value. The editor tells this
-  before the save. Different values need different names or different secret files.
-- **Removed or renamed secret variable**: The old entry stays in the secret file, because other environments can use it.
-  A renamed variable gets a copy of the value.
+- **Two environments from a different tool with the same secret file**: They share the values with equal names. The
+  editor tells this before the save.
+- **Secret file that does not exist, for example after a Git clone**: The workspace shows a translated message with the
+  file name and offers to create the file. It does not use the values of a different file.
+- **New environment whose own secret file already exists**: The environment uses this file with its old values. The
+  workspace tells this to the user.
+- **Removed or renamed secret variable**: The old entry stays in the secret file, because requests can also use it. A
+  renamed variable gets a copy of the value.
 - **Secret value that the secret file cannot contain**: The workspace shows a translated error and writes no file.
 - **Secret file outside the collection**: The access rules of feature 001 apply. Without permission, the workspace does
   not write the value.
@@ -240,8 +260,10 @@ Create, rename, and delete:
 - **FR-003**: Users MUST be able to rename an environment. A rename MUST change the file name and the name in the file.
   It MUST keep all other content.
 - **FR-004**: Users MUST be able to delete an environment. The workspace MUST ask for permission before each delete.
-- **FR-005**: The permission dialog MUST show the name and the number of variables. It MUST tell that the secret values
-  stay in the secret file.
+- **FR-005**: The permission dialog MUST show the name and the number of variables. Its default choice MUST delete only
+  the environment and keep the secret file.
+- **FR-058**: The dialog MUST also offer to delete the own secret file. It MUST tell that these values cannot come back.
+  It MUST NOT offer this choice if a different environment uses the file.
 - **FR-006**: A name MUST NOT be empty, contain a path separator, or contain a control character. A name MUST be unique
   in the collection, without regard to uppercase and lowercase.
 - **FR-007**: Create and rename MUST NOT overwrite an existing file.
@@ -261,8 +283,12 @@ Variables:
 - **FR-015**: A saved change of the active environment MUST apply to the next send and the next run. It MUST NOT delete
   the captured values and the cookies of the session.
 - **FR-016**: The workspace MUST ask the user before it discards unsaved edits of an environment. This rule applies to
-  the close of the editor, a different environment, a different collection, and quit.
+  the close of the editor and to quit.
 - **FR-017**: The rules of feature 004 for write conflicts and for comments MUST also apply to environment files.
+- **FR-056**: The environment editor MUST open in a window above the workspace. The open request, its unsaved edits, and
+  its response MUST NOT change.
+- **FR-057**: When the editor closes, the focus MUST return to the panel that had it before. While the editor is open,
+  the workspace MUST NOT start a send or a run.
 - **FR-018**: The editor MUST show an unsaved change with the same mark as the request editor.
 
 Secret variables:
@@ -286,8 +312,13 @@ Secret variables:
   and comments. A new secret file MUST be readable only by its owner, if the system supports this.
 - **FR-051**: The workspace MUST write the secret file before the environment file. An error in one of the two writes
   MUST NOT lose a value.
-- **FR-052**: If a different environment uses the same entry of the secret file, the editor MUST tell this before the
-  save. The new value applies to each of these environments.
+- **FR-053**: Each environment that the workspace creates MUST have its own secret file with the name
+  `.env.<environment>`. The environment file MUST name this file. The create MUST NOT change an existing secret file.
+- **FR-054**: While an environment with its own secret file is active, the application does not read the common file
+  `.env`. The editor MUST show the name of the secret file that applies.
+- **FR-055**: A rename MUST also rename the own secret file, if no other environment uses it.
+- **FR-052**: An environment from a different tool keeps its secret file. If a different environment uses the same entry
+  of this file, the editor MUST tell this before the save.
 - **FR-024**: The editor MUST mask secret values. The action that shows secrets in the request editor MUST also work
   here, and it MUST apply only to the selected environment.
 - **FR-025**: The editor MUST show for each secret variable if a value is available and which source supplies it.
