@@ -21,6 +21,7 @@ use std::sync::Arc;
 use support::Screen;
 #[cfg(unix)]
 use support::fake;
+use support::identity;
 use support::places::requests;
 
 const SECRET: &str = "hunter22-secret";
@@ -321,4 +322,274 @@ fn the_git_panel_masks_a_diff_and_escapes_its_names() {
         user.sees("+text").await;
         check(&user.text());
     });
+}
+
+// ---- OAuth 2.0 (feature 006, SC-008, SC-009) ----
+
+/// A collection with one request that has this authorization, and directories for the user files.
+fn authorized(
+    auth: &str,
+) -> (
+    tempfile::TempDir,
+    tempfile::TempDir,
+    Screen,
+    Arc<identity::Identity>,
+) {
+    let dir = identity::collection(&[("a.yml", &identity::request("a", auth))]);
+    let user = tempfile::tempdir().unwrap();
+    let (mut state, server) = identity::state(dir.path());
+    let dirs = UserDirs {
+        logs: Some(user.path().join("logs")),
+        cache: Some(user.path().join("cache")),
+        ..UserDirs::default()
+    };
+    state.logger = Logger::new(&dirs);
+    state.options.temp_dir = Some(dirs.tmp());
+    let mut screen = Screen::new(120, 50, state);
+    screen.dirs = dirs;
+    (dir, user, screen, server)
+}
+
+/// The text of each file below a directory, without the `.env` file of the user.
+fn all_files(directory: &std::path::Path) -> String {
+    let mut text = String::new();
+    for entry in fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            text += &all_files(&path);
+        } else if !path.ends_with(".env") {
+            text += &String::from_utf8_lossy(&fs::read(&path).unwrap());
+        }
+    }
+    text
+}
+
+fn has_none(text: &str, secrets: &[&str]) {
+    for secret in secrets {
+        assert!(!text.contains(secret), "{secret} is in:\n{text}");
+    }
+}
+
+/// Opens the authorization tab of the request.
+async fn open_authorization(user: &support::User) {
+    user.key(KeyCode::Enter);
+    user.sees("Address").await;
+    user.typed("]");
+    user.sees("Type").await;
+}
+
+#[test]
+fn no_file_and_no_screen_has_a_credential_or_a_token() {
+    let owner = "resource_owner_password_credentials";
+    let auth = identity::section(2, owner, &[]);
+    let (dir, user_files, mut screen, _server) = authorized(&auth);
+    let secrets = [
+        identity::CLIENT_SECRET,
+        identity::PASSWORD,
+        "access-token",
+        "refresh-token",
+    ];
+    let check = |user: &support::User| {
+        assert_clean(&user.text());
+        has_none(&user.text(), &secrets);
+    };
+    screen.live(async |user| {
+        open_authorization(&user).await;
+        check(&user);
+        user.typed("t");
+        user.sees("Active, 59 min").await;
+        check(&user);
+        // A change of the scope, so that the save writes the file.
+        user.key(KeyCode::Home);
+        for _ in 0..8 {
+            user.key(KeyCode::Down);
+        }
+        user.key(KeyCode::Enter);
+        user.typed("all");
+        user.key(KeyCode::Enter);
+        user.ctrl('s');
+        user.sees("The request is saved.").await;
+        user.typed("r");
+        user.sees("There is no refresh token.").await;
+        check(&user);
+        for key in [KeyCode::F(5), KeyCode::F(6)] {
+            user.key(key);
+            user.settle().await;
+            check(&user);
+        }
+        user.sees("Active, 59 min").await;
+        user.key(KeyCode::F(8));
+        user.sees("token_finished").await;
+        check(&user);
+    });
+    let log = fs::read_to_string(user_files.path().join("logs").join(FILE_NAME)).unwrap();
+    // The log has only the action and the error key (FR-070).
+    assert!(log.contains("action=get"), "{log}");
+    assert!(log.contains("error.oauth2.no_refresh_token"), "{log}");
+    assert!(!log.contains("id.test"), "{log}");
+    for directory in [dir.path(), user_files.path()] {
+        has_none(&all_files(directory), &secrets);
+    }
+    assert!(all_files(dir.path()).contains("scope: all"));
+}
+
+/// The text of an identity provider is not trusted (FR-069).
+#[test]
+fn hostile_texts_of_an_identity_provider_never_reach_the_screen() {
+    let auth = identity::section(2, "client_credentials", &[]);
+    let (_dir, _user, mut screen, server) = authorized(&auth);
+    let hostile = "\\u001b]0;title\\u0007\\u202e\\u001b[31mred";
+    let token = format!(
+        r#"{{"access_token":"access-token-1","token_type":"Bearer","scope":"{hostile} {}"}}"#,
+        identity::CLIENT_SECRET
+    );
+    server.answer(200, &token);
+    let error = format!(
+        r#"{{"error":"bad{hostile}","error_description":"{hostile} {}"}}"#,
+        identity::CLIENT_SECRET
+    );
+    server.answer(400, &error);
+    screen.live(async |user| {
+        open_authorization(&user).await;
+        user.typed("t");
+        user.sees("Scope").await;
+        user.sees("red").await;
+        assert_clean(&user.text());
+        has_none(&user.text(), &[identity::CLIENT_SECRET]);
+        user.typed("t");
+        user.sees("The identity provider refused the call").await;
+        assert_clean(&user.text());
+        has_none(&user.text(), &[identity::CLIENT_SECRET]);
+    });
+}
+
+/// FR-068: a literal value stops the save for each secret field and for a secret parameter.
+#[test]
+fn a_literal_credential_stops_the_save() {
+    let owner = "resource_owner_password_credentials";
+    let extra = [
+        "additionalParameters:",
+        "  accessTokenRequest:",
+        "    - {name: client_assertion, value: \"{{process.env.client}}\", placement: body}",
+        "    - {name: audience, value: api, placement: body}",
+    ];
+    for (row, entry, stops) in [
+        (5, None, true),
+        (8, None, true),
+        (14, Some(1), true),
+        (14, Some(2), false),
+    ] {
+        let auth = identity::section(2, owner, &extra);
+        let (dir, _user, mut screen, _server) = authorized(&auth);
+        let before = fs::read_to_string(dir.path().join("a.yml")).unwrap();
+        screen.live(async |user| {
+            open_authorization(&user).await;
+            // A harmless parameter is visible.
+            user.sees("audience: api").await;
+            user.key(KeyCode::Home);
+            let rows = row + entry.unwrap_or(0);
+            // The cursor starts on the first row.
+            for _ in 1..rows {
+                user.key(KeyCode::Down);
+            }
+            user.key(KeyCode::Enter);
+            for _ in 0..40 {
+                user.key(KeyCode::Backspace);
+            }
+            user.typed("literal-value");
+            user.settle().await;
+            assert_eq!(user.text().contains("literal-value"), !stops);
+            user.key(KeyCode::Enter);
+            user.ctrl('s');
+            let end = match stops {
+                true => "is a literal secret",
+                false => "The request is saved.",
+            };
+            user.sees(end).await;
+            assert_eq!(user.text().contains("literal-value"), !stops);
+        });
+        let after = fs::read_to_string(dir.path().join("a.yml")).unwrap();
+        assert_eq!(after == before, stops, "{row} {entry:?}:\n{after}");
+    }
+}
+
+/// The Git panel masks the literal credentials of each item, also when it is not open.
+#[test]
+fn a_diff_masks_the_credentials_of_an_authorization() {
+    let (registry, _) = identity::registry();
+    let diff = "@@ -1 +1 @@\n+  clientSecret: literal-1\n+  password: literal-2\n\
+        +  - name: client_assertion\n+    value: literal-3\n+  - name: audience\n\
+        +    value: visible\n+  clientSecret: \"{{name}}\"\n";
+    let redactor = apiman_tui::app::secrets::in_diff(diff, &registry, &Redactor::default());
+    let text = redactor.text(diff);
+    assert!(!text.contains("literal-"), "{text}");
+    assert!(
+        text.contains("visible") && text.contains("{{name}}"),
+        "{text}"
+    );
+}
+
+/// The code, the PKCE secret, and the pasted address of a sign-in (FR-064, FR-069).
+#[test]
+fn a_sign_in_shows_and_keeps_no_secret() {
+    let more = [
+        "callbackUrl: https://app.test/done",
+        "pkce: {method: plain}",
+        "state: fixed-state",
+    ];
+    let auth = identity::section(2, "authorization_code", &more);
+    let (dir, user_files, mut screen, server) = authorized(&auth);
+    let browser = Arc::clone(&screen.browser);
+    let verifier = || {
+        let addresses = browser.0.lock().unwrap();
+        let (_, query) = addresses.last().unwrap().split_once('?').unwrap();
+        apiman_core::auth::address::query_pairs(query)
+            .into_iter()
+            .find(|(name, _)| name == "code_challenge")
+            .unwrap()
+            .1
+    };
+    let mut verifiers = Vec::new();
+    screen.live(async |user| {
+        open_authorization(&user).await;
+        user.typed("t");
+        user.sees("╔ Sign in").await;
+        // With the method `plain`, the address contains the PKCE secret.
+        user.sees("state=fixed-state").await;
+        verifiers.push(verifier());
+        has_none(&user.text(), &[&verifiers[0][..20]]);
+        let hostile = "error_description=%1B%5B31mred%07%E2%80%AE+client-secret-1";
+        let denied = format!("https://app.test/done?state=fixed-state&error=denied&{hostile}");
+        user.input(Input::Paste(denied));
+        user.key(KeyCode::Enter);
+        user.sees("The identity provider refused the call: denied")
+            .await;
+        assert_clean(&user.text());
+        has_none(&user.text(), &[identity::CLIENT_SECRET]);
+        user.typed("t");
+        user.sees("╔ Sign in").await;
+        verifiers.push(verifier());
+        let address = "https://app.test/done?state=fixed-state&code=the-pasted-code";
+        user.input(Input::Paste(address.to_owned()));
+        user.settle().await;
+        has_none(&user.text(), &["the-pasted-code"]);
+        user.key(KeyCode::Enter);
+        user.sees("Active").await;
+        has_none(&user.text(), &["the-pasted-code"]);
+        user.key(KeyCode::F(8));
+        user.sees("token_finished").await;
+        has_none(&user.text(), &["the-pasted-code", "access-token"]);
+    });
+    assert_eq!(server.sent(0, "code").unwrap(), "the-pasted-code");
+    assert_eq!(server.sent(0, "code_verifier").unwrap(), verifiers[1]);
+    assert_ne!(verifiers[0], verifiers[1]);
+    for directory in [dir.path(), user_files.path()] {
+        let secrets = [
+            "the-pasted-code",
+            "access-token",
+            &verifiers[0],
+            &verifiers[1],
+        ];
+        has_none(&all_files(directory), &secrets);
+    }
 }

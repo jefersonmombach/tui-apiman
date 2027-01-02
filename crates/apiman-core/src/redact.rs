@@ -84,6 +84,11 @@ impl Redactor {
         redactor
     }
 
+    /// Adds the name of a sensitive header.
+    pub fn add_header(&mut self, name: &str) {
+        self.headers.insert(name.to_lowercase());
+    }
+
     /// Adds a value that a step captured. It masks a value of 6 or more characters.
     pub fn add_captured(&mut self, value: &str) {
         if self.insert_limited(value) {
@@ -216,6 +221,107 @@ impl Redactor {
     }
 }
 
+/// The names whose values are credentials in form text, in JSON text, and in an address.
+const CREDENTIAL_NAMES: [&str; 8] = [
+    "client_secret",
+    "client_assertion",
+    "password",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "code",
+    "code_verifier",
+];
+
+/// Masks the values of credential names in form text, JSON text, and addresses.
+///
+/// This mask finds a credential that the application does not know, for example one in the error
+/// text of an identity provider. The case of a name has no effect. `extra_names` has more names.
+pub fn credential_values<'a>(text: &'a str, extra_names: &[&str]) -> Cow<'a, str> {
+    let bytes = text.as_bytes();
+    let names: Vec<&str> = CREDENTIAL_NAMES
+        .iter()
+        .chain(extra_names)
+        .copied()
+        .filter(|name| !name.is_empty())
+        .collect();
+    let mut result = String::new();
+    let mut covered = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        let starts = index == 0 || !is_name_byte(bytes[index - 1]);
+        let value = starts
+            .then(|| {
+                names
+                    .iter()
+                    .find_map(|name| value_after(bytes, index, name))
+            })
+            .flatten();
+        match value {
+            Some(range) => {
+                result.push_str(&text[covered..range.start]);
+                result.push_str(REDACTED);
+                covered = range.end;
+                index = range.end;
+            }
+            None => index += 1,
+        }
+    }
+    if covered == 0 {
+        return Cow::Borrowed(text);
+    }
+    result.push_str(&text[covered..]);
+    Cow::Owned(result)
+}
+
+fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"_-".contains(&byte) || !byte.is_ascii()
+}
+
+/// The range of the value of `name`, when the name starts at `index`. An empty value has no range.
+fn value_after(bytes: &[u8], index: usize, name: &str) -> Option<Range<usize>> {
+    let skip = |mut at: usize, wanted: &[u8]| {
+        while bytes.get(at).is_some_and(|byte| wanted.contains(byte)) {
+            at += 1;
+        }
+        at
+    };
+    let end = index + name.len();
+    if !bytes.get(index..end)?.eq_ignore_ascii_case(name.as_bytes()) {
+        return None;
+    }
+    // JSON text inside of a JSON string has `\"` instead of `"`.
+    let quoted = skip(end, b"\\\"'");
+    let sign = skip(quoted, b" \t\r\n");
+    match bytes.get(sign)? {
+        b'=' => {}
+        // Plain text can contain "code: 5", which is not a credential.
+        b':' if quoted > end || name != "code" => {}
+        _ => return None,
+    }
+    let value = skip(sign + 1, b" \t\r\n");
+    let start = skip(value, b"\\\"'");
+    let length = if start > value {
+        // The value ends at the same quote. A quote with more escape signs is part of the value.
+        let (escapes, quote) = (start - value - 1, bytes[start - 1]);
+        let mut slashes = 0;
+        let end = bytes[start..].iter().position(|byte| {
+            let ends = *byte == quote && slashes <= escapes;
+            if !ends {
+                slashes = if *byte == b'\\' { slashes + 1 } else { 0 };
+            }
+            ends
+        });
+        end.map(|end| end - slashes)
+    } else {
+        bytes[start..]
+            .iter()
+            .position(|byte| byte.is_ascii_whitespace() || b"&#\"',;)}]<>\\".contains(byte))
+    };
+    let length = length.unwrap_or(bytes.len() - start);
+    (length > 0).then(|| start..start + length)
+}
+
 /// The percent-encoded form. `form` writes a space as `+`.
 fn percent_encode(value: &str, lowercase: bool, form: bool) -> String {
     let mut result = String::with_capacity(value.len());
@@ -339,6 +445,61 @@ mod tests {
         // The percent-encoded form `a%20b%22c` is the longest one, at 9 bytes.
         assert_eq!(redactor.longest_pattern(), 9);
         assert_eq!(Redactor::default().longest_pattern(), 0);
+    }
+
+    #[test]
+    fn a_new_header_name_is_sensitive() {
+        let mut redactor = Redactor::default();
+        redactor.add_header("X-Token");
+        assert_eq!(redactor.header("x-token", "value"), REDACTED);
+    }
+
+    #[test]
+    fn credential_names_hide_their_values() {
+        for (text, expected) in [
+            (
+                "grant_type=x&client_secret=a%20b&scope=s",
+                "grant_type=x&client_secret=[REDACTED]&scope=s",
+            ),
+            (
+                r#"{"access_token": "a\"b", "n": 1}"#,
+                r#"{"access_token": "[REDACTED]", "n": 1}"#,
+            ),
+            (
+                r#"{"password":42,"x":1}"#,
+                r#"{"password":[REDACTED],"x":1}"#,
+            ),
+            ("http://h/cb?CODE=abc#x", "http://h/cb?CODE=[REDACTED]#x"),
+            (
+                r#"body: {\"refresh_token\":\"abc\"}"#,
+                r#"body: {\"refresh_token\":\"[REDACTED]\"}"#,
+            ),
+            (
+                "Bad code_verifier=1 here",
+                "Bad code_verifier=[REDACTED] here",
+            ),
+            ("http://h/?tok=1&x=2", "http://h/?tok=[REDACTED]&x=2"),
+        ] {
+            assert_eq!(credential_values(text, &["tok"]), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn other_text_stays_without_a_copy() {
+        for text in [
+            "error_code=5",
+            "code: 5",
+            "the password is wrong",
+            "client_secret=",
+            "zip-code=5",
+            "é",
+            "",
+        ] {
+            assert!(
+                matches!(credential_values(text, &[""]), Cow::Borrowed(same) if same == text),
+                "{text}"
+            );
+        }
     }
 
     #[test]

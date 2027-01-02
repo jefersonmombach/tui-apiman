@@ -3,11 +3,13 @@
 //! A document keeps the full tree of its file. The model is a typed view of the sections
 //! that the application uses. A save merges only the changed fields into the tree.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::merge::merge;
+use super::prefixes::{self, PrefixDocument};
 use super::write::{self, Fingerprint, WriteOptions};
 use crate::error::{CoreError, FileWarning};
 use crate::protocol::ProtocolKind;
@@ -48,6 +50,8 @@ pub struct RequestDocument {
     saved_tree: Option<Node>,
     /// The variables of the file, for the secret check.
     saved_variables: Vec<Variable>,
+    /// The token prefix that is not saved yet. The collection file contains the prefixes.
+    token_prefix: Option<String>,
 }
 
 impl fmt::Debug for RequestDocument {
@@ -79,6 +83,7 @@ impl RequestDocument {
             fingerprint: Fingerprint::Absent,
             saved_tree: Some(Node::mapping()),
             saved_variables: Vec::new(),
+            token_prefix: None,
         }
     }
 
@@ -100,6 +105,7 @@ impl RequestDocument {
             fingerprint,
             saved_tree: None,
             saved_variables,
+            token_prefix: None,
         })
     }
 
@@ -170,15 +176,29 @@ impl RequestDocument {
         Ok(())
     }
 
-    /// True when the tree differs from the saved file.
+    /// True when the tree or the prefix differs from the saved files.
     pub fn is_modified(&self) -> bool {
-        self.saved_tree
-            .as_ref()
-            .is_some_and(|saved| *saved != self.tree)
+        self.token_prefix.is_some()
+            || self
+                .saved_tree
+                .as_ref()
+                .is_some_and(|saved| *saved != self.tree)
+    }
+
+    /// The prefix that is not saved yet. `None` means that the prefix of the collection file
+    /// applies.
+    pub fn token_prefix(&self) -> Option<&str> {
+        self.token_prefix.as_deref()
+    }
+
+    /// Sets the prefix for the next `Collection::save_with_prefix`. `save` does not write it.
+    pub fn set_token_prefix(&mut self, prefix: Option<String>) {
+        self.token_prefix = prefix;
     }
 
     /// Goes back to the saved content. A document without changes stays the same.
     pub fn discard_edits(&mut self) -> Result<(), CoreError> {
+        self.token_prefix = None;
         let Some(saved) = self.saved_tree.clone() else {
             return Ok(());
         };
@@ -189,14 +209,14 @@ impl RequestDocument {
         Ok(())
     }
 
-    /// Writes the file atomically.
-    pub fn save(&mut self, options: WriteOptions) -> Result<WriteOutcome, CoreError> {
+    /// The new content in a temporary file, or `None` without a change.
+    fn prepare(&self) -> Result<Option<write::PreparedWrite>, CoreError> {
         if self
             .saved_tree
             .as_ref()
             .is_none_or(|saved| *saved == self.tree)
         {
-            return Ok(WriteOutcome::Unchanged);
+            return Ok(None);
         }
         let protocol = &self.model.protocol;
         let built_in = [
@@ -214,7 +234,14 @@ impl RequestDocument {
         let text = emit(&self.tree, FileKind::Request);
         // The new content must be a file that the loader accepts.
         parse(&text, &self.path)?;
-        let prepared = write::prepare(&self.path, text.as_bytes())?;
+        write::prepare(&self.path, text.as_bytes()).map(Some)
+    }
+
+    /// Writes the file atomically.
+    pub fn save(&mut self, options: WriteOptions) -> Result<WriteOutcome, CoreError> {
+        let Some(prepared) = self.prepare()? else {
+            return Ok(WriteOutcome::Unchanged);
+        };
         self.fingerprint = prepared.commit(self.fingerprint, options)?;
         self.saved_tree = None;
         self.saved_variables.clone_from(&self.model.variables);
@@ -261,6 +288,27 @@ impl RequestDocument {
     }
 }
 
+impl PrefixDocument for RequestDocument {
+    fn token_prefix(&self) -> Option<&str> {
+        self.token_prefix()
+    }
+
+    fn set_token_prefix(&mut self, prefix: Option<String>) {
+        self.set_token_prefix(prefix);
+    }
+
+    fn check_file(&self, options: WriteOptions) -> Result<(), CoreError> {
+        match self.prepare()? {
+            Some(prepared) => prepared.check(self.fingerprint, options),
+            None => Ok(()),
+        }
+    }
+
+    fn save_file(&mut self, options: WriteOptions) -> Result<WriteOutcome, CoreError> {
+        self.save(options)
+    }
+}
+
 /// The index of the chosen variant of a list: the one with `selected: true`, or the first.
 fn variant_index(variants: &[Node]) -> Option<usize> {
     variants
@@ -296,7 +344,7 @@ fn keys_of_mut(node: &mut Node) -> Option<&mut Node> {
 }
 
 /// The node at a descriptor path in one tree.
-fn walk<'a>(root: &'a Node, protocol: &str, path: &str) -> Option<&'a Node> {
+pub(super) fn walk<'a>(root: &'a Node, protocol: &str, path: &str) -> Option<&'a Node> {
     let (start, rest) = match path.strip_prefix("settings.") {
         Some(rest) => (root.get("settings")?, rest),
         None => (root.get(protocol)?, path),
@@ -307,7 +355,12 @@ fn walk<'a>(root: &'a Node, protocol: &str, path: &str) -> Option<&'a Node> {
 
 /// Sets or removes the node at a descriptor path. Returns `None` when the path does not fit
 /// the tree, for example when a list has no variant.
-fn set_at(root: &mut Node, protocol: &str, path: &str, value: Option<Node>) -> Option<()> {
+pub(super) fn set_at(
+    root: &mut Node,
+    protocol: &str,
+    path: &str,
+    value: Option<Node>,
+) -> Option<()> {
     let create = value.is_some();
     let (start, rest) = match path.strip_prefix("settings.") {
         Some(rest) => ("settings", rest),
@@ -328,9 +381,31 @@ fn set_at(root: &mut Node, protocol: &str, path: &str, value: Option<Node>) -> O
             if let Node::Mapping(entries) = keys {
                 entries.retain(|(key, _)| key != last);
             }
+            prune(root, start, parents);
         }
     }
     Some(())
+}
+
+/// Removes the parents that a removal left empty, from the innermost one. The section `start`
+/// stays. The schema does not permit an empty mapping in each place.
+fn prune(root: &mut Node, start: &str, parents: &[&str]) {
+    for depth in (1..=parents.len()).rev() {
+        let parent = child_mut(root, start, false).and_then(|section| {
+            parents[..depth - 1].iter().try_fold(section, |node, key| {
+                child_mut(keys_of_mut(node)?, key, false)
+            })
+        });
+        let Some(Node::Mapping(entries)) = parent.and_then(keys_of_mut) else {
+            return;
+        };
+        let empty = |node: &Node| node.as_mapping().is_some_and(<[_]>::is_empty);
+        let before = entries.len();
+        entries.retain(|(key, node)| key != parents[depth - 1] || !empty(node));
+        if entries.len() == before {
+            return;
+        }
+    }
 }
 
 /// The value of a mapping key. With `create`, a missing key gets an empty mapping.
@@ -479,6 +554,8 @@ pub struct Defaults {
     /// False when the collection disables the proxy.
     pub use_system_proxy: bool,
     pub client_certificates: Vec<ClientCertificate>,
+    /// The custom token prefixes, by item path. Only the collection file supplies them.
+    pub token_prefixes: BTreeMap<String, String>,
     /// The warnings of the file.
     pub warnings: Vec<FileWarning>,
 }
@@ -493,6 +570,7 @@ impl Default for Defaults {
             settings: None,
             use_system_proxy: true,
             client_certificates: Vec::new(),
+            token_prefixes: BTreeMap::new(),
             warnings: Vec::new(),
         }
     }
@@ -555,6 +633,9 @@ impl Defaults {
                     ));
                 }
             }
+        }
+        if kind == FileKind::Collection {
+            defaults.token_prefixes = prefixes::read(&root)?;
         }
         defaults.warnings = warnings;
         Ok(defaults)

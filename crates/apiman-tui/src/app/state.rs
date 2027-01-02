@@ -39,6 +39,9 @@ pub struct ViewRows {
     pub diff: usize,
     pub help: usize,
     pub log: usize,
+    /// The height of the address in the sign-in dialog, and its number of rows.
+    pub sign_in: usize,
+    pub sign_in_total: usize,
     /// The columns for the text of a response row.
     pub response_width: usize,
     /// The columns of the diff.
@@ -95,6 +98,7 @@ pub enum Overlay {
     NameInput,
     PathInput,
     Confirmation,
+    SignIn,
 }
 
 /// The kinds of background tasks. Each kind has its own generation number (R3).
@@ -109,11 +113,15 @@ pub enum TaskKind {
     Run,
     Git,
     Copy,
+    /// The effective authorization of the open item.
+    Authorization,
+    /// A token action.
+    Token,
 }
 
 impl TaskKind {
     /// All kinds, in the order of their index.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Open,
         Self::FileChange,
         Self::Scan,
@@ -123,6 +131,8 @@ impl TaskKind {
         Self::Run,
         Self::Git,
         Self::Copy,
+        Self::Authorization,
+        Self::Token,
     ];
 
     fn index(self) -> usize {
@@ -136,12 +146,25 @@ impl TaskKind {
 /// The kinds of work that another operation can refuse (FR-101).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Work {
-    /// The start of a run. A pull refuses it.
+    /// The start of a run. A pull or a token action refuses it.
     Run,
-    /// A create, a rename, a delete, or a change of the environment. A run or a pull refuses it.
+    /// A create, a rename, or a delete. A run or a pull refuses it.
     Change,
-    /// A reload or a different collection. A run or each Git action refuses it.
+    /// A change of the environment. A run, a pull, or a token action refuses it.
+    Environment,
+    /// A reload or a different collection. A run, a token action, or each Git action refuses it.
     Reload,
+    /// A new token or a refresh of it. A run or a different token action refuses it.
+    Token,
+}
+
+/// A write that waits for the permission to delete comments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommentLoss {
+    /// The save of the open item. The comments are in the collection file.
+    CollectionFile,
+    /// A rename or a delete.
+    Operation(crate::tasks::Operation),
 }
 
 /// The last message for the user. The message is translated when it is drawn.
@@ -212,6 +235,10 @@ pub struct AppState {
     pub busy: bool,
     /// The permissions of the last save. A dialog adds one and keeps the others.
     pub save_options: WriteOptions,
+    /// The same permissions for the collection file, which has the prefixes of the tokens.
+    pub collection_save_options: WriteOptions,
+    /// What the dialog about deleted comments continues. `None` is the save of the open item.
+    pub comment_loss: Option<CommentLoss>,
     /// The start flags. The workspace changes only the environment, the RAM limit, and `temp_dir`
     /// (FR-053).
     pub options: RunOptions,
@@ -248,11 +275,18 @@ pub struct AppState {
     /// The protocols of the engine. The editor reads the descriptors from it, and nothing else
     /// reads it.
     pub registry: Arc<ExecutorRegistry>,
-    /// The run in progress. The engine thread has the session and the store during it.
+    /// The token of the open item.
+    pub token: super::token::TokenPanel,
+    /// The sign-in that waits for the user. A run or a token action started it.
+    pub sign_in: Option<super::sign_in::SignInAttempt>,
+    /// The memory use of the process, for the status bar.
+    pub memory: crate::memory::MemoryIndicator,
+    /// The run in progress. The engine thread has the store during it.
     pub run: Option<super::runs::RunState>,
     /// The responses of the last run. `None` during a run and before the first one.
     pub results: Option<super::responses::ResponseStore>,
-    /// The values that the runs of this session share. It is given to the engine thread for a run.
+    /// The values that the runs of this session share. A run gets a copy and gives back a new one.
+    /// Both have the same tokens, so the token section also works during a run.
     pub session: apiman_engine::session::RunSession,
     /// The response panel, while a result is on show.
     pub response: Option<super::response_view::ResponseView>,
@@ -287,6 +321,8 @@ impl AppState {
             tls_check_off: false,
             busy: false,
             save_options: WriteOptions::default(),
+            collection_save_options: WriteOptions::default(),
+            comment_loss: None,
             options: RunOptions::default(),
             waiting: None,
             quit_after_git: false,
@@ -307,6 +343,9 @@ impl AppState {
                 std::iter::empty::<&str>(),
             ),
             redactor_stale: true,
+            token: super::token::TokenPanel::default(),
+            sign_in: None,
+            memory: crate::memory::MemoryIndicator::default(),
             run: None,
             results: None,
             session: apiman_engine::session::RunSession::default(),
@@ -355,7 +394,9 @@ impl AppState {
             "tui.error.busy"
         } else if self.run.is_some() && work != Work::Run {
             "tui.notice.refused_run"
-        } else if super::git::pulling(self)
+        } else if self.token.active.is_some() && work != Work::Change {
+            "tui.notice.refused_token"
+        } else if (super::git::pulling(self) && work != Work::Token)
             || (work == Work::Reload && super::git::action_running(self))
         {
             "tui.notice.refused_git"
@@ -396,6 +437,7 @@ impl AppState {
         self.session.clear();
         self.registry.clear_sessions();
         self.redactor_stale = true;
+        self.token.stale = true;
     }
 
     /// Replaces the status message.

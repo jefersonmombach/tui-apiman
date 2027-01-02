@@ -4,6 +4,7 @@
 //! run. Above the total limit, the oldest body of a passed step goes first, then the oldest body of
 //! another step. The result and the headers of every step stay. A run start deletes all entries.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use apiman_core::redact::Redactor;
@@ -53,6 +54,8 @@ pub struct StoredResult {
 /// The responses of one run.
 pub struct ResponseStore {
     entries: Vec<StoredResult>,
+    /// The positions of the steps that used a token.
+    with_token: BTreeSet<usize>,
     ram_limit: u64,
     total_limit: Option<u64>,
 }
@@ -71,6 +74,7 @@ impl ResponseStore {
     pub fn new(ram_limit: u64, total_limit: Option<u64>) -> Self {
         Self {
             entries: Vec::new(),
+            with_token: BTreeSet::new(),
             ram_limit,
             total_limit,
         }
@@ -79,6 +83,16 @@ impl ResponseStore {
     /// The stored steps, in step order.
     pub fn entries(&self) -> &[StoredResult] {
         &self.entries
+    }
+
+    /// Remembers that the step at this position of the run used a token.
+    pub fn mark_token(&mut self, index: usize) {
+        self.with_token.insert(index);
+    }
+
+    /// True when the step used a token.
+    pub fn used_token(&self, entry: &StoredResult) -> bool {
+        self.with_token.contains(&entry.index)
     }
 
     /// The bytes that the next body may keep in RAM. The limit minus the bytes in RAM now.
@@ -122,6 +136,7 @@ impl ResponseStore {
     /// Deletes all entries. A run start uses this.
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.with_token.clear();
     }
 
     fn enforce_total(&mut self) {

@@ -99,7 +99,13 @@ fn http_preset_has_no_tui_crate() {
         "--edges",
         "normal",
     ]);
-    for banned in ["apiman-tui", "ratatui", "crossterm", "arboard"] {
+    for banned in [
+        "apiman-tui",
+        "ratatui",
+        "crossterm",
+        "arboard",
+        "memory-stats",
+    ] {
         assert!(!names(&tree).contains(banned), "{banned}");
     }
 }
@@ -140,6 +146,7 @@ fn full_trees_have_no_tui_no_openssl_and_no_libgit2() {
             for banned in [
                 "crossterm",
                 "ratatui",
+                "memory-stats",
                 "openssl",
                 "openssl-sys",
                 "native-tls",

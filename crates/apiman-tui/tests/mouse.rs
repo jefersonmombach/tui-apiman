@@ -364,3 +364,51 @@ fn the_mouse_works_in_the_git_panel() {
     assert_eq!(panel.message.text(), "By mouse");
     assert!(!panel.editing);
 }
+
+/// The buttons of the token section and of the sign-in dialog do what their keys do (feature 006).
+#[test]
+fn the_buttons_of_the_authorization_do_the_actions_of_their_keys() {
+    use apiman_tui::app::TokenButton;
+    use apiman_tui::app::sign_in::Listening;
+    use support::{identity, places};
+    let auth = identity::section(2, "client_credentials", &[]);
+    let dir = identity::collection(&[("a.yml", &identity::request("a", &auth))]);
+    let (mut state, _) = identity::state(dir.path());
+    identity::open(&mut state, Action::OpenRequest("a.yml".into()), false);
+    // The section is below the fields, so the cursor goes to its row.
+    update(&mut state, Action::EditorMove(isize::MAX));
+    let cache = draw(&state);
+    let at = |cache: &LayoutCache, state: &AppState, target| {
+        let (column, row) = point_of(cache, target);
+        mouse::action(click(column, row), state, cache)
+    };
+    for button in [
+        TokenButton::Get,
+        TokenButton::Refresh,
+        TokenButton::Clear,
+        TokenButton::Reveal,
+    ] {
+        let found = at(&cache, &state, HitTarget::TokenButton(button));
+        assert!(
+            matches!(found, Some(Action::TokenClick(clicked)) if clicked == button),
+            "{found:?}"
+        );
+    }
+    let token = HitTarget::TokenButton(TokenButton::Get);
+    let (column, row) = point_of(&cache, token);
+    places::show_sign_in(&mut state, Listening::Waiting);
+    let cache = draw(&state);
+    let found = [0, 1, 2].map(|index| at(&cache, &state, HitTarget::Button(index)));
+    assert!(matches!(
+        found,
+        [
+            Some(Action::SignInCopy),
+            Some(Action::SignInConfirm),
+            Some(Action::SignInCancel)
+        ]
+    ));
+    // The dialog covers the token section, so its buttons do not answer.
+    assert!(mouse::action(click(column, row), &state, &cache).is_none());
+    let wheel = mouse::action(wheel_down(column, row), &state, &cache);
+    assert!(matches!(wheel, Some(Action::SignInScroll(3))), "{wheel:?}");
+}

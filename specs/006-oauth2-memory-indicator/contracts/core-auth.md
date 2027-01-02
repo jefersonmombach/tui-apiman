@@ -15,6 +15,8 @@ impl OAuth2Config {
     pub fn to_node(&self) -> Node;
     /// Checks the rules of the data model. It makes no network call.
     pub fn validate(&self) -> Result<(), AuthError>;
+    /// The name of the header with the token. `None` means a query parameter.
+    pub fn token_header(&self) -> Option<&str>;
 }
 pub fn is_secret_parameter(name: &str) -> bool;
 
@@ -41,6 +43,10 @@ pub mod address {
     pub fn add_query(address: &str, pairs: &[(&str, &str)]) -> String;
     pub fn query_pairs(query: &str) -> Vec<(String, String)>;
     pub fn remove_query(address: &str, name: &str) -> String;
+    /// The host of an address without encryption on a different computer (FR-023).
+    pub fn insecure_host(address: &str) -> Option<&str>;
+    /// The encoded name and password for the `Basic` scheme (RFC 6749, section 2.3.1).
+    pub fn basic_credentials(username: &str, password: &str) -> String;
 }
 ```
 
@@ -50,17 +56,34 @@ pub mod address {
 ## Collections and documents
 
 ```rust
+pub const COLLECTION_FILE: &str = "opencollection.yml";
 pub enum DefaultsOwner { Collection, Folder(ItemId) }
 
 impl Collection {
     pub fn open_defaults(&self, owner: DefaultsOwner) -> Result<DefaultsDocument, CoreError>;
+    /// The folders of an item, with the nearest folder first.
+    pub fn folders(&self, id: ItemId) -> Result<Vec<&IndexItem>, CoreError>;
+    /// `item` is the relative path of the item. An empty path is the collection.
+    pub fn save_with_prefix(&self, item: &Path, document: &mut dyn PrefixDocument, options: WriteOptions,
+        collection_options: WriteOptions) -> Result<WriteOutcome, CoreError>;
 }
+/// A document with a token prefix that is not saved yet. `RequestDocument` and `DefaultsDocument`
+/// implement it. `None` means that the prefix of the collection file applies.
+pub trait PrefixDocument {
+    fn token_prefix(&self) -> Option<&str>;
+    fn set_token_prefix(&mut self, prefix: Option<String>);
+    /* private steps of a save */
+}
+/// The key of an item in the prefix map.
+pub fn prefix_key(item: &Path) -> String;
 impl DefaultsDocument {
     pub fn field(&self, path: &str) -> Option<&Node>;
     pub fn saved_field(&self, path: &str) -> Option<&Node>;
     pub fn set_field(&mut self, path: &str, value: Option<Node>) -> Result<(), CoreError>;
     pub fn is_modified(&self) -> bool;
     pub fn discard_edits(&mut self) -> Result<(), CoreError>;
+    /// Puts the unsaved edits on newer content of the same file.
+    pub fn rebase(&mut self, fresh: DefaultsDocument);
     pub fn save(&mut self, options: WriteOptions) -> Result<WriteOutcome, CoreError>;
 }
 pub struct Defaults {
@@ -70,6 +93,7 @@ pub struct Defaults {
 }
 ```
 
+- `VariableScopes::resolve_section` resolves the variables of one section with the scopes of an item.
 - `Collection::save_with_prefix` saves a document and one prefix. It prepares both files before the first rename.
 - `rename` and `delete` keep the prefix map correct. They write `opencollection.yml` only if the map has an entry for
   the item or for its content.
@@ -119,6 +143,7 @@ pub trait ProtocolUiDescriptor: Send + Sync {
 }
 ```
 
+- `FieldDescriptor::new(path, label_key, kind, editor)` gives a field without the optional metadata.
 - The editor shows a default only while the path in `excludes` has no value.
 - If more than one protocol supplies the same tab identifier, the first protocol applies.
 

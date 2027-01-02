@@ -2,7 +2,7 @@
 
 use ratatui::layout::{Constraint, Layout, Rect};
 
-use crate::app::{EntryPart, Focus, ViewRows};
+use crate::app::{EntryPart, Focus, TokenButton, ViewRows};
 use crate::input::keys::Command;
 
 /// The smallest width of the workspace.
@@ -81,6 +81,8 @@ pub enum HitTarget {
         part: EntryPart,
     },
     Button(usize),
+    /// A button of the token section.
+    TokenButton(TokenButton),
     EnvironmentSelector,
     /// A result of a run, a header, or an assertion in the response panel.
     ResultRow(usize),

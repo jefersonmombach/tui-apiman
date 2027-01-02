@@ -53,6 +53,13 @@ fn a_screen_below_60_columns_shows_only_the_resize_message() {
     let text = screen.text();
     assert!(text.contains("too small"), "{text}");
     assert!(!text.contains(" Collection "), "{text}");
+    // The way to the help stays in the second last row (feature 006, FR-081).
+    let rows: Vec<&str> = text.lines().collect();
+    assert!(rows[22].ends_with(" F1  Help "), "{text}");
+    assert!(
+        rows[2..22].iter().all(|row| row.trim().is_empty()),
+        "{text}"
+    );
 }
 
 #[test]

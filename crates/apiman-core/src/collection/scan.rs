@@ -18,7 +18,8 @@ use crate::yaml::view::View;
 
 const BLOCK_BYTES: usize = 1024;
 
-pub(super) const COLLECTION_FILE: &str = "opencollection.yml";
+/// The file of the settings of a collection, in its root folder.
+pub const COLLECTION_FILE: &str = "opencollection.yml";
 pub(super) const FOLDER_FILE: &str = "folder.yml";
 pub(super) const ENVIRONMENT_DIR: &str = "environments";
 

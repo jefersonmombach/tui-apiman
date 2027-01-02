@@ -9,6 +9,7 @@ use apiman_engine::report::Message;
 
 use super::action::Action;
 use super::dialog::{Dialog, DialogKind};
+use super::document::OpenDocument;
 use super::state::{AppState, Focus, Overlay, Work};
 use super::update;
 use super::update::Update;
@@ -215,6 +216,7 @@ pub fn submit(state: &mut AppState, result: &mut Update) {
             path: from.clone(),
             name,
             allow_comment_loss: false,
+            collection_comment_loss: false,
         },
     };
     let inner = update(state, Action::Files(operation));
@@ -307,7 +309,13 @@ pub fn start_delete(state: &mut AppState, result: &mut Update) {
     let Some(path) = state.pending_delete.clone() else {
         return;
     };
-    let inner = update(state, Action::Files(Operation::Delete { path }));
+    let inner = update(
+        state,
+        Action::Files(Operation::Delete {
+            path,
+            collection_comment_loss: false,
+        }),
+    );
     if inner.effects.is_empty() {
         state.pending_delete = None;
     }
@@ -397,27 +405,43 @@ pub fn on_renamed(
     let Some(open) = workspace.open.as_mut() else {
         return;
     };
-    if open.path == from
-        && let Some(document) = document
-    {
-        if open.modified() {
-            let name = document.model().name.clone();
-            open.document
-                .rebase(document.path().to_path_buf(), &name, document.fingerprint());
-            open.path = to;
-            return;
+    let Ok(rest) = open.path.strip_prefix(from) else {
+        return;
+    };
+    state.token.stale = true;
+    let same = open.path == from;
+    // A join with an empty path adds a separator.
+    let moved = if same { to } else { to.join(rest) };
+    let modified = open.modified();
+    match &mut open.document {
+        OpenDocument::Request(edited) => match document {
+            Some(document) if same && modified => {
+                let name = document.model().name.clone();
+                let file = document.path().to_path_buf();
+                edited.rebase(file, &name, document.fingerprint());
+                open.path = moved;
+            }
+            Some(_) if same => {
+                workspace.open = None;
+                let inner = update(state, Action::OpenRequest(moved));
+                result.effects.extend(inner.effects);
+            }
+            _ => {
+                // The rename moved the file and did not change its content.
+                let name = edited.model().name.clone();
+                let fingerprint = edited.fingerprint();
+                let file = workspace.collection.root().join(&moved);
+                edited.rebase(file, &name, fingerprint);
+                open.path = moved;
+            }
+        },
+        // The name of the folder is in the same file, so a job reads it again. The edits stay.
+        OpenDocument::Settings(_) => {
+            open.path = moved.clone();
+            open.moved = true;
+            let inner = update(state, Action::OpenSettings(moved));
+            result.effects.extend(inner.effects);
         }
-        workspace.open = None;
-        let inner = update(state, Action::OpenRequest(to));
-        result.effects.extend(inner.effects);
-    } else if let Ok(rest) = open.path.strip_prefix(from) {
-        // The rename moved the file and did not change its content.
-        let moved = to.join(rest);
-        let name = open.document.model().name.clone();
-        let fingerprint = open.document.fingerprint();
-        let file = workspace.collection.root().join(&moved);
-        open.document.rebase(file, &name, fingerprint);
-        open.path = moved;
     }
 }
 

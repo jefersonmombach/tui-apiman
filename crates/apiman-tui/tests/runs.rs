@@ -93,7 +93,7 @@ fn drive(state: &mut AppState, effects: Vec<Effect>, cancel_after: Option<usize>
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         for effect in effects {
             if let Effect::Run(start) = effect {
-                let _ = engine::start(&sender, start);
+                let _ = engine::start(&sender, start, &support::tools());
             }
         }
         while state.run.is_some() {

@@ -1,7 +1,8 @@
 //! The save steps of the open request (data-model "State transitions", FR-064, FR-065, FR-111).
 //! The rule of FR-111 is checked here, before the file is written.
 
-use apiman_core::protocol::{FieldKind, TabDescriptor};
+use apiman_core::auth::is_secret_parameter;
+use apiman_core::protocol::{FieldDescriptor, FieldKind, TabDescriptor};
 use apiman_core::redact::Redactor;
 use apiman_core::variables::contains_token;
 
@@ -38,7 +39,7 @@ pub fn literal_secret(
                         let Some(parts) = open.entry_parts(field, index) else {
                             continue;
                         };
-                        let sensitive = field.secret || redactor.is_sensitive_header(&parts.name);
+                        let sensitive = is_secret_entry(field, &parts.name, redactor);
                         // An entry can move, so the saved list decides and not the position.
                         let changed = !open.saved_has_entry(field, &parts.name, &parts.value);
                         if sensitive && changed && is_literal(&parts.value) {
@@ -56,6 +57,14 @@ pub fn literal_secret(
         }
     }
     None
+}
+
+/// True when the value of this entry is a secret. The field decides, the name of a header, or the
+/// name of a parameter in a list that can have credentials (FR-068).
+pub fn is_secret_entry(field: &FieldDescriptor, name: &str, redactor: &Redactor) -> bool {
+    field.secret
+        || redactor.is_sensitive_header(name)
+        || (field.credential_names && is_secret_parameter(name))
 }
 
 /// True for a value that a file would store as a literal secret.

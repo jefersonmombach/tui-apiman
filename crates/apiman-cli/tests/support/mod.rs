@@ -328,3 +328,43 @@ impl Terminal {
         bytes
     }
 }
+
+/// The access token of the identity provider. No part of an output contains it.
+#[cfg(feature = "http")]
+pub const ACCESS_TOKEN: &str = "access-5e1f7b";
+
+/// Answers as an identity provider at `/token`, and as an API that needs the token at each
+/// other path. The API sends the credentials of the request back.
+#[cfg(feature = "http")]
+pub fn identity(recorded: &mock::Recorded) -> mock::Canned {
+    let sent = recorded.header("authorization").unwrap_or_default();
+    if recorded.target.starts_with("/token") {
+        let body = format!(
+            r#"{{"access_token":"{ACCESS_TOKEN}","refresh_token":"refresh-5e1f7b","expires_in":3600}}"#
+        );
+        return mock::Canned::new(200, body);
+    }
+    let status = if sent == format!("Bearer {ACCESS_TOKEN}") {
+        200
+    } else {
+        401
+    };
+    mock::Canned {
+        status,
+        headers: vec![("X-Echo".into(), sent.to_owned())],
+        body: format!(r#"{{"sent": "{sent}"}}"#).into_bytes(),
+    }
+}
+
+/// A collection file with OAuth 2.0 for each request that inherits it.
+pub fn oauth2_collection(token_url: &str, more: &str) -> String {
+    format!(
+        "{COLLECTION}request:\n  auth:\n    type: oauth2\n    \
+         accessTokenUrl: \"{token_url}\"\n{more}"
+    )
+}
+
+/// A request file that inherits the authentication.
+pub fn inheriting(name: &str, seq: u32, url: &str) -> String {
+    format!("{}  auth: inherit\n", request(name, seq, url))
+}

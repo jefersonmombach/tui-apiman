@@ -1,15 +1,18 @@
-//! The open request: its tabs, its fields, and the drafts of hidden fields (R5, FR-010, FR-060).
+//! The open item: its tabs, its fields, and the drafts of hidden fields (R5, FR-010, FR-060).
 //! The fields come from the descriptor of the protocol. The document is owned by the editor, so
 //! the edits stay in it until a save.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use apiman_core::collection::RequestDocument;
+use apiman_core::auth::DEFAULT_PREFIX;
 use apiman_core::error::CoreError;
-use apiman_core::protocol::{FieldCondition, FieldDescriptor, FieldKind, TabDescriptor};
+use apiman_core::protocol::{
+    DefaultValue, FieldCondition, FieldDescriptor, FieldKind, FieldStore, TabDescriptor,
+};
 use apiman_core::yaml::Node;
 
+use super::document::OpenDocument;
 use crate::input::text_input::TextInput;
 
 /// The parts of one entry of a list, for the screen.
@@ -31,22 +34,28 @@ pub enum EntryPart {
     Value,
 }
 
-/// The request that the editor shows.
+/// The request that the editor shows, or the settings of a folder or of the collection.
 #[derive(Clone, Debug)]
 pub struct OpenRequest {
-    /// The path relative to the collection root. A rename changes it.
+    /// The path of the item, relative to the collection root. A rename changes it. It is empty for
+    /// the settings of the collection.
     pub path: PathBuf,
-    pub document: RequestDocument,
+    pub document: OpenDocument,
+    /// The prefix of the token in the saved collection file. `None` means the default prefix.
+    pub saved_prefix: Option<String>,
+    /// True after a rename of the folder of these settings, until the new file is read.
+    pub moved: bool,
     /// The index of the tab in the descriptor.
     pub tab: usize,
-    /// The index of the field among the visible fields of the tab.
+    /// The index of the field among the visible fields of the tab. On the tab of the
+    /// authorization, the row of the access token follows the last field.
     pub field: usize,
     /// The selected row below the field: an entry of a key-value list, or a line of a text.
     pub list_entry: Option<usize>,
     /// The part of the entry that an edit changes.
     pub part: EntryPart,
-    /// The sections that were cleared, by payload path. A section comes back from here when its
-    /// choice is set again.
+    /// The cleared sections and the values of hidden fields, by payload path. They come back from
+    /// here when their choice is set again.
     pub drafts: BTreeMap<String, Node>,
     /// The text field of the edit mode. It is set only while the user edits a value.
     pub input: Option<TextInput>,
@@ -55,10 +64,12 @@ pub struct OpenRequest {
 impl OpenRequest {
     /// The editor of a document that was just read. The first tab and the first field are
     /// selected.
-    pub fn new(path: PathBuf, document: RequestDocument) -> Self {
+    pub fn new(path: PathBuf, document: impl Into<OpenDocument>) -> Self {
         Self {
             path,
-            document,
+            document: document.into(),
+            saved_prefix: None,
+            moved: false,
             tab: 0,
             field: 0,
             list_entry: None,
@@ -106,11 +117,13 @@ impl OpenRequest {
     }
 
     /// Moves the cursor by some rows. The rows are the fields of the tab, with the entries of each
-    /// list and the lines of each long text. It stops at the first and the last row.
-    pub fn move_rows(&mut self, delta: isize, fields: &[&FieldDescriptor]) {
+    /// list and the lines of each long text. With `token_row`, the row of the access token follows.
+    /// It stops at the first and the last row.
+    pub fn move_rows(&mut self, delta: isize, fields: &[&FieldDescriptor], token_row: bool) {
         let rows: Vec<usize> = fields
             .iter()
             .map(|field| 1 + self.sub_rows(field))
+            .chain(token_row.then_some(1))
             .collect();
         let total: usize = rows.iter().sum();
         if total == 0 {
@@ -181,7 +194,7 @@ impl OpenRequest {
                 let single = field.kind == FieldKind::Text;
                 let before = TextInput::with_text(self.text_ref(field), single, false).text();
                 if text != before {
-                    self.write_text(field.payload_path, &text)?;
+                    self.write_field(field, &text)?;
                 }
                 if !single {
                     let line = input_line(self.input.as_ref());
@@ -216,12 +229,78 @@ impl OpenRequest {
         self.text_ref(field).to_owned()
     }
 
-    /// The text of a field without a copy.
+    /// The text of a field without a copy. It does not include a default value, except for the
+    /// prefix of the token, whose empty text has its own meaning.
     pub fn text_ref(&self, field: &FieldDescriptor) -> &str {
-        self.document
-            .field(field.payload_path)
-            .and_then(|node| node.as_str())
-            .unwrap_or("")
+        if field.store == FieldStore::TokenPrefix {
+            return self.prefix();
+        }
+        let text = |path: &str| self.document.field(path).and_then(|node| node.as_str());
+        if let Some(text) = text(field.payload_path) {
+            return text;
+        }
+        // One text can replace the section of the choice.
+        let whole = field
+            .whole_value
+            .filter(|whole| text(whole.path).is_some_and(|current| current == whole.option));
+        whole.map_or("", |whole| whole.option)
+    }
+
+    /// The prefix of the token that applies now: the unsaved one, the saved one, or the default.
+    fn prefix(&self) -> &str {
+        let saved = self.saved_prefix.as_deref().unwrap_or(DEFAULT_PREFIX);
+        self.document.token_prefix().unwrap_or(saved)
+    }
+
+    /// True when a different field has the value that excludes this one.
+    pub fn excluded(&self, field: &FieldDescriptor) -> bool {
+        field
+            .excludes
+            .is_some_and(|path| self.document.field(path).is_some())
+    }
+
+    /// The default value of a field that has no value of its own. A value at the excluded path
+    /// takes the place of the default.
+    pub fn default_of(&self, field: &FieldDescriptor) -> Option<&'static str> {
+        let Some(DefaultValue::Shown(default)) = field.default else {
+            return None;
+        };
+        let own = match field.store {
+            FieldStore::Document => !self.text_ref(field).is_empty(),
+            FieldStore::TokenPrefix => self.prefix() != default,
+        };
+        (!self.excluded(field) && !own).then_some(default)
+    }
+
+    /// Writes the text of a field. A text in one of two fields that exclude each other removes the
+    /// other value.
+    fn write_field(&mut self, field: &FieldDescriptor, text: &str) -> Result<(), CoreError> {
+        if let Some(path) = field.excludes.filter(|_| !text.is_empty()) {
+            self.document.set_field(path, None)?;
+        }
+        match field.store {
+            FieldStore::Document => self.write_text(field.payload_path, text),
+            FieldStore::TokenPrefix => {
+                let saved = self.saved_prefix.as_deref().unwrap_or(DEFAULT_PREFIX);
+                // The saved prefix is no edit.
+                let prefix = (text != saved).then(|| text.to_owned());
+                self.document.set_token_prefix(prefix);
+                Ok(())
+            }
+        }
+    }
+
+    /// Removes the value of a field that has a default value. It returns `false` for a field
+    /// without one.
+    pub fn restore_default(&mut self, field: &FieldDescriptor) -> Result<bool, CoreError> {
+        let Some(DefaultValue::Shown(default)) = field.default else {
+            return Ok(false);
+        };
+        match field.store {
+            FieldStore::Document => self.document.set_field(field.payload_path, None)?,
+            FieldStore::TokenPrefix => self.write_field(field, default)?,
+        }
+        Ok(true)
     }
 
     /// Writes the text of a scalar value. Empty text removes the value.
@@ -230,8 +309,25 @@ impl OpenRequest {
         self.document.set_field(path, value)
     }
 
-    /// Sets a choice. A choice that was cleared gets the section of its clear path back first.
-    pub fn set_choice(&mut self, field: &FieldDescriptor, option: &str) -> Result<(), CoreError> {
+    /// Sets a choice. A choice that was cleared gets the section of its clear path back first. The
+    /// option for the whole section replaces it, and the section stays in the drafts.
+    pub fn set_choice(
+        &mut self,
+        field: &FieldDescriptor,
+        option: &str,
+        tabs: &[TabDescriptor],
+    ) -> Result<(), CoreError> {
+        if let Some(whole) = field.whole_value {
+            if option == whole.option {
+                self.keep_draft(whole.path);
+                return self
+                    .document
+                    .set_field(whole.path, Some(Node::string(option)));
+            }
+            if self.text_ref(field) == whole.option {
+                self.document.set_field(whole.path, None)?;
+            }
+        }
         if let Some(path) = field.clear_path
             && self.document.field(path).is_none()
             && let Some(kept) = self.drafts.remove(path)
@@ -239,12 +335,72 @@ impl OpenRequest {
             self.document.set_field(path, Some(kept))?;
         }
         self.document
-            .set_field(field.payload_path, Some(Node::string(option)))
+            .set_field(field.payload_path, Some(Node::string(option)))?;
+        self.settle_hidden(tabs)
     }
 
-    /// Flips a toggle between `true` and `false`. A missing value counts as `false`.
+    /// Copies a value to the drafts. One text in the place of a section is no draft.
+    fn keep_draft(&mut self, path: &str) {
+        if let Some(section) = self
+            .document
+            .field(path)
+            .filter(|node| node.as_mapping().is_some())
+        {
+            self.drafts.insert(path.to_owned(), section.clone());
+        }
+    }
+
+    /// Moves the values of hidden fields to the drafts after a change of a choice, and brings the
+    /// values of the visible fields back (R14). It also writes the defaults that a file needs.
+    fn settle_hidden(&mut self, tabs: &[TabDescriptor]) -> Result<(), CoreError> {
+        // A value that appears or disappears can be the condition of other fields.
+        loop {
+            let fields = || tabs.iter().flat_map(|tab| &tab.fields);
+            let stored = |field: &&FieldDescriptor| field.store == FieldStore::Document;
+            let (shown, hidden): (Vec<_>, Vec<_>) = fields()
+                .filter(stored)
+                .partition(|field| is_visible(field, &self.document));
+            let mut changed = false;
+            for field in hidden {
+                let path = field.payload_path;
+                // Two fields can show the same value, one for each choice.
+                if shown.iter().any(|other| other.payload_path == path) {
+                    continue;
+                }
+                if let Some(value) = self.document.field(path).cloned() {
+                    self.document.set_field(path, None)?;
+                    self.drafts.insert(path.to_owned(), value);
+                    changed = true;
+                }
+            }
+            for field in shown {
+                let path = field.payload_path;
+                let conditional = field.visible_when.is_some();
+                if !conditional || self.document.field(path).is_some() {
+                    continue;
+                }
+                let value = match (self.drafts.remove(path), field.default) {
+                    (Some(draft), _) => draft,
+                    (None, Some(DefaultValue::Written(default))) => Node::string(default),
+                    _ => continue,
+                };
+                self.document.set_field(path, Some(value))?;
+                changed = true;
+            }
+            if !changed {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Flips a toggle between `true` and `false`. A missing value counts as its default, or as
+    /// `false`.
     pub fn flip_toggle(&mut self, field: &FieldDescriptor) -> Result<(), CoreError> {
-        let on = self.text_of(field) == "true";
+        let text = self.text_ref(field);
+        let on = match text {
+            "" => self.default_of(field) == Some("true"),
+            text => text == "true",
+        };
         let value = if on { "false" } else { "true" };
         self.document
             .set_field(field.payload_path, Some(Node::plain(value)))
@@ -258,7 +414,10 @@ impl OpenRequest {
             return Ok(false);
         };
         // The section that disappears is the one at the clear path, so its text is kept.
-        if let Some(section) = self.document.field(clear_path) {
+        let whole = field
+            .whole_value
+            .is_some_and(|whole| self.text_ref(field) == whole.option);
+        if let Some(section) = self.document.field(clear_path).filter(|_| !whole) {
             self.drafts.insert(clear_path.to_owned(), section.clone());
         }
         self.document.set_field(field.payload_path, None)?;
@@ -350,6 +509,9 @@ impl OpenRequest {
 
     /// Enables or disables an entry (FR-061). A disabled entry has `disabled: true`.
     pub fn toggle_entry(&mut self, field: &FieldDescriptor, index: usize) -> Result<(), CoreError> {
+        if !field.entry_toggle {
+            return Ok(());
+        }
         self.update_entry(field, index, |mapping| {
             let disabled = entry_key(mapping, "disabled").as_deref() == Some("true");
             set_entry_key(
@@ -419,31 +581,23 @@ fn input_line(input: Option<&TextInput>) -> usize {
 /// The fields of a tab that are shown for a document (FR-060).
 pub fn visible_fields<'a>(
     tab: &'a TabDescriptor,
-    document: &RequestDocument,
+    document: &OpenDocument,
 ) -> Vec<&'a FieldDescriptor> {
-    tab.fields
-        .iter()
-        .filter(|field| {
-            field
-                .visible_when
-                .as_ref()
-                .is_none_or(|condition| condition_holds(document, condition))
-        })
-        .collect()
+    let shown = |field: &&FieldDescriptor| is_visible(field, document);
+    tab.fields.iter().filter(shown).collect()
+}
+
+fn is_visible(field: &FieldDescriptor, document: &OpenDocument) -> bool {
+    let condition = field.visible_when.as_ref();
+    condition.is_none_or(|condition| condition_holds(document, condition))
 }
 
 /// True when the value of the condition's field is one of the values of the condition.
-pub fn condition_holds(document: &RequestDocument, condition: &FieldCondition) -> bool {
-    text_at(document, condition.payload_path)
-        .is_some_and(|current| condition.values.contains(&current.as_str()))
-}
-
-/// The text of a scalar value at a payload path, if the document has one.
-pub fn text_at(document: &RequestDocument, path: &str) -> Option<String> {
+pub fn condition_holds(document: &OpenDocument, condition: &FieldCondition) -> bool {
     document
-        .field(path)
+        .field(condition.payload_path)
         .and_then(|node| node.as_str())
-        .map(str::to_owned)
+        .is_some_and(|current| condition.values.contains(&current))
 }
 
 /// The text of a key of an entry mapping.
@@ -478,7 +632,7 @@ fn step(index: usize, delta: isize, count: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use apiman_core::collection::RequestDocument;
-    use apiman_core::protocol::ProtocolKind;
+    use apiman_core::protocol::{ProtocolKind, WholeValue};
     use apiman_core::request::RequestModel;
 
     use super::*;
@@ -502,5 +656,219 @@ mod tests {
         editor.list_entry = Some(1);
         editor.move_tab(1, 3);
         assert_eq!((editor.tab, editor.field, editor.list_entry), (1, 0, None));
+    }
+
+    const PLACES: &[&str] = &["left", "right"];
+
+    /// A section whose fields depend on its kind, with each new kind of metadata.
+    fn tabs() -> Vec<TabDescriptor> {
+        let field = |path, kind| FieldDescriptor::new(path, "tui.field", kind, "text");
+        let when = |mut field: FieldDescriptor, value: &'static [&'static str]| {
+            field.visible_when = Some(FieldCondition {
+                payload_path: "login.kind",
+                values: value,
+            });
+            field
+        };
+        let options = &["basic", "token", "parent"];
+        vec![TabDescriptor {
+            id: "login",
+            label_key: "tui.tab",
+            authorization: true,
+            fields: vec![
+                FieldDescriptor {
+                    clear_path: Some("login"),
+                    whole_value: Some(WholeValue {
+                        option: "parent",
+                        path: "login",
+                    }),
+                    ..field("login.kind", FieldKind::Choice { options })
+                },
+                when(field("login.user", FieldKind::Text), &["basic"]),
+                FieldDescriptor {
+                    default: Some(DefaultValue::Written("left")),
+                    ..when(
+                        field("login.side", FieldKind::Choice { options: PLACES }),
+                        &["token"],
+                    )
+                },
+                FieldDescriptor {
+                    default: Some(DefaultValue::Shown("X-Login")),
+                    excludes: Some("login.query"),
+                    ..when(field("login.header", FieldKind::Text), &["token"])
+                },
+                FieldDescriptor {
+                    default: Some(DefaultValue::Shown(DEFAULT_PREFIX)),
+                    store: FieldStore::TokenPrefix,
+                    excludes: Some("login.query"),
+                    ..when(field("login.prefix", FieldKind::Text), &["token"])
+                },
+                FieldDescriptor {
+                    excludes: Some("login.header"),
+                    ..when(field("login.query", FieldKind::Text), &["token"])
+                },
+                FieldDescriptor {
+                    default: Some(DefaultValue::Shown("true")),
+                    ..when(field("login.renew", FieldKind::Toggle), &["token"])
+                },
+                FieldDescriptor {
+                    entry_toggle: false,
+                    credential_names: true,
+                    ..when(field("login.more", FieldKind::KeyValueList), &["token"])
+                },
+            ],
+        }]
+    }
+
+    struct Login {
+        open: OpenRequest,
+        tabs: Vec<TabDescriptor>,
+    }
+
+    impl Login {
+        fn new() -> Self {
+            Self {
+                open: OpenRequest::new(PathBuf::from("draft.yml"), document()),
+                tabs: tabs(),
+            }
+        }
+
+        fn field(&self, path: &str) -> FieldDescriptor {
+            let mut fields = self.tabs[0].fields.iter();
+            fields.find(|f| f.payload_path == path).unwrap().clone()
+        }
+
+        fn choose(&mut self, option: &str) {
+            let field = self.field("login.kind");
+            self.open.set_choice(&field, option, &self.tabs).unwrap();
+        }
+
+        fn write(&mut self, path: &str, text: &str) {
+            let field = self.field(path);
+            self.open.write_field(&field, text).unwrap();
+        }
+
+        fn stored(&self, path: &str) -> Option<&str> {
+            self.open.document.field(path)?.as_str()
+        }
+
+        /// The text on the screen, and the default that applies.
+        fn shown(&self, path: &str) -> (&str, Option<&str>) {
+            let field = self.field(path);
+            (self.open.text_ref(&field), self.open.default_of(&field))
+        }
+    }
+
+    /// The file must not have the fields of a different kind (FR-007).
+    #[test]
+    fn hidden_values_leave_the_document_and_come_back() {
+        let mut login = Login::new();
+        login.choose("basic");
+        login.write("login.user", "ana");
+        login.choose("token");
+        assert_eq!(login.stored("login.user"), None);
+        assert_eq!(
+            login.stored("login.side"),
+            Some("left"),
+            "a written default"
+        );
+        login.write("login.query", "key");
+        login.choose("basic");
+        assert_eq!(login.stored("login.user"), Some("ana"));
+        assert_eq!(login.stored("login.side"), None);
+        assert_eq!(login.stored("login.query"), None);
+        login.choose("token");
+        assert_eq!(login.stored("login.query"), Some("key"));
+    }
+
+    #[test]
+    fn one_option_replaces_the_whole_section() {
+        let mut login = Login::new();
+        login.choose("basic");
+        login.write("login.user", "ana");
+        login.choose("parent");
+        assert_eq!(login.stored("login"), Some("parent"));
+        assert_eq!(login.shown("login.kind").0, "parent");
+        assert_eq!(login.open.visible_fields(&login.tabs).len(), 1);
+        login.choose("basic");
+        assert_eq!(login.stored("login.user"), Some("ana"));
+        // Clearing the option does not make a draft of it.
+        login.choose("parent");
+        let kind = login.field("login.kind");
+        login.open.clear_choice(&kind).unwrap();
+        assert!(login.open.document.field("login").is_none());
+        login.choose("token");
+        assert_eq!(login.stored("login.kind"), Some("token"));
+    }
+
+    #[test]
+    fn two_fields_can_exclude_each_other() {
+        let mut login = Login::new();
+        login.choose("token");
+        assert_eq!(login.shown("login.header"), ("", Some("X-Login")));
+        login.write("login.query", "key");
+        assert_eq!(login.shown("login.header"), ("", None));
+        assert_eq!(login.shown("login.prefix").1, None);
+        login.write("login.header", "X-Other");
+        assert_eq!(login.stored("login.query"), None);
+        assert_eq!(login.shown("login.header"), ("X-Other", None));
+        let header = login.field("login.header");
+        assert!(login.open.restore_default(&header).unwrap());
+        assert_eq!(login.shown("login.header"), ("", Some("X-Login")));
+        let user = login.field("login.user");
+        assert!(!login.open.restore_default(&user).unwrap());
+    }
+
+    #[test]
+    fn a_toggle_starts_from_its_default() {
+        let mut login = Login::new();
+        login.choose("token");
+        let renew = login.field("login.renew");
+        login.open.flip_toggle(&renew).unwrap();
+        assert_eq!(login.stored("login.renew"), Some("false"));
+        login.open.flip_toggle(&renew).unwrap();
+        assert_eq!(login.stored("login.renew"), Some("true"));
+    }
+
+    #[test]
+    fn the_prefix_stays_outside_of_the_document() {
+        let mut login = Login::new();
+        login.choose("token");
+        let before = login.open.document.field("login").cloned();
+        let bearer = Some(DEFAULT_PREFIX);
+        assert_eq!(login.shown("login.prefix"), (DEFAULT_PREFIX, bearer));
+        login.write("login.prefix", "");
+        assert_eq!(login.shown("login.prefix"), ("", None));
+        assert_eq!(login.open.document.token_prefix(), Some(""));
+        assert_eq!(login.open.document.field("login").cloned(), before);
+        login.open.saved_prefix = Some("Token".to_owned());
+        login.write("login.prefix", "Token");
+        assert_eq!(login.open.document.token_prefix(), None, "no edit");
+        let prefix = login.field("login.prefix");
+        login.open.restore_default(&prefix).unwrap();
+        assert_eq!(login.shown("login.prefix"), (DEFAULT_PREFIX, bearer));
+        assert_eq!(login.open.document.token_prefix(), bearer);
+    }
+
+    #[test]
+    fn an_entry_without_an_enable_control_stays_enabled() {
+        let mut login = Login::new();
+        login.choose("token");
+        let more = login.field("login.more");
+        let index = login.open.add_entry(&more).unwrap();
+        login.open.toggle_entry(&more, index).unwrap();
+        assert!(!login.open.entry_parts(&more, index).unwrap().disabled);
+    }
+
+    #[test]
+    fn the_token_row_follows_the_last_field() {
+        let mut login = Login::new();
+        login.choose("basic");
+        let fields = login.open.visible_fields(&login.tabs);
+        login.open.move_rows(9, &fields, true);
+        assert_eq!(login.open.field, 2);
+        assert!(login.open.current_field(&login.tabs).is_none());
+        login.open.move_rows(-1, &fields, true);
+        assert_eq!(login.open.field, 1);
     }
 }

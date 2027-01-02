@@ -196,3 +196,80 @@ fn a_transport_failure_hides_the_query() {
         assert_hidden(&error, "transport");
     });
 }
+
+/// Runs a collection with a Client Credentials configuration, and returns all its output.
+async fn run_oauth2(url: &str, token_url: &str, placement: &str) -> (Option<&'static str>, String) {
+    use apiman_core::collection::{Collection, PathAccess};
+    use apiman_engine::options::{RunOptions, RunTarget};
+    use apiman_engine::registry::ExecutorRegistry;
+    use apiman_engine::runner::{CollectionRunner, RunControl};
+    use std::sync::Arc;
+
+    let directory = tempfile::tempdir().unwrap();
+    let text = format!(
+        "info: {{name: a, type: http}}\nhttp:\n  url: \"{url}\"\n  auth:\n    type: oauth2\n    \
+         flow: client_credentials\n    accessTokenUrl: \"{token_url}\"\n    \
+         credentials: {{clientId: app, clientSecret: s3cret-client}}\n    \
+         tokenConfig: {{placement: {placement}}}\n"
+    );
+    std::fs::write(directory.path().join("a.yml"), text).unwrap();
+    let mut registry = ExecutorRegistry::new();
+    registry.register(Arc::new(HttpExecutor::new())).unwrap();
+    let options = RunOptions {
+        use_system_proxy: false,
+        ..RunOptions::default()
+    };
+    let report = CollectionRunner::new(Arc::new(registry))
+        .run(
+            &Collection::scan(directory.path(), &PathAccess::default()).unwrap(),
+            RunTarget::Collection,
+            &options,
+            &RunControl::default(),
+        )
+        .await
+        .unwrap();
+    let key = report.steps[0].error.as_ref().map(|error| error.key);
+    let catalog = I18nCatalog::english();
+    let output = format!("{report:?}\n{}", report.to_json(&catalog));
+    (key, output)
+}
+
+/// The identity provider sends the credentials back, and a token that the engine never read.
+#[test]
+fn an_identity_provider_error_hides_the_credentials() {
+    block_on(async {
+        let mock = start(|recorded: &Recorded| {
+            let sent = recorded.header("authorization").unwrap_or_default();
+            let body = format!(
+                r#"{{"error":"invalid_client","error_description":"{sent} s3cret-client access_token=s3cret-unknown"}}"#
+            );
+            Canned::new(401, body)
+        })
+        .await;
+        let url = mock.url("/token");
+        let (key, output) = run_oauth2(&mock.url("/api"), &url, "{header: Authorization}").await;
+        assert_eq!(key, Some("error.oauth2.provider"));
+        assert!(output.contains("invalid_client"), "{output}");
+        // The base64 text is `app:s3cret-client`.
+        for secret in ["s3cret", "YXBwOnMzY3JldC1jbGllbnQ="] {
+            assert!(!output.contains(secret), "{secret} in {output}");
+        }
+        assert_eq!(mock.requests().len(), 1);
+    });
+}
+
+/// The error of a request shows its address, and the address contains the token.
+#[test]
+fn an_error_with_an_address_hides_a_query_token() {
+    block_on(async {
+        let mock =
+            start(|_: &Recorded| Canned::new(200, r#"{"access_token":"s3cret-access"}"#)).await;
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = closed.local_addr().unwrap();
+        drop(closed);
+        let url = format!("http://{address}/api");
+        let (key, output) = run_oauth2(&url, &mock.url("/token"), "{query: tk}").await;
+        assert_eq!(key, Some("error.http.connect"));
+        assert!(!output.contains("s3cret"), "{output}");
+    });
+}

@@ -127,7 +127,7 @@ fn run_with(state: &mut AppState, action: Action) {
         for effect in effects {
             match effect {
                 Effect::Run(start) => {
-                    let _ = engine::start(&sender, start);
+                    let _ = engine::start(&sender, start, &support::tools());
                 }
                 other => pending.push(other),
             }

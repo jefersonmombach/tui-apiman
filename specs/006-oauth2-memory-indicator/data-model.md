@@ -184,8 +184,7 @@ A handle that all copies share.
 | `listening` | Waiting, external address, or port in use |
 | `input` | The text field for the pasted text |
 | `error` | The last rejected callback or paste |
-| `answers` | The channel to the authorizer |
-| `cancel` | The cancel token of the attempt |
+| `answers` | The channel to the authorizer. Its end cancels the sign-in. |
 
 State transitions:
 

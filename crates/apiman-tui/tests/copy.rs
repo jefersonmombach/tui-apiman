@@ -180,7 +180,7 @@ fn run_send(state: &mut AppState) {
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         for effect in effects {
             if let Effect::Run(start) = effect {
-                let _ = apiman_tui::tasks::engine::start(&sender, start);
+                let _ = apiman_tui::tasks::engine::start(&sender, start, &support::tools());
             }
         }
         while state.run.is_some() {

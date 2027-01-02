@@ -11,13 +11,15 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
+use super::hints::key_of;
 use super::layout::{HitTarget, LayoutCache};
 use super::parts::{input_line, json_spans, size_text};
 use super::theme::{Theme, Tone};
 use crate::app::response_view::{BodyKind, BodyMode, ResponseTab, ResponseView, assertion_text};
 use crate::app::responses::{BodyState, StoredResult};
 use crate::app::runs::RunState;
-use crate::app::{AppState, Focus, window_start};
+use crate::app::{AppState, Focus, TokenButton, token, window_start};
+use crate::input::keys::Command;
 use crate::text;
 use unicode_width::UnicodeWidthStr;
 
@@ -48,10 +50,14 @@ pub fn draw(
     // A step can fail after its response came, for example in a capture.
     let problem = stored.filter(|stored| stored.result.response.is_some() && !view.list);
     let problem = problem.and_then(|stored| Some((stored, problem_of(&stored.result)?)));
+    let token_notes = stored
+        .filter(|_| !view.list)
+        .map_or_else(Vec::new, |stored| token_notes(state, stored, catalog));
     let title = u16::from(view.list);
-    let [header, note, title, content, bottom] = Layout::vertical([
+    let [header, note, token_area, title, content, bottom] = Layout::vertical([
         Constraint::Length(2),
         Constraint::Length(u16::from(problem.is_some())),
+        Constraint::Length(u16::try_from(token_notes.len()).unwrap_or(u16::MAX)),
         Constraint::Length(title),
         Constraint::Min(0),
         Constraint::Length(u16::from(search_line)),
@@ -68,6 +74,15 @@ pub fn draw(
         let line = Line::styled(format!(" {text} "), theme.chip(Tone::Bad));
         frame.render_widget(Paragraph::new(line), note);
     }
+    let room = usize::from(token_area.width.saturating_sub(2));
+    let notes: Vec<_> = token_notes
+        .iter()
+        .map(|note| {
+            let note = text::line(&state.redactor, note, room);
+            Line::styled(format!(" {note} "), theme.chip(Tone::Warn))
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(notes), token_area);
     let body = !view.list && view.tab == ResponseTab::Body;
     let surface = if body { theme.canvas() } else { theme.paper() };
     frame.buffer_mut().set_style(title.union(content), surface);
@@ -141,6 +156,26 @@ pub fn draw(
         };
         frame.render_widget(Paragraph::new(line).style(style), bottom);
     }
+}
+
+/// The warnings of the token of a step, and the hint for a token that the server rejected (FR-023,
+/// FR-080).
+fn token_notes(state: &AppState, stored: &StoredResult, catalog: &I18nCatalog) -> Vec<String> {
+    let warnings = stored.result.warnings.iter();
+    let mut notes: Vec<String> = warnings
+        .filter(|warning| warning.key.starts_with(token::WARNING_GROUP))
+        .map(|warning| warning.translate(catalog))
+        .collect();
+    let response = stored.result.response.as_ref();
+    let rejected = response.is_some_and(|response| response.status_code == 401);
+    let results = state.results.as_ref();
+    if rejected && results.is_some_and(|results| results.used_token(stored)) {
+        let refresh = key_of(Command::Token(TokenButton::Refresh));
+        let clear = key_of(Command::Token(TokenButton::Clear));
+        let keys = [("refresh", refresh.as_str()), ("clear", clear.as_str())];
+        notes.push(catalog.format("tui.notice.token_rejected", &keys));
+    }
+    notes
 }
 
 /// Why a step has no complete result: the error of the step, or of a capture.

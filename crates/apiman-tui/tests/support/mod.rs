@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod fake;
+pub mod identity;
 pub mod places;
 
 /// Counts the allocations that a closure makes on this thread, with the crate `allocation-counter`.
@@ -21,19 +22,24 @@ pub mod pty;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use apiman_core::i18n::I18nCatalog;
 use apiman_tui::app::AppState;
+use apiman_tui::browser::Browser;
 use apiman_tui::clipboard::{Copy, Writer};
 use apiman_tui::input::Input;
+use apiman_tui::memory::MemoryReader;
 use apiman_tui::preferences::Preferences;
 use apiman_tui::render::layout::LayoutCache;
 use apiman_tui::render::theme::Theme;
 use apiman_tui::runtime::{Exit, InputSource, LoopContext, Summary, run_loop};
+use apiman_tui::tasks::sign_in::{Pages, SignInTools};
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use futures_core::Stream;
 use ratatui::Terminal;
@@ -124,6 +130,42 @@ impl Writer for Written {
     }
 }
 
+/// A browser that only keeps the addresses. No test opens a real browser.
+#[derive(Default)]
+pub struct Opened(pub Mutex<Vec<String>>);
+
+impl Browser for Opened {
+    fn open(&self, address: &str) {
+        self.0.lock().unwrap().push(address.to_owned());
+    }
+}
+
+/// The sign-in tools of a test, with the texts in English.
+pub fn tools() -> SignInTools {
+    SignInTools {
+        browser: Arc::new(Opened::default()),
+        pages: Arc::new(Pages::new(&I18nCatalog::english())),
+    }
+}
+
+/// A reader with scripted values. The last value stays. Without values, the screen has no
+/// indicator.
+#[derive(Default)]
+pub struct Scale {
+    pub values: VecDeque<Option<u64>>,
+    pub reads: Rc<Cell<usize>>,
+}
+
+impl MemoryReader for Scale {
+    fn resident_bytes(&mut self) -> Option<u64> {
+        self.reads.set(self.reads.get() + 1);
+        match self.values.len() {
+            0 | 1 => self.values.front().copied().flatten(),
+            _ => self.values.pop_front().flatten(),
+        }
+    }
+}
+
 /// A stream that never has an input.
 pub struct Silent;
 
@@ -160,6 +202,9 @@ pub struct Screen {
     pub cache: LayoutCache,
     pub dirs: apiman_tui::paths::UserDirs,
     pub clipboard: Written,
+    /// The addresses that the workspace opened in the browser.
+    pub browser: Arc<Opened>,
+    pub memory: Scale,
     /// The sender of the file jobs. Its receiver is dropped, so a job result is discarded.
     pub jobs: tokio::sync::mpsc::UnboundedSender<apiman_tui::app::Action>,
 }
@@ -182,6 +227,8 @@ impl Screen {
             jobs: tokio::sync::mpsc::unbounded_channel().0,
             dirs: apiman_tui::paths::UserDirs::default(),
             clipboard: Written::default(),
+            browser: Arc::default(),
+            memory: Scale::default(),
         }
     }
 
@@ -225,12 +272,15 @@ impl Screen {
             shown: Rc::clone(&self.terminal.backend().shown),
             frames: Rc::clone(&self.frames),
         };
-        let summary = runtime.block_on(async {
+        let all = async {
             let run = self.run_with(Typed(receiver), &mut tasks, std::future::pending());
             tokio::join!(run, script(user)).0
-        });
+        };
+        // After a failed check, a task of the workspace can still wait for the user. The end of the
+        // runtime must not wait for that task.
+        let summary = catch_unwind(AssertUnwindSafe(|| runtime.block_on(all)));
         runtime.shutdown_timeout(Duration::from_secs(5));
-        summary
+        summary.unwrap_or_else(|panic| resume_unwind(panic))
     }
 
     /// Runs the loop with any input stream and any shutdown future.
@@ -240,6 +290,10 @@ impl Screen {
         tasks: &mut mpsc::UnboundedReceiver<apiman_tui::app::Action>,
         shutdown: impl Future<Output = ()>,
     ) -> Summary {
+        let tools = SignInTools {
+            browser: self.browser.clone(),
+            pages: Arc::new(Pages::new(&self.catalog)),
+        };
         run_loop(
             &mut self.terminal,
             LoopContext {
@@ -250,6 +304,8 @@ impl Screen {
                 dirs: &self.dirs,
                 jobs: &self.jobs,
                 clipboard: &mut self.clipboard,
+                sign_in: &tools,
+                memory: &mut self.memory,
             },
             inputs,
             tasks,

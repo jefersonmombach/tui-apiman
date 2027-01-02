@@ -430,3 +430,37 @@ async fn the_redactor_knows_each_secret_source() {
     assert_eq!(known.text("tk-123456"), "[REDACTED]");
     assert_eq!(known.text("pin hunter2!"), "pin [REDACTED]");
 }
+
+/// FR-039 of feature 006: the end of a session also deletes the tokens of an earlier copy.
+#[tokio::test]
+async fn a_clear_deletes_the_tokens_of_each_copy() {
+    let directory = tempfile::tempdir().unwrap();
+    write(
+        directory.path(),
+        "a.yml",
+        "info: {name: a, type: http}\nhttp:\n  url: https://api.example/a\n  auth:\n    \
+         type: oauth2\n    flow: client_credentials\n    \
+         accessTokenUrl: https://id.example/token\n    credentials: {clientId: app}\n",
+    );
+    let collection = scan(directory.path());
+    let (registry, identity) = support::identity([], []);
+    let runner = CollectionRunner::new(registry);
+    let mut session = RunSession::default();
+    for calls in [1, 1, 2] {
+        if calls == 2 {
+            session.clear();
+        }
+        run_in_session(
+            &runner,
+            &collection,
+            RunTarget::Collection,
+            None,
+            &RunOptions::default(),
+            &mut session,
+            &RunControl::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(identity.count(), calls);
+    }
+}

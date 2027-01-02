@@ -52,7 +52,15 @@ fn tree(extra: &[&str]) -> BTreeSet<String> {
 #[test]
 fn direct_dependencies_match_the_plan() {
     // `rustix` is the Unix signal interface of the Git timeout (R2).
-    let mut expected = vec!["aho-corasick", "granit-parser", "tempfile"];
+    // `base64`, `getrandom`, and `sha2` are for the PKCE secret of a sign-in (006, R4).
+    let mut expected = vec![
+        "aho-corasick",
+        "base64",
+        "getrandom",
+        "granit-parser",
+        "sha2",
+        "tempfile",
+    ];
     if cfg!(unix) {
         expected.push("rustix");
     }

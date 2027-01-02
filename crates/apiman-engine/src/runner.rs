@@ -1,19 +1,24 @@
 //! Runs requests in sequence.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use apiman_core::collection::{Collection, Defaults, IndexItem, ItemId, ItemKind, RequestDocument};
-use apiman_core::error::FileWarning;
-use apiman_core::protocol::ExecutionContext;
+use apiman_core::auth::{AuthError, is_secret_parameter};
+use apiman_core::collection::{
+    Collection, Defaults, DefaultsDocument, IndexItem, ItemId, ItemKind, RequestDocument,
+    prefix_key,
+};
+use apiman_core::error::{CoreError, FileWarning};
+use apiman_core::protocol::{ExecutionContext, FieldDescriptor, ProtocolKind};
 use apiman_core::redact::{REDACTED, Redactor};
 use apiman_core::request::{ClientCertificate, RequestModel};
 use apiman_core::response::ResponseModel;
 use apiman_core::variables::dotenv::{DotenvValues, load_dotenv, load_dotenv_file};
 use apiman_core::variables::environment::Variable;
-use apiman_core::variables::{ResolveMode, VariableScopes};
+use apiman_core::variables::{ResolveMode, VariableScopes, contains_token};
+use apiman_core::yaml::Node;
 use tokio::time::Instant;
 
 use crate::assertion;
@@ -21,13 +26,18 @@ use crate::cancel::CancelToken;
 use crate::error::EngineError;
 use crate::event::RunEvent;
 use crate::expression::{self, ResponseValues, value_text};
-use crate::inherit::Inherited;
+use crate::inherit::{AuthSource, Inherited};
+use crate::oauth2::{
+    self, FailedCalls, NonInteractiveAuthorizer, OAuth2InteractiveAuthorizer, TokenAction,
+    TokenKey, TokenOutcome, TokenSteps, TokenStore,
+};
 use crate::options::{RunOptions, RunTarget};
 use crate::registry::ExecutorRegistry;
 use crate::report::{
     AssertionResult, CaptureResult, Message, ResponseHeader, ResponseSummary, RunReport,
     SCHEMA_VERSION, StepResult, StepStatus, Summary,
 };
+use crate::secrets::Secrets;
 use crate::session::{RunSession, StepObserver};
 
 /// The timeout of a request that has no other timeout.
@@ -68,6 +78,36 @@ pub struct SessionRun<'a> {
     pub control: &'a RunControl,
 }
 
+/// The item of an authorization action. The unsaved content of the document applies.
+#[derive(Clone, Copy)]
+pub enum AuthItem<'a> {
+    Request {
+        collection: &'a Collection,
+        id: ItemId,
+        document: &'a RequestDocument,
+    },
+    Folder {
+        collection: &'a Collection,
+        id: ItemId,
+        document: &'a DefaultsDocument,
+    },
+    Collection {
+        collection: &'a Collection,
+        document: &'a DefaultsDocument,
+    },
+}
+
+/// The effective authorization of one item.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuthView {
+    /// The name of the item that has the configuration. `None` means the item itself.
+    pub inherited_from: Option<String>,
+    /// `None` when the effective authorization is not OAuth 2.0 or is not valid.
+    pub key: Option<TokenKey>,
+    /// Why the configuration is not valid.
+    pub problem: Option<Message>,
+}
+
 /// The observer of `run`. It keeps no response.
 struct DropResponses {
     ram_limit: u64,
@@ -85,33 +125,6 @@ impl StepObserver for DropResponses {
         _response: Option<ResponseModel>,
         _redactor: &Redactor,
     ) {
-    }
-}
-
-/// All secret values that the run knows.
-#[derive(Default)]
-struct Secrets {
-    headers: Vec<String>,
-    secrets: BTreeSet<String>,
-    limited: BTreeSet<String>,
-}
-
-impl Secrets {
-    fn new(options: &RunOptions) -> Self {
-        Self {
-            headers: options.sensitive_headers.clone(),
-            ..Self::default()
-        }
-    }
-
-    fn add(&mut self, scopes: &VariableScopes) {
-        let values = scopes.redaction_values();
-        self.secrets.extend(values.secrets);
-        self.limited.extend(values.limited);
-    }
-
-    fn redactor(&self) -> Redactor {
-        Redactor::new(&self.headers, &self.secrets, &self.limited)
     }
 }
 
@@ -247,6 +260,11 @@ impl Shared {
         })
     }
 
+    /// The custom token prefix of an item.
+    fn prefix(&self, item: &Path) -> Option<String> {
+        self.defaults.token_prefixes.get(&prefix_key(item)).cloned()
+    }
+
     /// The scopes without the values of a request and its folders.
     fn scopes(&self, options: &RunOptions, captured: &BTreeMap<String, String>) -> VariableScopes {
         let mut scopes = VariableScopes::new(options.process_variables.clone(), |name| {
@@ -263,14 +281,101 @@ impl Shared {
     }
 }
 
+/// A request with the defaults of its folders and its collection, before the resolution.
+struct Prepared {
+    request: RequestModel,
+    scopes: VariableScopes,
+    /// The item that has the effective authentication section, if it is not the item itself.
+    inherited_from: Option<String>,
+    /// The custom token prefix of the item that has the section.
+    prefix: Option<String>,
+}
+
+/// The token data that the steps of one run share.
+struct TokenRun<'a> {
+    /// The custom token prefix for this step.
+    prefix: Option<String>,
+    failed: &'a mut FailedCalls,
+    /// Called before the send of a request with a token.
+    attached: &'a mut (dyn FnMut() + Send),
+}
+
 /// Runs requests with the executors of a registry.
 pub struct CollectionRunner {
     registry: Arc<ExecutorRegistry>,
+    authorizer: Arc<dyn OAuth2InteractiveAuthorizer>,
+}
+
+/// Sets the options of the caller. No collection file can contain them.
+fn apply_options(request: &mut RequestModel, options: &RunOptions) {
+    request.options.ca_path.clone_from(&options.tls.ca_path);
+    request.options.use_default_trust_store = options.tls.use_default_trust_store;
+    request.options.allow_insecure_tls = options.tls.allow_insecure_tls;
+    request.options.use_cookie_jar = options.use_cookie_jar;
+    // A caller setting can only turn these settings off or lower them.
+    request.options.use_system_proxy &= options.use_system_proxy;
+    if let Some(limit) = options.max_redirects {
+        request.options.max_redirects = request.options.max_redirects.min(limit);
+    }
+    // The caller certificate replaces the other certificates. It is set before resolution,
+    // so an undefined variable in an unused certificate causes no error (FR-083).
+    if let Some(certificate) = &options.tls.client_certificate {
+        request.options.caller_certificate = Some(certificate.clone());
+        request.options.client_certificates.clear();
+    }
+}
+
+/// The timeout of a request. The lower value applies.
+fn timeout_of(request: &RequestModel, options: &RunOptions) -> Duration {
+    [request.options.timeout, options.timeout]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(DEFAULT_TIMEOUT)
+}
+
+fn resolve_mode(options: &RunOptions) -> ResolveMode {
+    if options.strict_variables {
+        ResolveMode::Strict
+    } else {
+        ResolveMode::KeepUndefined
+    }
+}
+
+/// The passphrases of the client certificates of a request.
+fn passphrases(certificates: &[ClientCertificate]) -> impl Iterator<Item = String> {
+    certificates
+        .iter()
+        .filter_map(|certificate| certificate.passphrase.clone())
+}
+
+/// Removes the authentication section from a request if its type is OAuth 2.0. The executor
+/// never receives this type.
+fn take_oauth2(request: &mut RequestModel) -> Option<Node> {
+    let section = request
+        .payload
+        .get("auth")
+        .filter(|auth| oauth2::is_oauth2(auth))?;
+    let section = section.clone();
+    if let Node::Mapping(entries) = &mut request.payload {
+        entries.retain(|(key, _)| key != "auth");
+    }
+    Some(section)
 }
 
 impl CollectionRunner {
     pub fn new(registry: Arc<ExecutorRegistry>) -> Self {
-        Self { registry }
+        Self {
+            registry,
+            authorizer: Arc::new(NonInteractiveAuthorizer),
+        }
+    }
+
+    /// Sets the authorizer for a grant type that needs a user. Without it, such a request fails
+    /// immediately.
+    pub fn with_authorizer(mut self, authorizer: Arc<dyn OAuth2InteractiveAuthorizer>) -> Self {
+        self.authorizer = authorizer;
+        self
     }
 
     /// Runs a collection, a folder, or a request. It needs a Tokio runtime with the time
@@ -320,10 +425,10 @@ impl CollectionRunner {
         let clock = Clock::start();
         let (name, items) = select(collection, target)?;
         let shared = Shared::load(collection, options)?;
-        let mut secrets = Secrets::new(options);
-        secrets.secrets.extend(session.secrets.iter().cloned());
-        secrets.limited.extend(session.limited.iter().cloned());
+        let mut secrets = Secrets::of_session(options, session);
         let mut captured = session.captured.clone();
+        // A failed token call is not repeated in this run (FR-061 of feature 006).
+        let mut failed = FailedCalls::new();
         let mut warnings_of_run = shared.warnings.clone();
         secrets.add(&shared.scopes(options, &captured));
         control.send(|| RunEvent::RunStarted {
@@ -352,6 +457,7 @@ impl CollectionRunner {
                     }
                 });
                 let ram_limit = observer.ram_limit();
+                let mut attached = || observer.token_attached(index);
                 let response = self
                     .collection_step(
                         collection,
@@ -364,6 +470,8 @@ impl CollectionRunner {
                         options,
                         ram_limit,
                         control,
+                        &mut failed,
+                        &mut attached,
                         &mut step,
                     )
                     .await;
@@ -391,21 +499,204 @@ impl CollectionRunner {
         Ok(report)
     }
 
-    /// The values of the fields that the descriptor of the protocol marks as secret.
+    /// The values of the fields that the descriptor of the protocol marks as secret, and the
+    /// values of the list entries with a secret name.
     fn field_secrets(&self, request: &RequestModel) -> Vec<String> {
         let Some(descriptor) = self.registry.descriptor(&request.protocol) else {
             return Vec::new();
         };
-        descriptor
+        let fields: Vec<&FieldDescriptor> = descriptor
             .tabs()
             .iter()
             .flat_map(|tab| &tab.fields)
+            .collect();
+        let node = |field: &&FieldDescriptor| {
+            let keys: Vec<&str> = field.payload_path.split('.').collect();
+            request.payload.get_path(&keys)
+        };
+        let text = |node: &Node| node.as_str().map(str::to_owned);
+        let values = fields
+            .iter()
             .filter(|field| field.secret)
-            .filter_map(|field| {
-                let keys: Vec<&str> = field.payload_path.split('.').collect();
-                request.payload.get_path(&keys)?.as_str().map(str::to_owned)
+            .filter_map(|field| text(node(field)?));
+        let entries = fields
+            .iter()
+            .filter(|field| field.credential_names)
+            .filter_map(|field| node(field)?.as_sequence())
+            .flatten()
+            .filter(|entry| {
+                let name = entry.get("name").and_then(Node::as_str);
+                name.is_some_and(is_secret_parameter)
             })
-            .collect()
+            .filter_map(|entry| text(entry.get("value")?));
+        values.chain(entries).collect()
+    }
+
+    /// The request, the scopes, and the source of the authentication of one item. A folder and
+    /// a collection give a request without content that inherits their defaults.
+    fn prepare(
+        &self,
+        item: AuthItem<'_>,
+        shared: &mut Shared,
+        options: &RunOptions,
+        session: &RunSession,
+    ) -> Result<Prepared, EngineError> {
+        let empty;
+        let (collection, id, document, own) = match item {
+            AuthItem::Request {
+                collection,
+                id,
+                document,
+            } => (collection, Some(id), document, None),
+            AuthItem::Folder {
+                collection,
+                id,
+                document,
+            } => {
+                empty = inheriting_request();
+                (collection, Some(id), &empty, Some(document))
+            }
+            AuthItem::Collection {
+                collection,
+                document,
+            } => {
+                shared.defaults = Arc::new(document.defaults()?);
+                empty = inheriting_request();
+                (collection, None, &empty, Some(document))
+            }
+        };
+        let (items, mut folders) = match id {
+            Some(id) => (collection.folders(id)?, collection.folder_defaults(id)?),
+            None => (Vec::new(), Vec::new()),
+        };
+        // The unsaved content of the open folder replaces its file.
+        if let (Some(document), Some(folder)) = (own, folders.first_mut()) {
+            *folder = Arc::new(document.defaults()?);
+        }
+        let inherited = Inherited {
+            collection: &shared.defaults,
+            folders: &folders,
+            caller_max_redirects: options.max_redirects,
+        };
+        let source = inherited.auth_source(document);
+        let own_item = match source {
+            Some(AuthSource::Own) | None => true,
+            Some(AuthSource::Folder(index)) => index == 0 && own.is_some(),
+            Some(AuthSource::Collection) => id.is_none(),
+        };
+        let unsaved = match own {
+            Some(document) => document.token_prefix(),
+            None => document.token_prefix(),
+        };
+        let path = match source {
+            Some(AuthSource::Folder(index)) => items[index].path.clone(),
+            Some(AuthSource::Collection) => PathBuf::new(),
+            Some(AuthSource::Own) | None => {
+                let item = id.and_then(|id| find(collection.items(), &|item| item.id == id));
+                item.map(|item| item.path.clone()).unwrap_or_default()
+            }
+        };
+        let prefix = match unsaved.filter(|_| own_item) {
+            Some(prefix) => Some(prefix.to_owned()),
+            None => shared.prefix(&path),
+        };
+        let inherited_from = match source {
+            _ if own_item => None,
+            Some(AuthSource::Folder(index)) => Some(items[index].name.clone()),
+            _ => Some(collection.name().to_owned()),
+        };
+        let request = inherited.apply(document, &shared.certificates)?;
+        let mut scopes = shared.scopes(options, &session.captured);
+        scopes.request.clone_from(&request.variables);
+        scopes.folders = folders.iter().map(|f| f.variables.clone()).collect();
+        Ok(Prepared {
+            request,
+            scopes,
+            inherited_from,
+            prefix,
+        })
+    }
+
+    /// The effective authorization of one item. It reads files and makes no network call.
+    pub fn authorization(
+        &self,
+        item: AuthItem<'_>,
+        options: &RunOptions,
+        session: &RunSession,
+    ) -> Result<AuthView, EngineError> {
+        let mut shared = Shared::load(item.collection(), options)?;
+        let mut prepared = self.prepare(item, &mut shared, options, session)?;
+        let inherited_from = prepared.inherited_from;
+        let Some(section) = take_oauth2(&mut prepared.request) else {
+            return Ok(AuthView {
+                inherited_from,
+                ..AuthView::default()
+            });
+        };
+        let (key, problem) =
+            match oauth2::resolve(&section, prepared.prefix.as_deref(), &prepared.scopes) {
+                Ok(config) => {
+                    let key = TokenKey::new(options.environment.as_deref(), config);
+                    (Some(key), None)
+                }
+                Err(error) => (None, Some(Message::from(&error))),
+            };
+        Ok(AuthView {
+            inherited_from,
+            key,
+            problem,
+        })
+    }
+
+    /// Gets or refreshes the token of one item, for an explicit action of the user.
+    ///
+    /// A cancel gives the error `error.oauth2.sign_in_cancelled`, and it changes no token.
+    pub async fn token_action(
+        &self,
+        item: AuthItem<'_>,
+        action: TokenAction,
+        options: &RunOptions,
+        control: &RunControl,
+        session: &RunSession,
+    ) -> Result<TokenOutcome, EngineError> {
+        let collection = item.collection();
+        let mut shared = Shared::load(collection, options)?;
+        let Prepared {
+            mut request,
+            scopes,
+            prefix,
+            ..
+        } = self.prepare(item, &mut shared, options, session)?;
+        let section = take_oauth2(&mut request).ok_or(AuthError::NoToken)?;
+        let config = oauth2::resolve(&section, prefix.as_deref(), &scopes)?;
+        let key = TokenKey::new(options.environment.as_deref(), config);
+        // Only the options of the request apply to a token call, so a problem in a different
+        // part of the request is not an error here.
+        request.headers.clear();
+        request.assertions.clear();
+        request.payload = Node::mapping();
+        apply_options(&mut request, options);
+        let mut request = scopes.resolve_request(&request, resolve_mode(options))?;
+        let timeout = timeout_of(&request, options);
+        request.options.timeout = Some(timeout);
+        let mut secrets = Secrets::of_session(options, session);
+        secrets.add(&scopes);
+        let certificates = &request.options.client_certificates;
+        secrets.secrets.extend(passphrases(certificates));
+        let steps = TokenSteps {
+            registry: &self.registry,
+            authorizer: &*self.authorizer,
+            secrets: &secrets,
+            options: &request.options,
+            collection_root: Some(collection.root()),
+            timeout,
+        };
+        let outcome = tokio::select! {
+            biased;
+            () = control.cancel.cancelled() => Err(AuthError::SignInCancelled.into()),
+            outcome = steps.act(&key, action) => outcome,
+        };
+        outcome.map_err(|error| masked(error, &secrets.redactor()))
     }
 
     /// The redactor of a session. It knows the secrets of the session, the environment,
@@ -418,40 +709,54 @@ impl CollectionRunner {
         options: &RunOptions,
         session: &RunSession,
     ) -> Result<Redactor, EngineError> {
-        let shared = Shared::load(collection, options)?;
-        let mut secrets = Secrets::new(options);
-        secrets.secrets.extend(session.secrets.iter().cloned());
-        secrets.limited.extend(session.limited.iter().cloned());
+        let item = document.map(|(id, document)| AuthItem::Request {
+            collection,
+            id,
+            document,
+        });
+        self.item_redactor(collection, item, options, session)
+    }
+
+    /// The redactor of a session for an open item. It also knows the secrets of the effective
+    /// authorization of the item, and the name of its token header.
+    pub fn item_redactor(
+        &self,
+        collection: &Collection,
+        item: Option<AuthItem<'_>>,
+        options: &RunOptions,
+        session: &RunSession,
+    ) -> Result<Redactor, EngineError> {
+        let mut shared = Shared::load(collection, options)?;
+        let mut secrets = Secrets::of_session(options, session);
         let mut scopes = shared.scopes(options, &session.captured);
-        if let Some((id, document)) = document {
-            let folders = collection.folder_defaults(id)?;
-            scopes.folders = folders
-                .iter()
-                .map(|folder| folder.variables.clone())
-                .collect();
-            scopes.request.clone_from(&document.model().variables);
+        if let Some(item) = item {
+            let Prepared {
+                mut request,
+                scopes: item_scopes,
+                prefix,
+                ..
+            } = self.prepare(item, &mut shared, options, session)?;
+            scopes = item_scopes;
             // A value with a variable name is not a secret. The value of the variable is.
-            secrets.secrets.extend(
-                self.field_secrets(document.model())
-                    .into_iter()
-                    .filter(|value| !value.contains("{{")),
-            );
-            secrets.secrets.extend(
-                document
-                    .model()
-                    .options
-                    .client_certificates
-                    .iter()
-                    .filter_map(|certificate| certificate.passphrase.clone()),
-            );
+            let mut literal = self.field_secrets(&request);
+            if let AuthItem::Request { document, .. } = item {
+                literal.extend(self.field_secrets(document.model()));
+                let certificates = &document.model().options.client_certificates;
+                secrets.secrets.extend(passphrases(certificates));
+            }
+            literal.retain(|value| !contains_token(value));
+            secrets.secrets.extend(literal);
+            if let Some(section) = take_oauth2(&mut request)
+                && let Ok(config) = oauth2::resolve(&section, prefix.as_deref(), &scopes)
+            {
+                secrets.secrets.extend(oauth2::config_secrets(&config));
+                secrets
+                    .headers
+                    .extend(config.token_header().map(str::to_owned));
+            }
         }
         secrets.add(&scopes);
-        secrets.secrets.extend(
-            shared
-                .certificates
-                .iter()
-                .filter_map(|certificate| certificate.passphrase.clone()),
-        );
+        secrets.secrets.extend(passphrases(&shared.certificates));
         Ok(secrets.redactor())
     }
 
@@ -466,7 +771,7 @@ impl CollectionRunner {
         control: &RunControl,
     ) -> Result<SingleRun, EngineError> {
         let clock = Clock::start();
-        let mut secrets = Secrets::new(options);
+        let mut secrets = Secrets::new(options, TokenStore::default());
         secrets.add(&scopes);
         control.send(|| RunEvent::RunStarted { total_steps: 1 });
         let mut step = StepResult::new(
@@ -495,6 +800,11 @@ impl CollectionRunner {
                     options,
                     options.ram_limit,
                     control,
+                    TokenRun {
+                        prefix: None,
+                        failed: &mut FailedCalls::new(),
+                        attached: &mut || {},
+                    },
                     &mut step,
                 )
                 .await;
@@ -528,6 +838,8 @@ impl CollectionRunner {
         options: &RunOptions,
         ram_limit: u64,
         control: &RunControl,
+        failed: &mut FailedCalls,
+        attached: &mut (dyn FnMut() + Send),
         step: &mut StepResult,
     ) -> Option<ResponseModel> {
         // A folder is a step only when the scan could not read it.
@@ -555,18 +867,29 @@ impl CollectionRunner {
                 folders: &folders,
                 caller_max_redirects: options.max_redirects,
             };
+            let prefix = match inherited.auth_source(&document) {
+                // The unsaved prefix of a draft comes first.
+                Some(AuthSource::Own) | None => document
+                    .token_prefix()
+                    .map(str::to_owned)
+                    .or_else(|| shared.prefix(&item.path)),
+                Some(AuthSource::Folder(index)) => {
+                    shared.prefix(&collection.folders(item.id)?[index].path)
+                }
+                Some(AuthSource::Collection) => shared.prefix(Path::new("")),
+            };
             let request = inherited.apply(&document, &shared.certificates)?;
             let mut scopes = shared.scopes(options, captured);
             scopes.request.clone_from(&request.variables);
             scopes.folders = folders.iter().map(|f| f.variables.clone()).collect();
-            Ok((request, scopes))
+            Ok((request, scopes, prefix))
         });
         // The run does not keep the documents that it opened.
         if !loaded && draft.is_none() {
             collection.unload(item.id);
         }
         match prepared {
-            Ok((request, mut scopes)) => {
+            Ok((request, mut scopes, prefix)) => {
                 secrets.add(&scopes);
                 let root = Some(collection.root());
                 self.execute(
@@ -578,6 +901,11 @@ impl CollectionRunner {
                     options,
                     ram_limit,
                     control,
+                    TokenRun {
+                        prefix,
+                        failed,
+                        attached,
+                    },
                     step,
                 )
                 .await
@@ -602,6 +930,7 @@ impl CollectionRunner {
         options: &RunOptions,
         ram_limit: u64,
         control: &RunControl,
+        token_run: TokenRun<'_>,
         step: &mut StepResult,
     ) -> Option<ResponseModel> {
         let fail = |step: &mut StepResult, error: &EngineError| {
@@ -616,27 +945,9 @@ impl CollectionRunner {
             }
         };
 
-        request.options.ca_path.clone_from(&options.tls.ca_path);
-        request.options.use_default_trust_store = options.tls.use_default_trust_store;
-        request.options.allow_insecure_tls = options.tls.allow_insecure_tls;
-        request.options.use_cookie_jar = options.use_cookie_jar;
-        // A caller setting can only turn these settings off or lower them.
-        request.options.use_system_proxy &= options.use_system_proxy;
-        if let Some(limit) = options.max_redirects {
-            request.options.max_redirects = request.options.max_redirects.min(limit);
-        }
-        // The caller certificate replaces the other certificates. It is set before resolution,
-        // so an undefined variable in an unused certificate causes no error (FR-083).
-        if let Some(certificate) = &options.tls.client_certificate {
-            request.options.caller_certificate = Some(certificate.clone());
-            request.options.client_certificates.clear();
-        }
-        let mode = if options.strict_variables {
-            ResolveMode::Strict
-        } else {
-            ResolveMode::KeepUndefined
-        };
-        let mut request = match scopes.resolve_request(&request, mode) {
+        apply_options(&mut request, options);
+        let section = take_oauth2(&mut request);
+        let mut request = match scopes.resolve_request(&request, resolve_mode(options)) {
             Ok(request) => request,
             Err(error) => {
                 fail(step, &error.into());
@@ -644,26 +955,61 @@ impl CollectionRunner {
             }
         };
         let certificates = &request.options.client_certificates;
-        secrets.secrets.extend(
-            certificates
-                .iter()
-                .filter_map(|certificate| certificate.passphrase.clone()),
-        );
+        secrets.secrets.extend(passphrases(certificates));
+        let timeout = timeout_of(&request, options);
+        request.options.timeout = Some(timeout);
+
+        // The token steps are not a part of the duration of the response (FR-024).
+        if let Some(section) = section {
+            let config = match oauth2::resolve(&section, token_run.prefix.as_deref(), scopes) {
+                Ok(config) => config,
+                Err(error) => {
+                    fail(step, &error);
+                    return None;
+                }
+            };
+            let header = config.token_header().map(str::to_owned);
+            secrets.headers.extend(header);
+            let key = TokenKey::new(options.environment.as_deref(), config);
+            let steps = TokenSteps {
+                registry: &self.registry,
+                authorizer: &*self.authorizer,
+                secrets,
+                options: &request.options,
+                collection_root,
+                timeout,
+            };
+            let fetch = key.config().auto_fetch || options.always_fetch_tokens;
+            let warnings = &mut step.warnings;
+            // The end of this block drops an active token call or sign-in.
+            let token = tokio::select! {
+                biased;
+                () = control.cancel.cancelled() => None,
+                token = steps.usable(&key, fetch, token_run.failed, warnings) => Some(token),
+            };
+            match token {
+                None => {
+                    step.status = StepStatus::Cancelled;
+                    return None;
+                }
+                Some(Err(error)) => {
+                    fail(step, &error);
+                    return None;
+                }
+                Some(Ok(token)) => oauth2::attach(&mut request, key.config(), &token),
+            }
+            (token_run.attached)();
+        }
+
         // A server can send the credentials of the request back (FR-118).
         secrets.secrets.extend(self.field_secrets(&request));
         secrets.secrets.extend(executor.derived_secrets(&request));
 
-        // The lower value applies.
-        let timeout = [request.options.timeout, options.timeout]
-            .into_iter()
-            .flatten()
-            .min()
-            .unwrap_or(DEFAULT_TIMEOUT);
-        request.options.timeout = Some(timeout);
         let context = ExecutionContext {
             ram_limit,
             temp_dir: options.temp_dir.clone(),
             collection_root: collection_root.map(Path::to_path_buf),
+            body_limit: None,
         };
         // The end of this block drops the future of the executor.
         let outcome = tokio::select! {
@@ -717,6 +1063,39 @@ impl CollectionRunner {
         );
         Some(response)
     }
+}
+
+impl<'a> AuthItem<'a> {
+    fn collection(&self) -> &'a Collection {
+        match self {
+            Self::Request { collection, .. }
+            | Self::Folder { collection, .. }
+            | Self::Collection { collection, .. } => collection,
+        }
+    }
+}
+
+/// The error of an executor without secrets, for example in an address.
+fn masked(error: EngineError, redactor: &Redactor) -> EngineError {
+    match error {
+        EngineError::Core(CoreError::Protocol { key, mut args }) => {
+            for (_, value) in &mut args {
+                *value = redactor.text(value).into_owned();
+            }
+            CoreError::Protocol { key, args }.into()
+        }
+        other => other,
+    }
+}
+
+/// A request without content. Its authentication is the one of its parent.
+fn inheriting_request() -> RequestDocument {
+    let mut request = RequestModel::new("", ProtocolKind::HTTP);
+    request.payload = Node::Mapping(vec![(
+        "auth".to_owned(),
+        Node::string(apiman_core::auth::INHERIT),
+    )]);
+    RequestDocument::new(PathBuf::new(), request)
 }
 
 /// The maximum number of characters of `actual` that a step keeps during a run.

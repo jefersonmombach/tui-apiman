@@ -11,7 +11,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::layout::{HitTarget, LayoutCache};
 use super::theme::Theme;
-use crate::app::{AppState, Focus, Overlay};
+use crate::app::{AppState, Focus, Overlay, TokenButton, token};
 use crate::input::keys::{BINDINGS, Binding, Command, label};
 use crate::text;
 
@@ -46,6 +46,12 @@ pub fn hints(state: &AppState) -> &'static [Hint] {
                 (Command::DialogConfirm, "tui.hint.confirm"),
                 CANCEL,
             ],
+            Overlay::SignIn => &[
+                (Command::SignInConfirm, "tui.hint.confirm"),
+                (Command::SignInCopy, "tui.hint.copy"),
+                (Command::SignInCancel, "tui.hint.cancel"),
+                STOP,
+            ],
             Overlay::ChoiceList | Overlay::EnvironmentSelector => {
                 &[(Command::DialogConfirm, "tui.hint.select"), CANCEL]
             }
@@ -77,7 +83,7 @@ pub fn hints(state: &AppState) -> &'static [Hint] {
     {
         return &[DONE];
     }
-    if state.run.is_some() {
+    if state.run.is_some() || state.token.active.is_some() {
         return &[STOP, PANEL];
     }
     match state.focus {
@@ -101,7 +107,25 @@ pub fn hints(state: &AppState) -> &'static [Hint] {
             (Command::TreeFind, "tui.hint.find"),
             (Command::RenameItem, "tui.hint.rename"),
             (Command::DeleteItem, "tui.hint.delete"),
+            (Command::FolderSettings, "tui.hint.folder_settings"),
+            (Command::CollectionSettings, "tui.hint.collection_settings"),
             (Command::NewCollection, "tui.hint.new_collection"),
+            PANEL,
+            QUIT,
+        ],
+        Focus::Editor if token::on_tab(state) => &[
+            (Command::EditorActivate, "tui.hint.edit"),
+            (Command::Token(TokenButton::Get), "tui.hint.token_get"),
+            (
+                Command::Token(TokenButton::Refresh),
+                "tui.hint.token_refresh",
+            ),
+            (Command::Token(TokenButton::Clear), "tui.hint.token_clear"),
+            SEND,
+            (Command::TabNext, "tui.hint.next_tab"),
+            (Command::Save, "tui.hint.save"),
+            (Command::EditorAdd, "tui.hint.add_entry"),
+            (Command::Reveal, "tui.hint.reveal"),
             PANEL,
             QUIT,
         ],
@@ -161,13 +185,11 @@ pub fn draw(
     cache: &mut LayoutCache,
 ) {
     frame.buffer_mut().set_style(area, theme.body());
-    let show_help = state.overlay != Some(Overlay::Help);
-    let mut right = area.right();
-    if show_help {
-        let width = hint_width(HELP, catalog);
-        right = right.saturating_sub(width).max(area.x);
-        draw_hint(frame, right, area, HELP, catalog, theme, cache);
-    }
+    let right = if state.overlay == Some(Overlay::Help) {
+        area.right()
+    } else {
+        draw_help(frame, area, catalog, theme, cache)
+    };
     let mut column = area.x;
     for hint in hints(state) {
         let width = hint_width(*hint, catalog);
@@ -177,6 +199,20 @@ pub fn draw(
         draw_hint(frame, column, area, *hint, catalog, theme, cache);
         column += width + 1;
     }
+}
+
+/// Draws the hint of the help at the right edge of the row. It returns its first column.
+pub fn draw_help(
+    frame: &mut Frame,
+    area: Rect,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+    cache: &mut LayoutCache,
+) -> u16 {
+    let width = hint_width(HELP, catalog);
+    let column = area.right().saturating_sub(width).max(area.x);
+    draw_hint(frame, column, area, HELP, catalog, theme, cache);
+    column
 }
 
 fn hint_texts((command, name): Hint, catalog: &I18nCatalog) -> (String, String) {

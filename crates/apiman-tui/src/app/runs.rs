@@ -164,7 +164,8 @@ pub fn send(state: &mut AppState, result: &mut Update) {
         .workspace
         .as_ref()
         .and_then(|workspace| workspace.open.as_ref())
-        .map(|open| (open.path.clone(), open.document.clone()));
+        .and_then(|open| Some((open.path.clone(), open.document.request()?.clone())));
+    // The settings of a folder are no request.
     let Some((path, document)) = open else {
         result.changed = true;
         state.set_status(
@@ -290,7 +291,8 @@ fn start(
     // The results of the last run are deleted when a new run starts (FR-077).
     state.results = None;
     state.response = None;
-    let session = std::mem::take(&mut state.session);
+    // The copy has the same tokens, so the user can show and clear them during the run.
+    let session = state.session.clone();
     result
         .effects
         .push(super::action::Effect::Run(RunStart::new(RunRequest {
@@ -336,7 +338,10 @@ pub fn on_finished(state: &mut AppState, done: RunDone) {
     state.run = None;
     // The run can have captured new secrets.
     state.redactor_stale = true;
+    state.token.stale = true;
     let Some(outcome) = done.take() else {
+        // The session of the run is lost, and its tokens with it.
+        state.session.clear();
         state.set_status(Level::Error, Message::new("error.run.panicked", Vec::new()));
         return;
     };

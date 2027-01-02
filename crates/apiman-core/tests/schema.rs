@@ -341,3 +341,79 @@ fn a_model_edit_gives_a_valid_file() {
     let actions = read.tree().get_path(&["runtime", "actions"]).unwrap();
     assert_eq!(actions.as_sequence().unwrap().len(), 3);
 }
+
+/// Every field that a grant type permits (collection-file.md).
+fn oauth2_section(flow: &str) -> String {
+    let mut text = format!(
+        "type: oauth2\nflow: {flow}\naccessTokenUrl: \"{{{{idp}}}}/token\"\n\
+         refreshTokenUrl: \"{{{{idp}}}}/refresh\"\n\
+         credentials: {{clientId: app, clientSecret: \"{{{{s}}}}\", placement: body}}\n\
+         scope: read write\n\
+         tokenConfig: {{id: admin, placement: {{query: access_token}}}}\n\
+         settings: {{autoFetchToken: false, autoRefreshToken: false}}\n"
+    );
+    let list =
+        "[{name: audience, value: a, placement: body}, {name: X-T, value: h, placement: header}]";
+    let mut lists = format!("accessTokenRequest: {list}, refreshTokenRequest: {list}");
+    if flow == "authorization_code" {
+        text += "authorizationUrl: \"{{idp}}/authorize\"\n\
+                 callbackUrl: http://127.0.0.1:8765/callback\nstate: fixed\n\
+                 pkce: {disabled: false, method: plain}\n";
+        lists += ", authorizationRequest: [{name: audience, value: a, placement: query}]";
+    }
+    if flow == "resource_owner_password_credentials" {
+        text += "resourceOwner: {username: ada, password: \"{{p}}\"}\n";
+    }
+    text + &format!("additionalParameters: {{{lists}}}\n")
+}
+
+/// FR-007: the written files of each grant type agree with the official schema, on a request, a
+/// folder, and a collection.
+#[test]
+fn each_oauth2_grant_type_is_valid() {
+    use apiman_core::auth::{OAUTH2, OAuth2Config};
+    let flows = [
+        "authorization_code",
+        "client_credentials",
+        "resource_owner_password_credentials",
+    ];
+    let mut sections: Vec<Node> = flows
+        .iter()
+        .map(|flow| parse(&oauth2_section(flow), Path::new("a")).unwrap().node)
+        .collect();
+    for section in sections.clone() {
+        assert_eq!(section.get("type").and_then(Node::as_str), Some(OAUTH2));
+        let config = OAuth2Config::from_node(&section).unwrap();
+        // The model writes the same values.
+        let written = config.to_node();
+        assert_eq!(OAuth2Config::from_node(&written).unwrap(), config);
+        sections.push(written);
+    }
+    sections.push(Node::string("inherit"));
+    for section in sections {
+        for (kind, start, parent) in [
+            (FileKind::Request, "info: {name: a, type: http}\n", "http"),
+            (FileKind::Folder, "info: {name: a}\n", "request"),
+            (
+                FileKind::Collection,
+                "opencollection: 1.0.0\ninfo: {name: a}\n",
+                "request",
+            ),
+        ] {
+            let path = Path::new("a.yml");
+            let Node::Mapping(mut entries) = parse(start, path).unwrap().node else {
+                panic!("the start is a mapping");
+            };
+            let mut fields = vec![("auth".to_owned(), section.clone())];
+            if kind == FileKind::Request {
+                fields.push(("method".into(), Node::string("GET")));
+                fields.push(("url".into(), Node::string("u")));
+            }
+            entries.push((parent.to_owned(), Node::Mapping(fields)));
+            let text = emit(&Node::Mapping(entries), kind);
+            let read = parse(&text, path).unwrap().node;
+            assert_valid(&read, kind, path);
+            assert_eq!(emit(&read, kind), text);
+        }
+    }
+}

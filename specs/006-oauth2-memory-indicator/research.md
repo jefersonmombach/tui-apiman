@@ -195,7 +195,8 @@ These facts come from the code of features 001 to 005:
 | Windows | The session is not remote. | `rundll32 url.dll,FileProtocolHandler <address>` |
 
 - **Decision**: `SSH_CONNECTION` or `SSH_TTY` shows a remote session, as the clipboard already does.
-- **Decision**: The program gets no standard streams. A blocking task waits for its end.
+- **Decision**: The program gets no standard streams. A separate thread waits for its end, so that the exit of the
+  workspace does not wait for the browser.
 - **Rationale**: Without a display, `xdg-open` can start a text browser in the same terminal and damage the screen.
 - **Alternatives considered**: `cmd /C start` reads the character `&` as the end of a command. Each sign-in address
   contains this character, and an untrusted address could start a program.

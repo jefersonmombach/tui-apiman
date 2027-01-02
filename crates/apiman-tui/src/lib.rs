@@ -27,10 +27,13 @@ use preferences::Preferences;
 use render::layout::LayoutCache;
 use render::theme::Theme;
 use runtime::{Exit, InputSource, LoopContext};
+use tasks::sign_in::{Pages, SignInTools};
 use terminal::TerminalGuard;
 
 #[doc(hidden)]
 pub mod app;
+#[doc(hidden)]
+pub mod browser;
 #[doc(hidden)]
 pub mod clipboard;
 #[doc(hidden)]
@@ -39,6 +42,8 @@ pub mod external_editor;
 pub mod input;
 #[doc(hidden)]
 pub mod log;
+#[doc(hidden)]
+pub mod memory;
 #[doc(hidden)]
 pub mod paths;
 #[doc(hidden)]
@@ -204,6 +209,10 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
         native: clipboard::Native::default(),
         output: io::stdout(),
     };
+    let tools = SignInTools {
+        browser: Arc::new(browser::System(browser::Environment::from_process())),
+        pages: Arc::new(Pages::new(&catalog)),
+    };
     let summary = runtime
         .block_on(runtime::run_loop(
             &mut terminal,
@@ -215,6 +224,8 @@ fn workspace(launch: Launch) -> Result<(), TuiError> {
                 dirs: &dirs,
                 jobs: &jobs,
                 clipboard: &mut clipboard,
+                sign_in: &tools,
+                memory: &mut memory::System,
             },
             Inputs::new(),
             &mut tasks,

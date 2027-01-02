@@ -5,9 +5,11 @@ use std::sync::Arc;
 
 use apiman_core::collection::{Collection, RequestDocument};
 use apiman_engine::report::Message;
+use apiman_engine::runner::AuthView;
 
 use super::Slot;
 use super::dialog::DialogKind;
+use super::document::OpenDocument;
 use super::state::{Focus, Overlay, TaskKind};
 use crate::preferences::Preferences;
 
@@ -22,6 +24,8 @@ pub enum Action {
     PreviousPanel,
     /// The terminal changed its size, so the next frame is new.
     Resize,
+    /// The 2-second timer. It causes a frame only when a visible text changes.
+    Tick,
     /// The open window closes. A dialog closes without a choice, which is a cancel.
     CloseOverlay,
     /// A window opens. A dialog uses `OpenDialog` instead.
@@ -44,6 +48,24 @@ pub enum Action {
     Files(crate::tasks::Operation),
     /// Opens the request at this relative path in the editor.
     OpenRequest(PathBuf),
+    /// Opens the settings of the folder at this relative path. An empty path is the collection.
+    OpenSettings(PathBuf),
+    /// Opens the settings of the selected folder.
+    FolderSettings,
+    /// Opens the settings of the collection.
+    CollectionSettings,
+    /// Gets, refreshes, or clears the token of the open item.
+    Token(super::token::TokenButton),
+    /// A click on a button of the token section.
+    TokenClick(super::token::TokenButton),
+    /// Copies the full sign-in address.
+    SignInCopy,
+    /// Gives the pasted callback or code to the sign-in.
+    SignInConfirm,
+    /// Cancels the sign-in.
+    SignInCancel,
+    /// Scrolls the sign-in address by some rows.
+    SignInScroll(isize),
     /// Moves the tree selection by some rows.
     TreeMove(isize),
     /// Moves the tree selection by some pages.
@@ -219,6 +241,8 @@ pub enum SaveFailure {
     Conflict,
     /// The save would delete comments. The user continues or cancels (FR-065).
     CommentLoss,
+    /// The prefix of the token needs a write of this collection file, which would delete comments.
+    CollectionCommentLoss(PathBuf),
     /// Any other failure, with its message.
     Other(Message),
 }
@@ -233,10 +257,12 @@ pub enum TaskEvent {
         collection: Arc<Collection>,
         duration_ms: u128,
     },
-    /// The request was read, and the editor shows it.
+    /// The item was read, and the editor shows it.
     Opened {
         path: PathBuf,
-        document: Box<RequestDocument>,
+        document: OpenDocument,
+        /// The prefix of the token in the collection file, if it has one for this item.
+        prefix: Option<String>,
     },
     /// The names of the environments of the collection.
     Environments { names: Vec<String> },
@@ -266,8 +292,27 @@ pub enum TaskEvent {
     /// The request was written. The editor keeps the saved document.
     Saved {
         path: PathBuf,
-        document: Box<RequestDocument>,
+        document: OpenDocument,
+        /// The prefix of the token that the save wrote.
+        prefix: Option<String>,
+        /// A new scan, when the save changed the settings of a folder or of the collection.
+        collection: Option<Arc<Collection>>,
     },
+    /// A rename or a delete would delete the comments of the collection file. The operation has the
+    /// permission for it.
+    CommentLoss {
+        operation: crate::tasks::Operation,
+        file: PathBuf,
+    },
+    /// The effective authorization of the item at the path.
+    Authorization {
+        path: PathBuf,
+        view: Result<AuthView, Message>,
+    },
+    /// The authorizer of a run or of a token action needs the user.
+    SignIn(super::sign_in::SignInEvent),
+    /// A token action ended.
+    TokenFinished(Box<super::token::TokenDone>),
     /// The write did not happen. The failure says what the user can do next.
     SaveFailed(SaveFailure),
     /// The job failed. The message becomes the status, and the log records the operation.
@@ -303,6 +348,8 @@ pub enum Effect {
     Git(Slot<crate::tasks::git::GitJob>),
     /// Read a window of a response body on the blocking pool.
     Load(super::slot::Slot<crate::tasks::viewer::LoadJob>),
+    /// Get or refresh a token on the engine thread.
+    Token(Slot<super::token::TokenJob>),
     /// Search a response body on the blocking pool.
     Search(super::slot::Slot<crate::tasks::viewer::SearchJob>),
 }

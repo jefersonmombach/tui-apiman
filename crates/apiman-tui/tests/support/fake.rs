@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use apiman_core::error::CoreError;
 use apiman_core::protocol::{
-    BoxFuture, EditorHint, EntryChoice, ExecutionContext, FieldCondition, FieldDescriptor,
-    FieldKind, ProtocolExecutor, ProtocolKind, ProtocolUiDescriptor, TabDescriptor,
+    BoxFuture, EntryChoice, ExecutionContext, FieldCondition, FieldDescriptor, FieldKind,
+    ProtocolExecutor, ProtocolKind, ProtocolUiDescriptor, TabDescriptor,
 };
 use apiman_core::request::RequestModel;
 use apiman_core::response::{DEFAULT_RAM_LIMIT, ResponseBodyWriter, ResponseModel};
@@ -24,93 +24,56 @@ pub fn tabs() -> Vec<TabDescriptor> {
             id: "main",
             label_key: "tui.tab.main",
             fields: vec![
+                FieldDescriptor::new("target", "tui.field.target", FieldKind::Text, "text"),
                 FieldDescriptor {
-                    payload_path: "target",
-                    label_key: "tui.field.target",
-                    kind: FieldKind::Text,
-                    editor: EditorHint {
-                        content_type: "text",
-                    },
-                    secret: false,
-                    visible_when: None,
-                    clear_path: None,
-                    entry_choice: None,
-                },
-                FieldDescriptor {
-                    payload_path: "token",
-                    label_key: "tui.field.token",
-                    kind: FieldKind::Text,
-                    editor: EditorHint {
-                        content_type: "text",
-                    },
                     secret: true,
-                    visible_when: None,
-                    clear_path: None,
-                    entry_choice: None,
+                    ..FieldDescriptor::new("token", "tui.field.token", FieldKind::Text, "text")
                 },
+                FieldDescriptor::new("follow", "tui.field.follow", FieldKind::Toggle, "text"),
                 FieldDescriptor {
-                    payload_path: "follow",
-                    label_key: "tui.field.follow",
-                    kind: FieldKind::Toggle,
-                    editor: EditorHint {
-                        content_type: "text",
-                    },
-                    secret: false,
-                    visible_when: None,
-                    clear_path: None,
-                    entry_choice: None,
-                },
-                FieldDescriptor {
-                    payload_path: "headers",
-                    label_key: "tui.field.headers",
-                    kind: FieldKind::KeyValueList,
-                    editor: EditorHint {
-                        content_type: "text",
-                    },
-                    secret: false,
-                    visible_when: None,
-                    clear_path: None,
                     entry_choice: Some(EntryChoice {
                         key: "kind",
                         options: &["alpha", "beta"],
                     }),
+                    ..FieldDescriptor::new(
+                        "headers",
+                        "tui.field.headers",
+                        FieldKind::KeyValueList,
+                        "text",
+                    )
                 },
             ],
+            authorization: false,
         },
         TabDescriptor {
             id: "body",
             label_key: "tui.tab.body",
             fields: vec![
                 FieldDescriptor {
-                    payload_path: "mode",
-                    label_key: "tui.field.mode",
-                    kind: FieldKind::Choice {
-                        options: &["none", "json", "text"],
-                    },
-                    editor: EditorHint {
-                        content_type: "text",
-                    },
-                    secret: false,
-                    visible_when: None,
                     clear_path: Some("payload"),
-                    entry_choice: None,
+                    ..FieldDescriptor::new(
+                        "mode",
+                        "tui.field.mode",
+                        FieldKind::Choice {
+                            options: &["none", "json", "text"],
+                        },
+                        "text",
+                    )
                 },
                 FieldDescriptor {
-                    payload_path: "payload",
-                    label_key: "tui.field.payload",
-                    kind: FieldKind::MultilineText,
-                    editor: EditorHint {
-                        content_type: "json",
-                    },
-                    secret: false,
                     visible_when: Some(FieldCondition {
                         payload_path: "mode",
                         values: &["json", "text"],
                     }),
-                    clear_path: None,
-                    entry_choice: None,
+                    ..FieldDescriptor::new(
+                        "payload",
+                        "tui.field.payload",
+                        FieldKind::MultilineText,
+                        "json",
+                    )
                 },
             ],
+            authorization: false,
         },
     ]
 }

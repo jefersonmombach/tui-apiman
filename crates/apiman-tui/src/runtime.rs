@@ -18,24 +18,30 @@ use ratatui::Terminal;
 use ratatui::backend::Backend;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
-use tokio::time::{Interval, interval, timeout};
+use tokio::time::{Instant, Interval, MissedTickBehavior, interval, interval_at, timeout};
 
 use crate::app::{
-    Action, AppState, Effect, Overlay, SaveFailure, TaskEvent, TaskKind, TextEdit, update,
+    Action, AppState, Effect, Overlay, SaveFailure, TaskEvent, TaskKind, TextEdit, token, update,
 };
 use crate::external_editor::{self, EditorError, ExternalEdit};
 use crate::input::keys::Context;
 use crate::input::{Input, Routed, convert, route};
 use crate::log::Level;
+use crate::memory::MemoryReader;
 use crate::paths::UserDirs;
 use crate::render::layout::LayoutCache;
 use crate::render::theme::Theme;
 use crate::tasks::engine::RedactorJob;
 use crate::tasks::files;
+use crate::tasks::sign_in::SignInTools;
 use crate::terminal;
 
 /// The interval of the animation timer. It runs only while `AppState.busy` is set.
 pub const ANIMATION_INTERVAL: Duration = Duration::from_millis(100);
+
+/// The interval of the timer for the remaining time of a token and for the memory use. It runs
+/// always, and it causes a frame only when a visible text changes.
+pub const TICK_INTERVAL: Duration = Duration::from_secs(2);
 
 /// The longest time that an exit waits for the work that it stopped (SC-014).
 pub const EXIT_WAIT: Duration = Duration::from_secs(1);
@@ -72,6 +78,10 @@ pub struct LoopContext<'a> {
     pub jobs: &'a UnboundedSender<Action>,
     /// Where the copied texts go.
     pub clipboard: &'a mut dyn crate::clipboard::Writer,
+    /// What a sign-in needs: the browser and the pages for it.
+    pub sign_in: &'a SignInTools,
+    /// Reads the memory use of the process.
+    pub memory: &'a mut dyn MemoryReader,
 }
 
 /// The inputs of the loop. The external editor reads the same terminal, so the loop pauses its
@@ -88,6 +98,8 @@ pub trait InputSource: Stream<Item = Input> + Unpin {
 struct Running {
     /// The thread of the last run.
     run: Option<JoinHandle<()>>,
+    /// The thread of the last token action.
+    token: Option<JoinHandle<()>>,
     editor: Option<Editing>,
 }
 
@@ -146,6 +158,7 @@ pub fn action_for(input: &Input, state: &AppState) -> Option<Action> {
         Some(Overlay::PathInput) => &[Context::TextField, Context::Global],
         // The name prompt has a text and the choice of the protocol. The letters go to the text.
         Some(Overlay::NameInput) => &[Context::TextField, Context::Name, Context::Global],
+        Some(Overlay::SignIn) => &[Context::SignIn, Context::TextField, Context::Global],
         Some(_) => &[Context::Dialog, Context::Global],
         None if long_text => &[Context::LongText, Context::TextField, Context::Global],
         None if typing => &[Context::TextField, Context::Global],
@@ -183,6 +196,8 @@ where
         dirs,
         jobs,
         clipboard,
+        sign_in,
+        memory,
     } = context;
     let context = LoopContext {
         state: &mut *state,
@@ -192,17 +207,23 @@ where
         dirs,
         jobs,
         clipboard,
+        sign_in,
+        memory,
     };
     let summary = turns(terminal, context, inputs, tasks, shutdown, &mut running).await;
     stop_work(state, running).await;
     summary
 }
 
-/// Stops the run, the Git action, the search, and the editor. The responses and the text of an
-/// edit have temporary files, and the end of their work deletes them (SC-014).
+/// Stops the run, the token action, the Git action, the search, and the editor. The responses and
+/// the text of an edit have temporary files, and the end of their work deletes them (SC-014). The
+/// end of a run or of a token action also closes the port of its sign-in.
 async fn stop_work(state: &AppState, running: Running) {
     if let Some(run) = &state.run {
         run.cancel.cancel();
+    }
+    if let Some(active) = &state.token.active {
+        active.cancel.cancel();
     }
     if let Some(action) = &state.git_action {
         action.cancel.cancel();
@@ -219,6 +240,9 @@ async fn stop_work(state: &AppState, running: Running) {
     }
     let _ = timeout(EXIT_WAIT, async {
         if let Some(job) = running.run {
+            let _ = job.await;
+        }
+        if let Some(job) = running.token {
             let _ = job.await;
         }
         if let Some(editing) = running.editor {
@@ -251,15 +275,21 @@ where
         dirs,
         jobs,
         clipboard,
+        sign_in,
+        memory,
     } = context;
     let mut frames = 0;
     let mut animation: Option<Interval> = None;
+    let mut slow = interval_at(Instant::now() + TICK_INTERVAL, TICK_INTERVAL);
+    // A late tick does not cause more ticks.
+    slow.set_missed_tick_behavior(MissedTickBehavior::Delay);
     // A change during an external edit is drawn after the edit.
     let mut changed = false;
     tokio::pin!(shutdown);
     // The mouse capture was started with the preference, and it follows the preference after.
     let mut mouse_on = state.preferences.mouse;
 
+    state.memory.set(memory.resident_bytes(), catalog);
     draw(terminal, state, catalog, theme, cache, &mut frames)?;
     loop {
         let end = |exit| Ok(Summary { exit, frames });
@@ -267,6 +297,7 @@ where
             return end(Exit::Panicked);
         }
         refresh_redactor(state, jobs);
+        refresh_authorization(state, jobs);
         if state.working() && running.editor.is_none() {
             if animation.is_none() {
                 animation = Some(interval(ANIMATION_INTERVAL));
@@ -302,6 +333,10 @@ where
                 }
             }
             () = tick(&mut animation) => changed = true,
+            _ = slow.tick() => {
+                changed |= state.memory.set(memory.resident_bytes(), catalog);
+                queue.push_back(Event::Action(Action::Tick));
+            }
         }
 
         // Handle every event that is already waiting, without waiting for more.
@@ -335,7 +370,10 @@ where
                     Effect::Quit if running.editor.is_some() => {}
                     Effect::Quit => return end(Exit::Quit),
                     Effect::Run(start) => {
-                        running.run = crate::tasks::engine::start(jobs, start);
+                        running.run = crate::tasks::engine::start(jobs, start, sign_in);
+                    }
+                    Effect::Token(slot) => {
+                        running.token = crate::tasks::engine::start_token(jobs, slot, sign_in);
                     }
                     Effect::External(edit) => match start_editor(edit, dirs) {
                         Ok(editing) => {
@@ -369,10 +407,13 @@ where
                     Effect::Open(job) => files::spawn_open(jobs, job),
                     Effect::Save(request) => {
                         // The copy of the document is in memory, so it is cheap to take here.
-                        if let Some(open) = state.workspace.as_ref().and_then(|w| w.open.as_ref()) {
-                            let path = open.path.clone();
-                            let document = open.document.clone();
-                            files::spawn_save(jobs, path, document, request);
+                        if let Some(item) = token::item(state) {
+                            let crate::app::token::ItemCopy {
+                                collection,
+                                path,
+                                document,
+                            } = item;
+                            files::spawn_save(jobs, collection, path, document, request);
                         }
                     }
                     Effect::SavePreferences(preferences) => {
@@ -457,24 +498,40 @@ fn refresh_redactor(state: &mut AppState, jobs: &UnboundedSender<Action>) {
     }
     state.redactor_stale = false;
     let generation = state.begin_task(TaskKind::Redactor);
-    let Some(workspace) = &state.workspace else {
+    if let Some(job) = redactor_job(state, generation) {
+        crate::tasks::engine::spawn_redactor(jobs, job);
+    }
+}
+
+/// The values of the session for a job.
+fn redactor_job(state: &AppState, generation: u64) -> Option<RedactorJob> {
+    let workspace = state.workspace.as_ref()?;
+    Some(RedactorJob {
+        generation,
+        registry: Arc::clone(&state.registry),
+        collection: Arc::clone(&workspace.collection),
+        options: state.run_options(),
+        session: state.session.clone(),
+        open: token::item(state),
+    })
+}
+
+/// Starts a job for the effective authorization when it can have changed. An item without an
+/// authorization tab needs none.
+fn refresh_authorization(state: &mut AppState, jobs: &UnboundedSender<Action>) {
+    if !std::mem::take(&mut state.token.stale) {
         return;
-    };
-    let open = workspace
-        .open
-        .as_ref()
-        .map(|open| (open.path.clone(), Box::new(open.document.clone())));
-    crate::tasks::engine::spawn_redactor(
-        jobs,
-        RedactorJob {
-            generation,
-            registry: Arc::clone(&state.registry),
-            collection: Arc::clone(&workspace.collection),
-            options: state.run_options(),
-            session: state.session.clone(),
-            open,
-        },
-    );
+    }
+    let open = state.workspace.as_ref().and_then(|w| w.open.as_ref());
+    let tabs = open.and_then(|open| open.document.tabs(&state.registry));
+    if !tabs.is_some_and(|tabs| tabs.iter().any(|tab| tab.authorization)) {
+        return;
+    }
+    let generation = state.begin_task(TaskKind::Authorization);
+    if let Some(job) = redactor_job(state, generation) {
+        state.token.pending = true;
+        crate::tasks::engine::spawn_authorization(jobs, generation, job);
+    }
 }
 
 /// Records an event of the log for an action, such as an accepted message of a background task
@@ -540,6 +597,7 @@ fn task_entry(event: &TaskEvent) -> Option<Entry> {
             crate::app::runs::step_log_entry(result)
         }
         TaskEvent::RunFinished(done) => done.log_entry(),
+        TaskEvent::TokenFinished(done) => Some(token::log_entry(done)),
         _ => None,
     }
 }
@@ -637,6 +695,20 @@ mod tests {
         }
     }
 
+    struct NoMemory;
+
+    impl MemoryReader for NoMemory {
+        fn resident_bytes(&mut self) -> Option<u64> {
+            None
+        }
+    }
+
+    struct NoBrowser;
+
+    impl crate::browser::Browser for NoBrowser {
+        fn open(&self, _: &str) {}
+    }
+
     fn run(inputs: Vec<Input>, tasks: Vec<Action>) -> (Summary, AppState, Terminal<TestBackend>) {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -647,6 +719,10 @@ mod tests {
         let mut state = AppState::new(Preferences::default());
         let mut cache = LayoutCache::default();
         let dirs = UserDirs::default();
+        let tools = SignInTools {
+            browser: Arc::new(NoBrowser),
+            pages: Arc::new(crate::tasks::sign_in::Pages::new(&catalog)),
+        };
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         let (sender, mut receiver) = mpsc::unbounded_channel();
         for task in tasks {
@@ -663,6 +739,8 @@ mod tests {
                     dirs: &dirs,
                     jobs: &sender,
                     clipboard: &mut NoClipboard,
+                    sign_in: &tools,
+                    memory: &mut NoMemory,
                 },
                 Scripted(inputs.into()),
                 &mut receiver,

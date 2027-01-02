@@ -60,7 +60,7 @@ fn no_protocol_crate_in_the_normal_or_development_tree() {
 #[test]
 fn direct_dependencies_match_the_plan() {
     let tree = cargo_tree(&["--edges", "normal", "--depth", "1"]);
-    let expected = BTreeSet::from([
+    let mut expected = BTreeSet::from([
         "apiman-core",
         "apiman-engine",
         "arboard",
@@ -73,6 +73,10 @@ fn direct_dependencies_match_the_plan() {
         "unicode-segmentation",
         "unicode-width",
     ]);
+    // Linux reads the memory use from a file of the system (feature 006, R17).
+    if cfg!(any(target_os = "macos", windows)) {
+        expected.insert("memory-stats");
+    }
     assert_eq!(names(&tree), expected);
 }
 

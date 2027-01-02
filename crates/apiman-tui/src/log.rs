@@ -59,6 +59,8 @@ pub const EVENTS: &[(&str, Level, &[&str])] = &[
     ("terminal_failed", Level::Warning, &["error", "detail"]),
     ("git_finished", Level::Info, &["action", "duration_ms"]),
     ("git_failed", Level::Error, &["action", "error"]),
+    ("token_finished", Level::Info, &["action"]),
+    ("token_failed", Level::Warning, &["action", "error"]),
 ];
 
 /// One entry of the log.

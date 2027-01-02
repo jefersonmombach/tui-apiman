@@ -230,6 +230,8 @@ fn options(command: &RunCommand) -> RunOptions {
     let mut options = shared_options(&command.shared);
     options.stop_on_failure = command.stop_on_failure;
     options.skip_all_headers = command.skip_all_headers;
+    // No user can start a token call during a run (FR-057 of feature 006).
+    options.always_fetch_tokens = true;
     options
 }
 

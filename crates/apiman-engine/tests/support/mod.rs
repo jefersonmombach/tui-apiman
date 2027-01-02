@@ -244,3 +244,158 @@ http:
     write(root, ".env", "DOTENV_ID=4242\n");
     directory
 }
+
+/// The requests that an `IdentityServer` received.
+pub type Received = Arc<Mutex<Vec<RequestModel>>>;
+
+/// A fake HTTP executor that is an identity provider and an API at the same time. An address of
+/// the host `id.example` is a token call, and each other address is a request of the API.
+pub struct IdentityServer {
+    /// The scripted answers to the token calls. Without one, each call gives a new token.
+    answers: Mutex<VecDeque<Reply>>,
+    /// The scripted answers of the API. Without one, the status is 200.
+    api: Mutex<VecDeque<Reply>>,
+    calls: Received,
+    requests: Received,
+    dropped: Arc<AtomicUsize>,
+}
+
+impl IdentityServer {
+    pub fn new(
+        answers: impl IntoIterator<Item = Reply>,
+        api: impl IntoIterator<Item = Reply>,
+    ) -> Self {
+        Self {
+            answers: Mutex::new(answers.into_iter().collect()),
+            api: Mutex::new(api.into_iter().collect()),
+            calls: Arc::default(),
+            requests: Arc::default(),
+            dropped: Arc::default(),
+        }
+    }
+}
+
+/// The handles to an `IdentityServer` in a runner.
+#[derive(Clone)]
+pub struct Identity {
+    pub calls: Received,
+    pub requests: Received,
+    /// The number of waiting calls that the caller dropped.
+    pub dropped: Arc<AtomicUsize>,
+}
+
+impl Identity {
+    /// The number of token calls.
+    pub fn count(&self) -> usize {
+        self.calls.lock().unwrap().len()
+    }
+
+    /// The value of a body field of a token call.
+    pub fn field(&self, call: usize, name: &str) -> Option<String> {
+        let calls = self.calls.lock().unwrap();
+        let fields = calls[call].payload.get_path(&["body", "data"])?;
+        fields.as_sequence()?.iter().find_map(|field| {
+            (field.get("name")?.as_str() == Some(name))
+                .then(|| field.get("value")?.as_str().map(str::to_owned))?
+        })
+    }
+
+    /// The value of the authentication section of each API request.
+    pub fn tokens(&self) -> Vec<String> {
+        let requests = self.requests.lock().unwrap();
+        let value = |request: &RequestModel| {
+            let value = request.payload.get_path(&["auth", "value"])?;
+            value.as_str().map(str::to_owned)
+        };
+        requests
+            .iter()
+            .map(|request| value(request).unwrap_or_default())
+            .collect()
+    }
+}
+
+/// A registry with one `IdentityServer`.
+pub fn identity(
+    answers: impl IntoIterator<Item = Reply>,
+    api: impl IntoIterator<Item = Reply>,
+) -> (Arc<ExecutorRegistry>, Identity) {
+    let server = IdentityServer::new(answers, api);
+    let handles = Identity {
+        calls: Arc::clone(&server.calls),
+        requests: Arc::clone(&server.requests),
+        dropped: Arc::clone(&server.dropped),
+    };
+    let mut registry = ExecutorRegistry::new();
+    registry.register(Arc::new(server)).unwrap();
+    (Arc::new(registry), handles)
+}
+
+impl ProtocolExecutor for IdentityServer {
+    fn kind(&self) -> ProtocolKind {
+        ProtocolKind::HTTP
+    }
+
+    fn execute<'a>(
+        &'a self,
+        request: &'a RequestModel,
+        context: &'a ExecutionContext,
+    ) -> BoxFuture<'a, Result<ResponseModel, CoreError>> {
+        Box::pin(async move {
+            let text = |path: &[&str]| request.payload.get_path(path).and_then(|n| n.as_str());
+            assert_ne!(
+                text(&["auth", "type"]),
+                Some("oauth2"),
+                "the engine replaces it"
+            );
+            let url = text(&["url"]).unwrap_or_default();
+            let (list, answers) = if url.contains("id.example") {
+                assert_eq!(context.body_limit, Some(1024 * 1024));
+                (&self.calls, &self.answers)
+            } else {
+                (&self.requests, &self.api)
+            };
+            let count = {
+                let mut list = list.lock().unwrap();
+                list.push(request.clone());
+                list.len()
+            };
+            let answer = answers.lock().unwrap().pop_front();
+            let (status, headers, bytes) = match answer {
+                Some(Reply::Response {
+                    status,
+                    headers,
+                    body,
+                }) => (status, headers, body),
+                Some(Reply::Hang) => {
+                    let _guard = Dropped(Arc::clone(&self.dropped));
+                    return std::future::pending().await;
+                }
+                Some(Reply::Fail(url)) => {
+                    return Err(CoreError::Protocol {
+                        key: "error.fake.failed",
+                        args: vec![("url", url)],
+                    });
+                }
+                None if url.contains("id.example") => (200, Vec::new(), token_body(count).into()),
+                None => (200, Vec::new(), b"{}".to_vec()),
+            };
+            let mut writer =
+                ResponseBodyWriter::new(context.ram_limit, context.temp_dir.as_deref())
+                    .with_body_limit(context.body_limit);
+            writer.write_chunk(&bytes)?;
+            Ok(ResponseModel::new(
+                status,
+                headers,
+                Duration::from_millis(1),
+                writer.finish()?,
+            ))
+        })
+    }
+}
+
+/// The body of a token response with a unique access token and a unique refresh token.
+pub fn token_body(number: usize) -> String {
+    format!(
+        r#"{{"access_token":"access-{number}","token_type":"Bearer","expires_in":3600,"refresh_token":"refresh-{number}","scope":"read"}}"#
+    )
+}

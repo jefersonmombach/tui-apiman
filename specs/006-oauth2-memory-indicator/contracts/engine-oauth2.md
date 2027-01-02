@@ -15,8 +15,13 @@ pub trait OAuth2InteractiveAuthorizer: Send + Sync {
 pub struct NonInteractiveAuthorizer;
 
 impl SignInRequest {
+    /// The full address for the browser. It can contain a secret.
     pub fn address(&self) -> &str;
+    /// The address for the screen. It masks only the secrets.
+    pub fn masked_address(&self) -> String;
     pub fn callback(&self) -> &CallbackAddress;
+    /// The text of the callback address.
+    pub fn callback_address(&self) -> &str;
     /// Checks the query of a callback. Only this function and `accept_pasted` create a code.
     pub fn accept_callback(&self, query: &str) -> Result<AuthorizationCode, EngineError>;
     pub fn accept_pasted(&self, text: &str) -> Result<AuthorizationCode, EngineError>;
@@ -30,7 +35,8 @@ impl TokenStore {
     pub fn clear(&self, key: &TokenKey);
     pub fn clear_all(&self);
 }
-/// The state, the scope, and the presence of a refresh token. It contains no token.
+/// The state, the scope, and the presence of a refresh token. It contains no token. The scope is
+/// masked, but the caller must sanitize it before it is shown.
 pub struct TokenSnapshot { /* public fields */ }
 ```
 
@@ -49,6 +55,10 @@ impl CollectionRunner {
     /// Gets or refreshes the token of one item, for an explicit action of the user.
     pub async fn token_action(&self, item: AuthItem<'_>, action: TokenAction, options: &RunOptions,
         control: &RunControl, session: &RunSession) -> Result<TokenOutcome, EngineError>;
+
+    /// The masks of a session with the secrets of one open item and of its parents.
+    pub fn item_redactor(&self, collection: &Collection, item: Option<AuthItem<'_>>, options: &RunOptions,
+        session: &RunSession) -> Result<Redactor, EngineError>;
 }
 
 pub enum AuthItem<'a> {
@@ -75,6 +85,8 @@ pub trait StepObserver: Send {
     fn token_attached(&mut self, _index: usize) {}
 }
 ```
+
+A cancelled token action returns `error.oauth2.sign_in_cancelled`.
 
 `RunSession::clear` also deletes all tokens. An earlier copy of the store handle then contains no token.
 

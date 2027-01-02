@@ -8,9 +8,9 @@ use apiman_core::i18n::I18nCatalog;
 use apiman_engine::event::RunEvent;
 use apiman_engine::options::{RunOptions, RunTarget};
 use apiman_engine::report::RunReport;
-use apiman_engine::runner::RunControl;
+use apiman_engine::runner::{CollectionRunner, RunControl};
 
-use support::{Reply, request, runner, scan, write};
+use support::{Reply, identity, request, runner, scan, write};
 
 /// The secrets that the engine knows before the first step.
 const EARLY: [&str; 6] = [
@@ -159,4 +159,146 @@ async fn a_cut_value_keeps_no_part_of_a_secret() {
         report.steps[0].assertions[0].actual.as_deref(),
         Some("[REDACTED][REDACTED]")
     );
+}
+
+/// The secrets of an OAuth 2.0 configuration and of its token call (FR-064 to FR-066 of feature
+/// 006), and the encoded forms of the client credentials and the user password.
+const OAUTH2: [&str; 11] = [
+    "client s3cret+1",
+    "client%20s3cret%2B1",
+    "client+s3cret%2B1",
+    "YXBwOmNsaWVudCtzM2NyZXQlMkIx",
+    "owner-pw-1",
+    "assertion-1",
+    "tenant-from-secret",
+    "access-tk-1",
+    "refresh-tk-1",
+    "unknown-tk-2",
+    "late-tk-3",
+];
+
+async fn run_oauth2(answers: Vec<Reply>, api: Vec<Reply>, placement: &str) -> String {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(
+        root,
+        "environments/test.yml",
+        "name: test\nvariables:\n  - {name: tenant, value: tenant-from-secret, secret: true}\n",
+    );
+    write(
+        root,
+        "opencollection.yml",
+        &format!(
+            r#"opencollection: 1.0.0
+info: {{name: c}}
+request:
+  auth:
+    type: oauth2
+    flow: resource_owner_password_credentials
+    accessTokenUrl: https://id.example/token
+    credentials: {{clientId: app, clientSecret: "client s3cret+1"}}
+    resourceOwner: {{username: ana, password: owner-pw-1}}
+    tokenConfig: {{placement: {placement}}}
+    additionalParameters:
+      accessTokenRequest:
+        - {{name: client_assertion, value: assertion-1, placement: body}}
+        - {{name: realm, value: "{{{{tenant}}}}", placement: query}}
+"#
+        ),
+    );
+    let checks = r#"  auth: inherit
+runtime:
+  assertions:
+    - {expression: res.body.echo, operator: eq, value: x}
+    - {expression: res.headers.x-api, operator: eq, value: x}
+  actions:
+    - {type: set-variable, phase: after-response, selector: {expression: res.body.echo, method: jsonq}, variable: {name: echo, scope: runtime}}
+"#;
+    write(root, "a.yml", &request("a", 1, checks));
+    write(root, "b.yml", &request("b", 2, checks));
+    let (registry, identity) = identity(answers, api);
+    let runner = CollectionRunner::new(registry);
+    let events = Arc::new(Mutex::new(String::new()));
+    let store = Arc::clone(&events);
+    let control = RunControl {
+        events: Some(Arc::new(move |event: RunEvent| {
+            store.lock().unwrap().push_str(&format!("{event:?}\n"));
+        })),
+        ..RunControl::default()
+    };
+    let options = RunOptions {
+        environment: Some("test".into()),
+        ..RunOptions::default()
+    };
+    let report = runner
+        .run(&scan(root), RunTarget::Collection, &options, &control)
+        .await
+        .unwrap();
+    assert!(identity.count() > 0);
+    let catalog = I18nCatalog::english();
+    format!(
+        "{}\n{}\n{report:?}\n{}",
+        report.to_json(&catalog),
+        report.to_junit_xml(&catalog),
+        events.lock().unwrap()
+    )
+}
+
+/// The server sends the credentials and the token back.
+#[tokio::test]
+async fn masks_the_secrets_of_a_token_call() {
+    let token = r#"{"access_token":"access-tk-1","refresh_token":"refresh-tk-1"}"#;
+    let echo = || Reply::Response {
+        status: 200,
+        headers: vec![
+            ("X-Api".into(), "Bearer access-tk-1".into()),
+            ("X-Echo".into(), OAUTH2[..9].join(" ")),
+        ],
+        body: format!(r#"{{"echo": "{}"}}"#, OAUTH2[..9].join(" ")).into_bytes(),
+    };
+    for placement in ["{header: X-Api}", "{query: tk}"] {
+        let output = run_oauth2(
+            vec![support::reply(200, token)],
+            vec![
+                echo(),
+                Reply::Fail("https://api.example/b?tk=access-tk-1".into()),
+            ],
+            placement,
+        )
+        .await;
+        for secret in &OAUTH2[..9] {
+            assert!(
+                !output.contains(secret),
+                "{placement}: {secret} in {output}"
+            );
+        }
+        assert!(output.contains("X-Echo") && output.contains("[REDACTED]"));
+    }
+}
+
+/// An error of the identity provider can contain each value, also a token that no one knows.
+#[tokio::test]
+async fn masks_the_error_of_an_identity_provider() {
+    let text = format!(
+        "bad \u{1b}[2J {} access_token=unknown-tk-2 {{\\\"refresh_token\\\":\\\"late-tk-3\\\"}}",
+        OAUTH2[..7].join(" ")
+    );
+    let body = format!(r#"{{"error":"invalid_client","error_description":"{text}"}}"#)
+        .replace('\u{1b}', "\\u001b");
+    let output = run_oauth2(
+        vec![support::reply(400, &body)],
+        Vec::new(),
+        "{header: X-Api}",
+    )
+    .await;
+    assert!(output.contains("invalid_client"), "{output}");
+    for secret in OAUTH2 {
+        assert!(!output.contains(secret), "{secret} in {output}");
+    }
+    assert!(!output.contains('\u{1b}'));
+
+    let failure = "https://id.example/token?realm=tenant-from-secret".to_owned();
+    let output = run_oauth2(vec![Reply::Fail(failure)], Vec::new(), "{query: tk}").await;
+    assert!(output.contains("https://id.example/token"), "{output}");
+    assert!(!output.contains("tenant-from-secret"), "{output}");
 }

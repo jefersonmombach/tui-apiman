@@ -12,11 +12,14 @@ arboard.workspace = true
 base64.workspace = true
 crossterm.workspace = true
 futures-core.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "signal"] }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "signal", "net", "io-util"] }
 ratatui.workspace = true
 unicode-segmentation.workspace = true
 tempfile.workspace = true
 unicode-width.workspace = true
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+memory-stats.workspace = true
 
 [lints]
 workspace = true

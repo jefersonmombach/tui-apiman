@@ -66,5 +66,9 @@ name = "redaction"
 required-features = ["http"]
 
 [[test]]
+name = "oauth2"
+required-features = ["http"]
+
+[[test]]
 name = "workspace"
 required-features = ["tui", "http"]

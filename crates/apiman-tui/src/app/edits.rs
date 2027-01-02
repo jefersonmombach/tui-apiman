@@ -65,6 +65,7 @@ pub fn resume(state: &mut AppState, result: &mut Update) {
 
 /// Goes back to the saved content of the open request.
 pub fn discard(state: &mut AppState) -> bool {
+    state.token.stale = true;
     let Some(open) = state.workspace.as_mut().and_then(|w| w.open.as_mut()) else {
         return true;
     };

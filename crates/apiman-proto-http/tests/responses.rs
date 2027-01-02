@@ -17,6 +17,7 @@ fn context(ram_limit: u64, temp: &Path) -> ExecutionContext {
         ram_limit,
         temp_dir: Some(temp.to_path_buf()),
         collection_root: None,
+        body_limit: None,
     }
 }
 
@@ -255,6 +256,35 @@ fn dropping_a_body_on_disk_deletes_its_file() {
         assert!(response.body.is_on_disk());
         assert_eq!(entries(temp.path()), 1);
         drop(response);
+        assert_eq!(entries(temp.path()), 0);
+    });
+}
+
+#[test]
+fn a_body_above_the_body_limit_stops_the_transfer_without_a_file() {
+    let temp = tempfile::tempdir().unwrap();
+    block_on(async {
+        // The server never ends its body, so the test ends only if the client stops.
+        let mock = start_raw(|mut stream| async move {
+            let mut buffer = [0u8; 2048];
+            let _ = stream.read(&mut buffer).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                .await;
+            while stream.write_all(&[b'a'; 1000]).await.is_ok() {}
+        })
+        .await;
+        let limited = ExecutionContext {
+            body_limit: Some(5000),
+            ..context(5000, temp.path())
+        };
+        let text = format!("method: GET\nurl: \"{}\"\n", mock.url("/"));
+        let error = HttpExecutor::new()
+            .execute(&request(&text), &limited)
+            .await
+            .unwrap_err();
+        assert_eq!(error.key(), "error.response.too_large");
+        assert_eq!(error.args(), [("limit", "5000".to_owned())]);
         assert_eq!(entries(temp.path()), 0);
     });
 }

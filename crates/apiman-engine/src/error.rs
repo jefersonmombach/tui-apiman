@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use apiman_core::auth::AuthError;
 use apiman_core::error::{CoreError, MessageArgs};
 
 /// A structured error of `apiman-engine`. `Display` shows only the translation key.
@@ -114,6 +115,12 @@ impl EngineError {
 impl From<CoreError> for EngineError {
     fn from(error: CoreError) -> Self {
         Self::Core(error)
+    }
+}
+
+impl From<AuthError> for EngineError {
+    fn from(error: AuthError) -> Self {
+        Self::Core(error.into())
     }
 }
 
