@@ -3,6 +3,9 @@
 tui-apiman is an API client for the terminal. It uses OpenCollection YAML files, so you can keep your
 requests in Git. It also runs collections as automated tests.
 
+This project is for you if you are a little tired of the high memory use of the standard API platforms. It gives you
+a simpler tool that needs less memory. The status bar of the workspace shows how much memory it uses.
+
 The project has one program, `apiman`. Without a command, it opens the interactive workspace. With the
 `run` command, it runs collections, folders, and request files in a script or in a continuous integration
 job.
