@@ -190,12 +190,14 @@ pub fn send(state: &mut AppState, result: &mut Update) {
     );
 }
 
-/// Starts a run of the selected folder. Without a selected folder, it runs the collection (F6).
+/// Starts a run of the selected folder. Without a selected folder, and for the root, it runs the
+/// collection (F6).
 pub fn run(state: &mut AppState, result: &mut Update) {
     let selected = state
         .workspace
         .as_ref()
         .and_then(|w| w.tree.selected_row())
+        .filter(|row| !row.is_root())
         .map(|row| (row.path.clone(), row.kind));
     let collection_has_open_edits = state
         .workspace

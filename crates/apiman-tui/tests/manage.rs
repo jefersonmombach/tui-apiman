@@ -490,3 +490,67 @@ fn a_new_collection_also_starts_without_an_open_one_and_waits_for_unsaved_edits(
     assert_eq!(state.overlay, Some(Overlay::Confirmation));
     assert!(state.name_draft.is_none());
 }
+
+/// A collection with only folders at its root.
+fn only_folders() -> (tempfile::TempDir, AppState) {
+    let (dir, mut state) = setup();
+    fs::remove_file(dir.path().join("fake.yml")).unwrap();
+    for folder in ["orders", "users"] {
+        fs::create_dir(dir.path().join(folder)).unwrap();
+    }
+    fs::write(dir.path().join("users/a.yml"), http_text("json")).unwrap();
+    let collection = Collection::scan(dir.path(), &PathAccess::default()).unwrap();
+    state.workspace = Some(Workspace::new(Arc::new(collection), None));
+    (dir, state)
+}
+
+fn create(state: &mut AppState, action: Action, name: &str) {
+    act(state, action);
+    type_name(state, name);
+    act(state, Action::TextConfirm);
+    assert_eq!(status_key(state), "tui.notice.created");
+}
+
+/// FR-095 and FR-096: the root gets new items also when it contains only folders.
+#[test]
+fn the_root_of_a_collection_with_only_folders_gets_new_items() {
+    let (dir, mut state) = only_folders();
+    let tree = &state.workspace.as_ref().unwrap().tree;
+    assert!(tree.selected_row().unwrap().is_root());
+    create(&mut state, Action::NewFolder, "admin");
+    assert!(dir.path().join("admin").is_dir());
+    // The new folder is selected now. The first row is the root again.
+    update(&mut state, Action::TreeHome);
+    create(&mut state, Action::NewRequest, "first");
+    assert!(dir.path().join("first.yml").is_file());
+    // A selected folder still gets its own items.
+    select(&mut state, "users");
+    create(&mut state, Action::NewRequest, "second");
+    assert!(dir.path().join("users/second.yml").is_file());
+    // The new request replaces the open one.
+    let open = state.workspace.as_ref().unwrap().open.as_ref().unwrap();
+    assert_eq!(open.path, Path::new("users/second.yml"));
+}
+
+/// The root is not an item. A delete or a rename of it must not touch the collection.
+#[test]
+fn the_root_cannot_be_renamed_or_deleted() {
+    let (dir, mut state) = only_folders();
+    for action in [Action::DeleteItem, Action::RenameItem] {
+        act(&mut state, action);
+        assert_eq!(status_key(&state), "tui.notice.root_selected");
+        assert!(state.overlay.is_none() && state.pending_delete.is_none());
+        state.status = None;
+    }
+    assert!(dir.path().join("users/a.yml").is_file());
+}
+
+#[test]
+fn the_row_of_the_root_shows_the_name_of_the_collection() {
+    let (_dir, state) = only_folders();
+    let mut screen = support::Screen::new(80, 24, state);
+    screen.drive(Vec::new());
+    let text = screen.text();
+    assert!(text.contains("│▾ M ") || text.contains("║▾ M "), "{text}");
+    assert!(text.contains("  ▸ users"), "{text}");
+}

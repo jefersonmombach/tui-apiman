@@ -20,9 +20,10 @@ use crate::text;
 use apiman_core::redact::Redactor;
 
 /// The text of one row: the indent, a marker for a folder or an error, and the name. The name
-/// is untrusted, so it goes through `text::line`.
+/// is untrusted, so it goes through `text::line`. The row of the root shows the name `root`.
 fn row_line(
     row: &Row,
+    root: &str,
     redactor: &Redactor,
     width: usize,
     theme: &Theme,
@@ -37,7 +38,8 @@ fn row_line(
     };
     let prefix = format!("{indent}{marker}");
     let room = width.saturating_sub(prefix.chars().count());
-    let name = text::line(redactor, &row.name, room);
+    let name = if row.is_root() { root } else { &row.name };
+    let name = text::line(redactor, name, room);
     // The selection has its own colors, so the marks stay readable on it.
     let (mark, label) = match (selected, row.error, row.kind) {
         (true, _, _) => (Style::new(), Style::new()),
@@ -70,6 +72,7 @@ pub fn draw(
     frame: &mut Frame,
     area: Rect,
     tree: &TreeState,
+    root: &str,
     top: usize,
     focused: bool,
     redactor: &Redactor,
@@ -109,7 +112,7 @@ pub fn draw(
         .enumerate()
         .skip(start)
         .take(rows_height)
-        .map(|(index, row)| row_line(row, redactor, width, theme, Some(index) == selected))
+        .map(|(index, row)| row_line(row, root, redactor, width, theme, Some(index) == selected))
         .collect();
     if let Some(find) = &tree.find {
         let label = catalog.get("tui.find.label");
@@ -148,7 +151,7 @@ mod tests {
             error: false,
             open: false,
         };
-        let line = row_line(&row, &redactor, 40, &Theme::new(false, true), false);
+        let line = row_line(&row, "S", &redactor, 40, &Theme::new(false, true), false);
         let text: String = line
             .spans
             .iter()
@@ -172,7 +175,8 @@ mod tests {
             std::iter::empty::<&str>(),
         );
         let closed = row_line(
-            &tree.rows[0],
+            &tree.rows[1],
+            "S",
             &redactor,
             40,
             &Theme::new(false, true),
@@ -182,7 +186,8 @@ mod tests {
         tree.set_open(&PathBuf::from("users"), true);
         tree.rebuild(collection.items());
         let open = row_line(
-            &tree.rows[0],
+            &tree.rows[1],
+            "S",
             &redactor,
             40,
             &Theme::new(false, true),

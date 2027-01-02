@@ -151,7 +151,8 @@ keys. Press `F1` to read all keys. These keys work in each panel:
 | `Ctrl+Q` | Quit |
 
 `Ctrl+N` creates a collection from a folder path, and `Ctrl+O` opens a different one. In the tree, `a` creates a
-request and `A` creates a folder. All tasks also work with the mouse.
+request and `A` creates a folder. They go to the selected folder. The first row is the collection itself. All tasks
+also work with the mouse.
 
 The right end of the status bar shows the memory that the program uses. The value changes each 2 seconds.
 

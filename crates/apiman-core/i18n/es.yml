@@ -325,6 +325,7 @@ tui.error.no_protocol: "No hay ningún protocolo registrado, así que no se pued
 tui.error.create_without_collection: "No hay ninguna colección abierta. Pulse {key} para abrir una y luego cree el elemento."
 tui.dialog.delete.counts: "La eliminación borra {requests} solicitudes y {folders} carpetas."
 tui.dialog.delete.edits: "La solicitud abierta tiene cambios sin guardar. Eliminarla los descarta."
+tui.notice.root_selected: "Seleccione una solicitud o carpeta. La propia colección no se puede renombrar ni eliminar aquí."
 tui.notice.created: "El elemento se creó."
 tui.notice.collection_created: "La colección fue creada."
 tui.notice.renamed: "El elemento se renombró."

@@ -17,7 +17,8 @@ pub const MAX_WIDTH: u16 = 80;
 /// One visible row of the tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
-    /// The path relative to the collection root. It is the key of the row.
+    /// The path relative to the collection root. It is the key of the row. The row of the root has
+    /// an empty path and an empty name, and the screen shows the name of the collection.
     pub path: PathBuf,
     pub depth: usize,
     pub kind: ItemKind,
@@ -43,8 +44,16 @@ pub struct TreeState {
     pub found: Vec<PathBuf>,
 }
 
+impl Row {
+    /// True for the row of the collection root. It is always open.
+    pub fn is_root(&self) -> bool {
+        self.path.as_os_str().is_empty()
+    }
+}
+
 impl TreeState {
-    /// The tree of a scan, with no folder open and the first row selected.
+    /// The tree of a scan, with no folder open. The first item is selected if it is a request, so
+    /// Enter opens it. If it is a folder, the root is selected. A new item thus goes to the root.
     pub fn new(items: &[IndexItem]) -> Self {
         let mut tree = Self {
             rows: Vec::new(),
@@ -56,6 +65,9 @@ impl TreeState {
             found: Vec::new(),
         };
         tree.rebuild(items);
+        if let Some(first) = items.first().filter(|item| item.kind == ItemKind::Request) {
+            tree.selected = Some(first.path.clone());
+        }
         tree
     }
 
@@ -66,8 +78,7 @@ impl TreeState {
             .selected
             .as_ref()
             .and_then(|selected| self.rows.iter().position(|row| &row.path == selected));
-        let mut rows = Vec::new();
-        flatten(items, 0, &self.expanded, &mut rows);
+        let rows = visible_rows(items, &self.expanded);
         let kept = self
             .selected
             .take()
@@ -105,8 +116,7 @@ impl TreeState {
             for folder in std::mem::take(&mut self.found) {
                 self.expanded.remove(&folder);
             }
-            self.rows.clear();
-            flatten(items, 0, &self.expanded, &mut self.rows);
+            self.rows = visible_rows(items, &self.expanded);
         }
         if let Some(row) = self.rows.iter().find(|row| matches(&row.name)) {
             self.selected = Some(row.path.clone());
@@ -140,12 +150,12 @@ impl TreeState {
         self.selected = self.rows.last().map(|row| row.path.clone());
     }
 
-    /// Opens or closes a folder. Returns `false` when the selection is not a folder.
+    /// Opens or closes a folder. Returns `false` when the path is not a folder, and for the root.
     pub fn set_open(&mut self, path: &PathBuf, open: bool) -> bool {
         let is_folder = self
             .rows
             .iter()
-            .any(|row| &row.path == path && row.kind == ItemKind::Folder);
+            .any(|row| &row.path == path && row.kind == ItemKind::Folder && !row.is_root());
         if is_folder {
             if open {
                 self.expanded.insert(path.clone());
@@ -161,6 +171,24 @@ impl TreeState {
         let width = i32::from(self.width) + i32::from(delta);
         self.width = width.clamp(i32::from(MIN_WIDTH), i32::from(MAX_WIDTH)) as u16;
     }
+}
+
+/// The visible rows: the collection root and its items. Without items, there are no rows, and a
+/// new item goes to the root.
+fn visible_rows(items: &[IndexItem], expanded: &BTreeSet<PathBuf>) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if !items.is_empty() {
+        rows.push(Row {
+            path: PathBuf::new(),
+            depth: 0,
+            kind: ItemKind::Folder,
+            name: String::new(),
+            error: false,
+            open: true,
+        });
+        flatten(items, 1, expanded, &mut rows);
+    }
+    rows
 }
 
 /// Adds the visible rows: each item, and the children of each open folder.

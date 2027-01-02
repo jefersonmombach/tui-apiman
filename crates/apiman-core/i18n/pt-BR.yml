@@ -325,6 +325,7 @@ tui.error.no_protocol: "Nenhum protocolo está registrado, então nenhuma requis
 tui.error.create_without_collection: "Nenhuma coleção está aberta. Pressione {key} para abrir uma e depois crie o item."
 tui.dialog.delete.counts: "A exclusão remove {requests} requisições e {folders} pastas."
 tui.dialog.delete.edits: "A requisição aberta tem edições não salvas. Excluí-la as descarta."
+tui.notice.root_selected: "Selecione uma requisição ou pasta. A própria coleção não pode ser renomeada nem excluída aqui."
 tui.notice.created: "O item foi criado."
 tui.notice.collection_created: "A coleção foi criada."
 tui.notice.renamed: "O item foi renomeado."

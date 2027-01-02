@@ -6,10 +6,10 @@
 
 ```text
 ┌ Collection ────────┐┌ Get user * ─────────────────────────────────┐
-│ ▾ users            ││ [Request] Params  Headers  Body  Auth       │
-│   ▸ admin          ││ Method   GET ▾                              │
-│   • Get user       ││ URL      {{host}}/users/1                   │
-│ ! Damaged          │└─────────────────────────────────────────────┘
+│ ▾ Sample           ││ [Request] Params  Headers  Body  Auth       │
+│   ▾ users          ││ Method   GET ▾                              │
+│     • Get user     ││ URL      {{host}}/users/1                   │
+│   ! Damaged        │└─────────────────────────────────────────────┘
 │                    │┌ Response: Get user ─────────────────────────┐
 │                    ││ Headers [Body] Assertions                   │
 │                    ││ 200  35 ms · 1.2 KiB · Formatted · Get user │
@@ -21,6 +21,9 @@
 ```
 
 - The minimum size is 60 columns and 16 rows. Below it, only the resize message appears.
+- The first row of the tree is the collection root. It is always open, and it cannot be renamed or deleted. A new item
+  goes to the root while this row is selected. A collection without items has no row, and it shows a notice.
+- At the start, the first item is selected if it is a request. If it is a folder, the root is selected.
 - The Git panel replaces the editor and the response viewer while it is open.
 - After a folder run, a list of results appears in the response panel. The selected result supplies the other tabs.
 - The panel with the focus has a double border and a bold title. Without color, the selected row uses reversed text. An error has the
@@ -70,7 +73,7 @@ The keys in this table work in all contexts, also in a text field. There is one 
 |-----|--------|
 | `F1` | Open the help overlay |
 | `F5`, `Ctrl+Enter` | Send the open request |
-| `F6` | Run the selected folder. Without a folder, run the collection. |
+| `F6` | Run the selected folder. Without a folder, or with the root, run the collection. |
 | `Ctrl+C` | Cancel the operation of the panel that has the focus first, such as a search in the response. If that panel has none, cancel the active run or Git action |
 | `Ctrl+S` | Save the open request |
 | `Ctrl+E` | Edit the body in the external text editor |
@@ -105,7 +108,7 @@ These keys work outside a text field:
 
 | Panel | Key | Action |
 |-------|-----|--------|
-| Tree | `a`, `A` | Create a request or a folder |
+| Tree | `a`, `A` | Create a request or a folder in the selected folder, or in the root |
 | Tree | `F2`, `d` | Rename or delete |
 | Tree | `<`, `>` | Change the width |
 | Tree | `/` | Find an item by name. The folders of a hidden item open. |

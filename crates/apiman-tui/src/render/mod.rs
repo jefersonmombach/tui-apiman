@@ -84,6 +84,7 @@ pub fn draw(
                 frame,
                 inner,
                 &workspace.tree,
+                workspace.collection.name(),
                 state.view.tree_top,
                 focused,
                 &state.redactor,

@@ -58,7 +58,19 @@ fn selected(state: &AppState) -> Option<(PathBuf, ItemKind)> {
     Some((row.path.clone(), row.kind))
 }
 
-/// The folder that a new item goes into: the selected folder, or the folder of the selected
+/// The selected item for a rename or a delete. The root is not an item, so it gives a message.
+fn selected_item(state: &mut AppState, result: &mut Update) -> Option<(PathBuf, ItemKind)> {
+    let item = selected(state)?;
+    if item.0.as_os_str().is_empty() {
+        let message = Message::new("tui.notice.root_selected", Vec::new());
+        state.set_status(Level::Warning, message);
+        result.changed = true;
+        return None;
+    }
+    Some(item)
+}
+
+/// The folder that a new item goes into: the selected folder or root, or the folder of the selected
 /// request. Without a selection the root gets it.
 fn target_folder(state: &AppState) -> PathBuf {
     match selected(state) {
@@ -162,7 +174,7 @@ pub fn new_collection(state: &mut AppState, result: &mut Update) {
 
 /// Opens the prompt to rename the selected item. It starts with the current name.
 pub fn rename(state: &mut AppState, result: &mut Update) {
-    let Some((path, kind)) = selected(state) else {
+    let Some((path, kind)) = selected_item(state, result) else {
         return;
     };
     let initial = match kind {
@@ -275,7 +287,7 @@ pub fn delete(state: &mut AppState, result: &mut Update) {
         state.set_status(Level::Warning, refusal);
         return;
     }
-    let Some((path, _)) = selected(state) else {
+    let Some((path, _)) = selected_item(state, result) else {
         return;
     };
     let Some(workspace) = state.workspace.as_ref() else {
