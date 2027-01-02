@@ -4,8 +4,9 @@
 
 use std::ops::Range;
 
+use apiman_core::auth::is_secret_parameter;
 use apiman_core::i18n::I18nCatalog;
-use apiman_core::protocol::{FieldDescriptor, FieldKind};
+use apiman_core::protocol::{FieldDescriptor, FieldKind, FieldStore};
 use apiman_core::redact::Redactor;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -17,7 +18,8 @@ use super::hints::key_of;
 use super::layout::{HitTarget, LayoutCache};
 use super::parts::{cursor_line, input_line, text_row, value_spans};
 use super::theme::{Theme, Tone};
-use crate::app::{AppState, EntryPart, Focus, OpenRequest, secrets, window_start};
+use super::token::{RowKind, push_targets, rows as token_rows};
+use crate::app::{AppState, EntryPart, Focus, OpenRequest, secrets, token, window_start};
 use crate::input::keys::Command;
 use crate::input::text_input::{MASK, only_variables};
 use crate::text;
@@ -81,14 +83,23 @@ pub fn draw(
     else {
         return draw_notice(frame, area, catalog.get("tui.notice.no_request"));
     };
-    let Some(descriptor) = state.registry.descriptor(&open.document.model().protocol) else {
+    let Some(tabs) = open.document.tabs(&state.registry) else {
         return draw_notice(frame, area, catalog.get("tui.notice.no_descriptor"));
     };
-    let tabs = descriptor.tabs();
     let fields = open.visible_fields(tabs);
     let height = usize::from(area.height);
     let width = usize::from(area.width);
-    let (selected, total) = selection_and_total(open, &fields);
+    let (mut selected, mut total) = selection_and_total(open, &fields);
+    let on_token = token::on_row(state);
+    let token_rows = token::visible(state).map_or_else(Vec::new, |section| {
+        token_rows(section, width, on_token, catalog, theme)
+    });
+    let first_token_row = total;
+    total += token_rows.len();
+    if on_token {
+        // The buttons below the access token are also visible.
+        selected = total - 1;
+    }
     let start = window_start(selected, state.view.editor_top, total, height);
     let end = start + height;
     cache.view.editor = height;
@@ -161,6 +172,16 @@ pub fn draw(
             }
         }
         row += below;
+    }
+    let skipped = start.saturating_sub(first_token_row);
+    let rest = height.saturating_sub(lines.len());
+    for token_row in token_rows.into_iter().skip(skipped).take(rest) {
+        let place = Rect::new(area.x, area.y + lines.len() as u16, area.width, 1);
+        if matches!(token_row.kind, RowKind::Access) {
+            paint_row(frame, place, LABEL_WIDTH + 1, on_token, &context);
+        }
+        push_targets(cache, place, &token_row, fields.len());
+        lines.push(token_row.line);
     }
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -362,7 +383,22 @@ fn field_line(
         spans.push(quiet(text::fit(&hint, room), focused, theme));
         return Line::from(spans);
     }
+    if let Some(default) = open.default_of(field) {
+        let mark = catalog.get("tui.editor.default");
+        let shown = text::fit(&format!("{default} {mark}"), room);
+        spans.push(quiet(shown, focused, theme));
+        return Line::from(spans);
+    }
+    let prefix = field.store == FieldStore::TokenPrefix;
+    if prefix && open.excluded(field) {
+        return Line::from(spans);
+    }
     let raw = open.text_ref(field);
+    if prefix && raw.is_empty() {
+        let none = text::fit(catalog.get("tui.editor.empty_prefix"), room);
+        spans.push(quiet(none, focused, theme));
+        return Line::from(spans);
+    }
     if field.secret && !context.revealed && !only_variables(raw) {
         spans.push(Span::raw(MASK.repeat(raw.chars().count().min(room))));
         return Line::from(spans);
@@ -460,7 +496,7 @@ fn entry_line(
     }
     let value = if context.revealed || only_variables(&parts.value) {
         text::line(redactor, &parts.value, room)
-    } else if field.secret {
+    } else if field.secret || (field.credential_names && is_secret_parameter(&parts.name)) {
         MASK.repeat(parts.value.chars().count().min(room))
     } else {
         text::line(redactor, &redactor.header(&parts.name, &parts.value), room)

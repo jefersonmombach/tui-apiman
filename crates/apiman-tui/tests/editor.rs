@@ -508,7 +508,8 @@ fn save_now(state: &mut AppState) {
     if let Some(Effect::Save(request)) = effects.first().cloned() {
         let path = open_of(state).path.clone();
         let document = open_of(state).document.clone();
-        let event = execute_save(path, document, request.options);
+        let collection = Arc::clone(&state.workspace.as_ref().unwrap().collection);
+        let event = execute_save(&collection, path, document, request);
         send(
             state,
             Action::Task {

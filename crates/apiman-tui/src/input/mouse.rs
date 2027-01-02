@@ -8,6 +8,7 @@ use ratatui::layout::Rect;
 
 use crate::app::{Action, AppState, EntryPart, Focus, Overlay};
 use crate::render::layout::{HitTarget, LayoutCache};
+use crate::render::sign_in::BUTTONS;
 
 /// The rows that one turn of the wheel moves.
 pub const WHEEL_ROWS: isize = 3;
@@ -59,6 +60,12 @@ fn click(target: HitTarget, state: &AppState) -> Option<Action> {
             HitTarget::DialogBackground => Some(Action::CloseOverlay),
             _ => None,
         },
+        Some(Overlay::SignIn) => match target {
+            HitTarget::Button(position) => {
+                BUTTONS.get(position).map(|(command, _)| command.action())
+            }
+            _ => None,
+        },
         Some(_) => None,
         None => match target {
             HitTarget::Panel(panel) => Some(Action::FocusPanel(panel)),
@@ -78,6 +85,7 @@ fn click(target: HitTarget, state: &AppState) -> Option<Action> {
                 entry: Some(entry),
                 part,
             }),
+            HitTarget::TokenButton(button) => Some(Action::TokenClick(button)),
             HitTarget::GitFile(index) => Some(Action::GitSelect(index)),
             HitTarget::GitDiff => Some(Action::FocusPanel(Focus::Git)),
             HitTarget::GitMessage => Some(Action::GitEdit),
@@ -101,6 +109,7 @@ fn wheel(target: Option<HitTarget>, state: &AppState, delta: isize) -> Option<Ac
     match state.overlay {
         Some(Overlay::Help | Overlay::LogViewer) => Some(Action::HelpMove(delta)),
         Some(Overlay::EnvironmentSelector) => Some(Action::DialogMove(delta)),
+        Some(Overlay::SignIn) => Some(Action::SignInScroll(delta)),
         Some(Overlay::ChoiceList) => Some(Action::DialogMove(delta.signum())),
         Some(_) => None,
         None => match target? {
@@ -108,6 +117,7 @@ fn wheel(target: Option<HitTarget>, state: &AppState, delta: isize) -> Option<Ac
             HitTarget::Panel(Focus::Editor)
             | HitTarget::Tab(_)
             | HitTarget::Field(_)
+            | HitTarget::TokenButton(_)
             | HitTarget::ListEntry { .. } => Some(Action::EditorMove(delta)),
             HitTarget::Panel(Focus::Response)
             | HitTarget::ResponseTab(_)

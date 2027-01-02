@@ -641,6 +641,7 @@ pub fn context(collection_root: Option<&Path>) -> ExecutionContext {
         ram_limit: DEFAULT_RAM_LIMIT,
         temp_dir: None,
         collection_root: collection_root.map(Path::to_path_buf),
+        body_limit: None,
     }
 }
 

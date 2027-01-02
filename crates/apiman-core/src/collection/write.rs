@@ -140,18 +140,30 @@ impl PreparedWrite {
         expected: Fingerprint,
         options: WriteOptions,
     ) -> Result<Fingerprint, CoreError> {
+        self.check(expected, options)?;
+        self.persist(expected, options)
+    }
+
+    fn conflict(&self) -> CoreError {
+        CoreError::WriteConflict {
+            path: self.target.clone(),
+        }
+    }
+
+    /// Checks the content of the target. It changes no file.
+    pub(super) fn check(
+        &self,
+        expected: Fingerprint,
+        options: WriteOptions,
+    ) -> Result<(), CoreError> {
         let target = self.target.as_path();
-        let conflict = || CoreError::WriteConflict {
-            path: target.to_path_buf(),
-        };
         let current = read_limited(target)?;
         let found = current
             .as_deref()
             .map_or(Fingerprint::Absent, Fingerprint::of);
         if found != expected && !options.allow_overwrite {
-            return Err(conflict());
+            return Err(self.conflict());
         }
-        let exists = current.is_some();
         if let Some(bytes) = current
             && !options.allow_comment_loss
         {
@@ -163,19 +175,34 @@ impl PreparedWrite {
                 });
             }
         }
-        if exists {
+        Ok(())
+    }
+
+    /// Renames the temporary file over the target. The caller calls `check` first.
+    pub(super) fn persist(
+        self,
+        expected: Fingerprint,
+        options: WriteOptions,
+    ) -> Result<Fingerprint, CoreError> {
+        if self.target.exists() {
             self.share_permissions()?;
         }
+        let conflict = self.conflict();
+        let Self {
+            file,
+            target,
+            fingerprint,
+        } = self;
         // A new file must not replace a file that appeared after the check.
         let persisted = if expected == Fingerprint::Absent && !options.allow_overwrite {
-            self.file.persist_noclobber(target)
+            file.persist_noclobber(&target)
         } else {
-            self.file.persist(target)
+            file.persist(&target)
         };
         match persisted {
-            Ok(_) => Ok(self.fingerprint),
-            Err(failure) if failure.error.kind() == io::ErrorKind::AlreadyExists => Err(conflict()),
-            Err(failure) => Err(CoreError::io(target, &failure.error)),
+            Ok(_) => Ok(fingerprint),
+            Err(failure) if failure.error.kind() == io::ErrorKind::AlreadyExists => Err(conflict),
+            Err(failure) => Err(CoreError::io(&target, &failure.error)),
         }
     }
 }

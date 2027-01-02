@@ -3,7 +3,7 @@
 
 use crossterm::event::{KeyCode, KeyModifiers};
 
-use crate::app::Focus;
+use crate::app::{Focus, TokenButton};
 
 /// A command of the user. Its keys are in `BINDINGS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +98,13 @@ pub enum Command {
     GitCommit,
     GitPull,
     GitPush,
+    FolderSettings,
+    CollectionSettings,
+    Token(TokenButton),
+    SignInCopy,
+    SignInConfirm,
+    SignInCancel,
+    SignInScroll(isize),
 }
 
 /// Where a key works.
@@ -122,6 +129,8 @@ pub enum Context {
     Name,
     /// The help overlay and the log viewer, which scroll their rows.
     Help,
+    /// The sign-in dialog. It also has a text field, so its keys are not letters.
+    SignIn,
 }
 
 /// One row of the key table.
@@ -774,6 +783,76 @@ pub const BINDINGS: &[Binding] = &[
         command: Command::ResponseMatch(-1),
         help_key: "tui.action.response_match",
     },
+    key(
+        KeyCode::Char('e'),
+        KeyModifiers::NONE,
+        TREE,
+        Command::FolderSettings,
+        "tui.action.folder_settings",
+    ),
+    key(
+        KeyCode::Char('E'),
+        KeyModifiers::SHIFT,
+        TREE,
+        Command::CollectionSettings,
+        "tui.action.collection_settings",
+    ),
+    key(
+        KeyCode::Char('t'),
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::Token(TokenButton::Get),
+        "tui.action.token_get",
+    ),
+    key(
+        KeyCode::Char('r'),
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::Token(TokenButton::Refresh),
+        "tui.action.token_refresh",
+    ),
+    key(
+        KeyCode::Char('x'),
+        KeyModifiers::NONE,
+        EDITOR,
+        Command::Token(TokenButton::Clear),
+        "tui.action.token_clear",
+    ),
+    key(
+        KeyCode::F(3),
+        KeyModifiers::NONE,
+        Context::SignIn,
+        Command::SignInCopy,
+        "tui.action.sign_in_copy",
+    ),
+    key(
+        KeyCode::Enter,
+        KeyModifiers::NONE,
+        Context::SignIn,
+        Command::SignInConfirm,
+        "tui.action.sign_in_confirm",
+    ),
+    key(
+        KeyCode::Esc,
+        KeyModifiers::NONE,
+        Context::SignIn,
+        Command::SignInCancel,
+        "tui.action.sign_in_cancel",
+    ),
+    key(
+        KeyCode::Up,
+        KeyModifiers::NONE,
+        Context::SignIn,
+        Command::SignInScroll(-1),
+        "tui.action.sign_in_scroll",
+    ),
+    key(
+        KeyCode::Down,
+        KeyModifiers::NONE,
+        Context::SignIn,
+        Command::SignInScroll(1),
+        "tui.action.sign_in_scroll",
+    ),
     // The other keys of a command come after its first one, which the key hints show.
     key(
         KeyCode::Char('k'),

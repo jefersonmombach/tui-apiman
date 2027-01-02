@@ -7,6 +7,7 @@ use apiman_core::collection::write::{Fingerprint, prepare};
 use apiman_core::collection::{
     Collection, PathAccess, RequestDocument, WriteOptions, WriteOutcome,
 };
+use apiman_core::error::CoreError;
 use apiman_core::protocol::ProtocolKind;
 use apiman_core::request::{Header, RequestModel};
 use apiman_core::variables::environment::Variable;
@@ -290,4 +291,155 @@ fn a_replaced_item_gets_no_other_keys() {
     document.save(WriteOptions::default()).unwrap();
     let text = fs::read_to_string(document.path()).unwrap();
     assert!(!text.contains("old-note"), "{text}");
+}
+
+fn prefix_collection(collection_file: Option<&str>) -> (tempfile::TempDir, Collection) {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("a.yml"), FILE).unwrap();
+    if let Some(text) = collection_file {
+        fs::write(directory.path().join("opencollection.yml"), text).unwrap();
+    }
+    let collection = Collection::scan(directory.path(), &PathAccess::default()).unwrap();
+    (directory, collection)
+}
+
+fn opened(collection: &Collection) -> RequestDocument {
+    (*collection.open(collection.items()[0].id).unwrap()).clone()
+}
+
+const SAMPLE: &str = "info:\n  name: s\n";
+
+/// A prefix goes into the collection file, and the edit goes into the request file (006, FR-008).
+#[test]
+fn a_changed_prefix_writes_both_files() {
+    let (directory, collection) = prefix_collection(Some(SAMPLE));
+    let mut document = opened(&collection);
+    assert!(!document.is_modified());
+    document.set_token_prefix(Some("JWT".into()));
+    assert!(document.is_modified());
+    // The file changed after the scan. The new content stays, because the save reads it again.
+    let newer = "info:\n  name: newer\n";
+    fs::write(directory.path().join("opencollection.yml"), newer).unwrap();
+    add_header(&mut document);
+    let options = WriteOptions::default();
+    let item = Path::new("a.yml");
+    let outcome = collection
+        .save_with_prefix(item, &mut document, options, options)
+        .unwrap();
+    assert_eq!(outcome, WriteOutcome::Written);
+    assert!(!document.is_modified());
+    let expected = format!(
+        "{newer}\nextensions:\n  tui-apiman:\n    oauth2:\n      tokenPrefixes:\n        a.yml: JWT\n"
+    );
+    let read = |name: &str| fs::read_to_string(directory.path().join(name)).unwrap();
+    assert_eq!(read("opencollection.yml"), expected);
+    assert!(read("a.yml").contains("name: X"));
+
+    // The default prefix removes the entry. The request file does not change.
+    let before = read("a.yml");
+    document.set_token_prefix(Some("Bearer".into()));
+    collection
+        .save_with_prefix(item, &mut document, options, options)
+        .unwrap();
+    assert_eq!(read("opencollection.yml"), newer);
+    assert_eq!(read("a.yml"), before);
+}
+
+#[test]
+fn a_prefix_without_a_collection_file_writes_nothing() {
+    let (directory, collection) = prefix_collection(None);
+    let mut document = opened(&collection);
+    add_header(&mut document);
+    document.set_token_prefix(Some(String::new()));
+    let options = WriteOptions::default();
+    let error = collection
+        .save_with_prefix(Path::new("a.yml"), &mut document, options, options)
+        .unwrap_err();
+    assert_eq!(error, CoreError::PrefixNeedsCollection);
+    assert!(document.is_modified());
+    let file = fs::read_to_string(directory.path().join("a.yml")).unwrap();
+    assert_eq!(file, FILE);
+    assert_eq!(entries(directory.path()).len(), 1);
+}
+
+/// A permission for one file never applies to the other file, and a failed check changes no file.
+#[test]
+fn both_files_are_checked_before_the_first_write() {
+    let none = WriteOptions::default();
+    let comment = |text: &str| format!("# a comment\n{text}");
+    for (request, collection_file, options, other, wrong) in [
+        (
+            FILE.to_owned(),
+            comment(SAMPLE),
+            ALLOW_COMMENT_LOSS,
+            none,
+            "opencollection.yml",
+        ),
+        (
+            comment(FILE),
+            SAMPLE.to_owned(),
+            none,
+            ALLOW_COMMENT_LOSS,
+            "a.yml",
+        ),
+    ] {
+        let (directory, _) = prefix_collection(Some(&collection_file));
+        fs::write(directory.path().join("a.yml"), &request).unwrap();
+        let collection = Collection::scan(directory.path(), &PathAccess::default()).unwrap();
+        let mut document = opened(&collection);
+        add_header(&mut document);
+        document.set_token_prefix(Some("JWT".into()));
+        let error = collection
+            .save_with_prefix(Path::new("a.yml"), &mut document, options, other)
+            .unwrap_err();
+        let CoreError::CommentLoss { path, .. } = error else {
+            panic!("{error:?}");
+        };
+        assert!(path.ends_with(wrong), "{path:?}");
+        let read = |name: &str| fs::read_to_string(directory.path().join(name)).unwrap();
+        assert_eq!(read("a.yml"), request);
+        assert_eq!(read("opencollection.yml"), collection_file);
+        assert_eq!(entries(directory.path()).len(), 2);
+        collection
+            .save_with_prefix(
+                Path::new("a.yml"),
+                &mut document,
+                ALLOW_COMMENT_LOSS,
+                ALLOW_COMMENT_LOSS,
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_conflict_of_the_request_file_keeps_the_collection_file() {
+    let (directory, collection) = prefix_collection(Some(SAMPLE));
+    let mut document = opened(&collection);
+    add_header(&mut document);
+    document.set_token_prefix(Some("JWT".into()));
+    fs::write(directory.path().join("a.yml"), format!("{FILE}\n")).unwrap();
+    let options = WriteOptions::default();
+    let error = collection
+        .save_with_prefix(Path::new("a.yml"), &mut document, options, options)
+        .unwrap_err();
+    assert!(
+        matches!(error, CoreError::WriteConflict { .. }),
+        "{error:?}"
+    );
+    let file = fs::read_to_string(directory.path().join("opencollection.yml")).unwrap();
+    assert_eq!(file, SAMPLE);
+}
+
+#[test]
+fn a_removed_field_leaves_no_empty_parent() {
+    let text = format!("{FILE}  auth:\n    type: oauth2\n    credentials:\n      clientId: app\n");
+    let (_directory, mut document) = collection_with(&text);
+    document
+        .set_field("auth.credentials.clientId", None)
+        .unwrap();
+    assert!(document.field("auth.credentials").is_none());
+    assert!(document.field("auth.type").is_some());
+    document.set_field("auth.type", None).unwrap();
+    assert!(document.field("auth").is_none());
+    assert!(document.field("url").is_some());
 }

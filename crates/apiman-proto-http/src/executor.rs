@@ -293,7 +293,9 @@ impl HttpExecutor {
         started: Instant,
         context: &ExecutionContext,
     ) -> Result<ResponseModel, CoreError> {
-        let mut writer = ResponseBodyWriter::new(context.ram_limit, context.temp_dir.as_deref());
+        // A write above the body limit fails, and the error stops the transfer.
+        let mut writer = ResponseBodyWriter::new(context.ram_limit, context.temp_dir.as_deref())
+            .with_body_limit(context.body_limit);
         let complete = read_body(
             &mut head.connection,
             &mut head.incoming,
@@ -644,6 +646,7 @@ mod tests {
             ram_limit: 1024,
             temp_dir: None,
             collection_root: None,
+            body_limit: None,
         };
         let executor = HttpExecutor::with_resolver(Box::new(NeverAnswers));
         let error = tokio::runtime::Builder::new_current_thread()

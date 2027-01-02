@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use apiman_core::protocol::{FieldDescriptor, FieldKind};
 
@@ -46,12 +47,21 @@ impl ChoiceList {
             }
             _ => return None,
         };
+        // The collection has no parent, so it cannot take the value of one.
+        let whole = field.whole_value.map(|whole| whole.option);
+        let inherits = |option: Option<&str>| option.is_some() && option == whole;
         let clears = matches!(field.kind, FieldKind::Choice { .. }) && field.clear_path.is_some();
         let options: Vec<_> = clears
             .then_some(None)
             .into_iter()
             .chain(options.iter().map(|option| Some(Cow::Borrowed(*option))))
+            .filter(|option| !(open.document.is_collection() && inherits(option.as_deref())))
             .collect();
+        // A value that is not in the file is the default value.
+        let value = match open.default_of(field) {
+            Some(default) if entry.is_none() && value.is_empty() => default.to_owned(),
+            _ => value,
+        };
         let current = options
             .iter()
             .position(|option| option.as_deref().unwrap_or_default() == value);
@@ -143,6 +153,7 @@ pub fn confirm(state: &mut AppState, result: &mut Update) {
         }
         return;
     }
+    let registry = Arc::clone(&state.registry);
     let outcome = edit_field(state, |open, field, _| {
         // The request can change while the list is open, for example after a slow read.
         let now = ChoiceList::of(open, field);
@@ -151,7 +162,10 @@ pub fn confirm(state: &mut AppState, result: &mut Update) {
         }
         match (&list.options[list.cursor], open.selected_entry(field)) {
             (Some(option), Some(index)) => open.set_entry_choice(field, index, option),
-            (Some(option), None) => open.set_choice(field, option),
+            (Some(option), None) => {
+                let tabs = open.document.tabs(&registry).unwrap_or_default();
+                open.set_choice(field, option, tabs)
+            }
             (None, _) => open.clear_choice(field).map(|_| ()),
         }
     });

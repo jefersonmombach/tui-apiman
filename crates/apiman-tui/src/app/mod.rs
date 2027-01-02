@@ -6,6 +6,7 @@ pub mod choices;
 mod collection;
 pub mod copy;
 pub mod dialog;
+mod document;
 pub mod editor;
 mod edits;
 pub mod git;
@@ -13,20 +14,25 @@ pub mod manage;
 pub mod response_view;
 pub mod responses;
 pub mod runs;
-mod save;
+pub mod save;
 pub mod secrets;
+pub mod sign_in;
 mod slot;
 mod state;
+pub mod token;
 pub mod tree;
 mod update;
 
 pub use action::{Action, Effect, SaveFailure, TaskEvent, TextEdit};
 pub use dialog::{Choice, Dialog, DialogKind};
+pub use document::OpenDocument;
 pub use editor::EntryPart;
 pub use editor::OpenRequest;
 pub use edits::commit_running_edit;
 pub use slot::Slot;
 pub use state::{
-    AppState, Focus, Overlay, Status, TaskKind, ViewRows, Work, Workspace, window_start,
+    AppState, CommentLoss, Focus, Overlay, Status, TaskKind, ViewRows, Work, Workspace,
+    window_start,
 };
+pub use token::TokenButton;
 pub use update::{Update, update};

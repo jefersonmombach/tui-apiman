@@ -1,6 +1,6 @@
 //! Sensitive headers and secret values (FR-048 to FR-055, FR-119).
 
-use apiman_core::redact::Redactor;
+use apiman_core::redact::{Redactor, credential_values};
 use apiman_core::sanitize::sanitize;
 use apiman_core::variables::VariableScopes;
 use apiman_core::variables::dotenv::DotenvValues;
@@ -88,4 +88,31 @@ fn masks_encoded_forms() {
             "{text}"
         );
     }
+}
+
+/// The name of a token header is sensitive after the configuration is known (FR-066).
+#[test]
+fn a_token_header_can_become_sensitive_later() {
+    let mut redactor = secrets(&["s3cret"]);
+    assert_eq!(redactor.header("X-My-Auth", "value"), "value");
+    redactor.add_header("X-My-Auth");
+    assert_eq!(redactor.header("x-my-auth", "value"), "[REDACTED]");
+    assert_eq!(redactor.text("a s3cret b"), "a [REDACTED] b");
+}
+
+/// Values that no redactor knows are masked by their name (FR-065).
+#[test]
+fn credential_names_mask_unknown_values() {
+    for text in [
+        "client_id=app&client_secret=unknown-1&password=unknown-1",
+        r#"{"access_token": "unknown-1", "refresh_token":"unknown-1", "id_token" : "unknown-1"}"#,
+        "https://api.example/a?code=unknown-1&x=1#access_token=unknown-1",
+        "https://api.example/a?my_token=unknown-1",
+    ] {
+        let masked = credential_values(text, &["my_token"]);
+        assert!(!masked.contains("unknown"), "{masked}");
+        assert!(masked.contains("[REDACTED]"), "{masked}");
+    }
+    let plain = "the scope read is not valid, see https://id.example/help?page=2";
+    assert_eq!(credential_values(plain, &[]), plain);
 }

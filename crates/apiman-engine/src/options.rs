@@ -67,6 +67,9 @@ pub struct RunOptions {
     pub max_redirects: Option<u32>,
     /// The value `false` turns off the system proxy for every request.
     pub use_system_proxy: bool,
+    /// Gets missing tokens also when a configuration turns the automatic fetch off. Only the
+    /// run command sets it (FR-057 of feature 006).
+    pub always_fetch_tokens: bool,
 }
 
 impl Default for RunOptions {
@@ -88,6 +91,7 @@ impl Default for RunOptions {
             dotenv_file: None,
             max_redirects: None,
             use_system_proxy: true,
+            always_fetch_tokens: false,
         }
     }
 }
@@ -111,6 +115,7 @@ impl fmt::Debug for RunOptions {
             .field("dotenv_file", &self.dotenv_file)
             .field("max_redirects", &self.max_redirects)
             .field("use_system_proxy", &self.use_system_proxy)
+            .field("always_fetch_tokens", &self.always_fetch_tokens)
             .finish()
     }
 }

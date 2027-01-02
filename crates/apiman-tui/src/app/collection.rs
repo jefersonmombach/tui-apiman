@@ -73,7 +73,10 @@ pub fn after_scan(state: &mut AppState, result: &mut Update, previous_root: Opti
     };
     let path = open.path.clone();
     let edited = open.modified();
-    let exists = path_in_index(state.workspace.as_ref().unwrap().collection.items(), &path);
+    let again = super::update::open_again(open);
+    // An empty path is the collection.
+    let exists = path.as_os_str().is_empty()
+        || path_in_index(state.workspace.as_ref().unwrap().collection.items(), &path);
     if !exists {
         state.set_status(
             crate::log::Level::Warning,
@@ -86,7 +89,7 @@ pub fn after_scan(state: &mut AppState, result: &mut Update, previous_root: Opti
         return;
     }
     if !edited {
-        let inner = update(state, Action::OpenRequest(path));
+        let inner = update(state, again);
         result.effects.extend(inner.effects);
     }
 }

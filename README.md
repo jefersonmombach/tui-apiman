@@ -3,6 +3,9 @@
 tui-apiman is an API client for the terminal. It uses OpenCollection YAML files, so you can keep your
 requests in Git. It also runs collections as automated tests.
 
+This project is for you if you are a little tired of the high memory use of the standard API platforms. It gives you
+a simpler tool that needs less memory. The status bar of the workspace shows how much memory it uses.
+
 The project has one program, `apiman`. Without a command, it opens the interactive workspace. With the
 `run` command, it runs collections, folders, and request files in a script or in a continuous integration
 job.
@@ -130,7 +133,8 @@ apiman
 apiman --collection <PATH>
 ```
 
-The window needs at least 60 columns and 16 rows. The row above the status bar shows the most important
+The window needs at least 60 columns and 16 rows. A smaller window shows a message, the memory use, and `F1`,
+which opens the help. The row above the status bar shows the most important
 keys. Press `F1` to read all keys. These keys work in each panel:
 
 | Key | Action |
@@ -148,6 +152,41 @@ keys. Press `F1` to read all keys. These keys work in each panel:
 
 `Ctrl+N` creates a collection from a folder path, and `Ctrl+O` opens a different one. In the tree, `a` creates a
 request and `A` creates a folder. All tasks also work with the mouse.
+
+The right end of the status bar shows the memory that the program uses. The value changes each 2 seconds.
+
+### OAuth 2.0
+
+The authorization tab of a request supports three grant types of OAuth 2.0: Client Credentials, Authorization Code
+with PKCE, and Password Credentials. Requests can use the authorization of their folder or of the collection. In the
+tree, `e` opens the settings of the selected folder, and `E` opens the settings of the collection.
+
+Use variables for the client secret and the password. The workspace does not save a new literal secret. On the
+authorization tab, use these keys:
+
+| Key | Action |
+|-----|--------|
+| `t` | Get a token |
+| `r` | Refresh the token |
+| `x` | Clear the token |
+| `F7`, `y` | Show the token, or copy it |
+
+A send and a run also get or refresh a token when it is necessary. The tokens stay only in memory. The workspace
+deletes them when you select a different environment, open a different collection, or quit.
+
+For Authorization Code, the workspace opens your browser and waits for the callback. The default callback address is
+`http://127.0.0.1:8765/callback`. Register this address at your identity provider, or write a different one in the
+field for the callback address. Over SSH, no browser opens. Press `F3` to copy the sign-in address, and open it on
+your computer. After the sign-in, copy the address of the browser page, and paste it into the dialog.
+
+The `run` command gets tokens for Client Credentials and Password Credentials without a question. It cannot sign in a
+user, so a request with Authorization Code fails immediately with exit code 1.
+
+**Token prefix**: The token has the prefix `Bearer`. The file format has no field for a different prefix, so the
+workspace keeps it in `opencollection.yml` with the path of the item. A rename in the workspace keeps the prefix. After
+a rename with a different tool, set the prefix again.
+
+### Languages and files
 
 The workspace has the languages English, Brazilian Portuguese, and Spanish. Select one with `--locale en`,
 `--locale pt-BR`, or `--locale es`, or press `F9` to save a language.
@@ -278,6 +317,10 @@ the workspace. To validate that feature, obey its
 The [release feature directory](specs/005-release-installers/) contains the specification for the packages and the
 installers. To validate that feature, obey its [quickstart guide](specs/005-release-installers/quickstart.md). The
 [release guide](docs/releasing.md) gives the steps for a maintainer.
+
+The [OAuth 2.0 feature directory](specs/006-oauth2-memory-indicator/) contains the specification for OAuth 2.0 and the
+memory indicator. To validate that feature, obey its
+[quickstart guide](specs/006-oauth2-memory-indicator/quickstart.md).
 
 ## License
 

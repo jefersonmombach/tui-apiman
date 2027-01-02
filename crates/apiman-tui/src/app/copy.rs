@@ -81,8 +81,13 @@ pub fn copy_rows(state: &mut AppState, result: &mut Update) {
 /// The text under the cursor of the open request: a field, or the name or the value of an entry.
 fn editor_value(state: &AppState) -> Option<Copied> {
     let open = state.workspace.as_ref()?.open.as_ref()?;
-    let descriptor = state.registry.descriptor(&open.document.model().protocol)?;
-    let field = open.current_field(descriptor.tabs())?;
+    if super::token::on_row(state) {
+        return Some(Copied {
+            text: super::token::access_token(state)?.to_string(),
+            secret: true,
+        });
+    }
+    let field = open.current_field(open.document.tabs(&state.registry)?)?;
     if field.kind != FieldKind::KeyValueList {
         return Some(Copied {
             text: open.text_of(field),
@@ -100,7 +105,7 @@ fn editor_value(state: &AppState) -> Option<Copied> {
             secret: false,
         },
         EntryPart::Value => Copied {
-            secret: field.secret || state.redactor.is_sensitive_header(&parts.name),
+            secret: super::save::is_secret_entry(field, &parts.name, &state.redactor),
             text: parts.value,
         },
     })
@@ -226,6 +231,11 @@ fn response_value(state: &AppState) -> Result<Copied, &'static str> {
             })
         }
     }
+}
+
+/// Copies a prepared text with the clipboard mode of the user.
+pub fn copy_text(state: &mut AppState, result: &mut Update, text: String, secret: bool) {
+    send(state, result, Copied { text, secret });
 }
 
 /// Refuses the copy when the method cannot take the text, or queues the write and says so.

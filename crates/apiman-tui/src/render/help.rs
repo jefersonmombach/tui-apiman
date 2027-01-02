@@ -17,7 +17,7 @@ use crate::text;
 use unicode_width::UnicodeWidthStr;
 
 /// The contexts in the order of the overlay, each with its title key.
-const GROUPS: [(Context, &str); 12] = [
+const GROUPS: [(Context, &str); 13] = [
     (Context::Global, "tui.context.global"),
     (Context::Outside, "tui.context.outside"),
     (Context::Panel(Focus::Tree), "tui.context.tree"),
@@ -25,6 +25,7 @@ const GROUPS: [(Context, &str); 12] = [
     (Context::Panel(Focus::Response), "tui.context.response"),
     (Context::Panel(Focus::Git), "tui.context.git"),
     (Context::Dialog, "tui.context.dialog"),
+    (Context::SignIn, "tui.context.sign_in"),
     (Context::Form, "tui.context.form"),
     (Context::Name, "tui.context.name"),
     (Context::TextField, "tui.context.text"),

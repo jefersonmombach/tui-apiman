@@ -6,14 +6,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use apiman_core::collection::{
-    Collection, IndexItem, ItemId, ItemKind, RequestDocument, WriteOptions, file_stem,
+    COLLECTION_FILE, Collection, DefaultsOwner, IndexItem, ItemId, ItemKind, WriteOptions,
+    file_stem, prefix_key,
 };
 use apiman_core::error::CoreError;
 use apiman_engine::report::Message;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::{FileJob, OpenJob, Operation, SaveRequest};
-use crate::app::{Action, SaveFailure, TaskEvent, TaskKind};
+use crate::app::{Action, OpenDocument, SaveFailure, TaskEvent, TaskKind};
 use crate::paths::typed_path;
 
 /// Starts a job on the blocking pool. Its result is sent back as an `Action::Task`.
@@ -32,7 +33,7 @@ pub fn spawn(jobs: &UnboundedSender<Action>, job: FileJob) {
     });
 }
 
-/// Starts a read of one request on the blocking pool.
+/// Starts a read of one item on the blocking pool.
 pub fn spawn_open(jobs: &UnboundedSender<Action>, job: OpenJob) {
     let sender = jobs.clone();
     tokio::task::spawn_blocking(move || {
@@ -46,19 +47,25 @@ pub fn spawn_open(jobs: &UnboundedSender<Action>, job: OpenJob) {
     });
 }
 
-/// Reads the request at the path. The result is a copy of the document, so the editor owns its
-/// edits.
+/// Reads the request or the settings at the path. The result is a copy of the document, so the
+/// editor owns its edits.
 pub fn execute_open(job: &OpenJob) -> TaskEvent {
-    let read = || -> Result<RequestDocument, CoreError> {
+    let read = || -> Result<(OpenDocument, Option<String>), CoreError> {
         let collection = Collection::scan(&job.root, &job.access)?;
-        let id = item_id(&collection, &job.path)?;
-        let document = collection.open(id)?;
-        Ok((*document).clone())
+        let document = if job.settings {
+            open_settings(&collection, &job.path)?
+        } else {
+            let id = item_id(&collection, &job.path)?;
+            OpenDocument::from((*collection.open(id)?).clone())
+        };
+        let prefixes = &collection.defaults()?.token_prefixes;
+        Ok((document, prefixes.get(&prefix_key(&job.path)).cloned()))
     };
     match read() {
-        Ok(document) => TaskEvent::Opened {
+        Ok((document, prefix)) => TaskEvent::Opened {
             path: job.path.clone(),
-            document: Box::new(document),
+            document,
+            prefix,
         },
         Err(error) => TaskEvent::Failed {
             operation: "open",
@@ -67,39 +74,73 @@ pub fn execute_open(job: &OpenJob) -> TaskEvent {
     }
 }
 
-/// Starts a write of the open request on the blocking pool.
+fn open_settings(collection: &Collection, path: &Path) -> Result<OpenDocument, CoreError> {
+    let owner = if path.as_os_str().is_empty() {
+        DefaultsOwner::Collection
+    } else {
+        DefaultsOwner::Folder(item_id(collection, path)?)
+    };
+    collection.open_defaults(owner).map(OpenDocument::from)
+}
+
+/// Starts a write of the open item on the blocking pool.
 pub fn spawn_save(
     jobs: &UnboundedSender<Action>,
+    collection: Arc<Collection>,
     path: PathBuf,
-    document: RequestDocument,
+    document: OpenDocument,
     request: SaveRequest,
 ) {
     let sender = jobs.clone();
     tokio::task::spawn_blocking(move || {
-        let generation = request.generation;
-        let event = execute_save(path, document, request.options);
+        let event = execute_save(&collection, path, document, request);
         let _ = sender.send(Action::Task {
             kind: TaskKind::FileChange,
-            generation,
+            generation: request.generation,
             event,
         });
     });
 }
 
-/// Writes the document and returns the event. A conflict and a loss of comments each get their
-/// own failure, so the dialog can offer the choices of FR-064 and FR-065.
+/// Writes the document and the prefix of its token, and returns the event. A conflict and a loss
+/// of comments each get their own failure, so the dialog can offer the choices of FR-064 and
+/// FR-065.
 pub fn execute_save(
+    collection: &Collection,
     path: PathBuf,
-    mut document: RequestDocument,
-    options: WriteOptions,
+    mut document: OpenDocument,
+    request: SaveRequest,
 ) -> TaskEvent {
-    match document.save(options) {
-        Ok(_) => TaskEvent::Saved {
-            path,
-            document: Box::new(document),
-        },
-        Err(CoreError::WriteConflict { .. }) => TaskEvent::SaveFailed(SaveFailure::Conflict),
-        Err(CoreError::CommentLoss { .. }) => TaskEvent::SaveFailed(SaveFailure::CommentLoss),
+    let prefix = document.token_prefix().map(str::to_owned);
+    let file = document.path().to_path_buf();
+    let saved = collection.save_with_prefix(
+        &path,
+        document.as_prefix_document(),
+        request.options,
+        request.collection_options,
+    );
+    match saved {
+        Ok(_) => {
+            // The collection keeps its settings in memory, so a change of them needs a new scan. If
+            // the scan fails, the next reload shows the reason.
+            let reread = prefix.is_some() || document.request().is_none();
+            let scan = || Collection::scan(collection.root(), collection.access()).ok();
+            TaskEvent::Saved {
+                path,
+                document,
+                prefix,
+                collection: reread.then(scan).flatten().map(Arc::new),
+            }
+        }
+        Err(CoreError::WriteConflict { path }) if path == file => {
+            TaskEvent::SaveFailed(SaveFailure::Conflict)
+        }
+        Err(CoreError::CommentLoss { path, .. }) if path == file => {
+            TaskEvent::SaveFailed(SaveFailure::CommentLoss)
+        }
+        Err(CoreError::CommentLoss { path, .. }) => {
+            TaskEvent::SaveFailed(SaveFailure::CollectionCommentLoss(path))
+        }
         Err(error) => {
             TaskEvent::SaveFailed(SaveFailure::Other(Message::new(error.key(), error.args())))
         }
@@ -130,6 +171,13 @@ pub fn execute(job: &FileJob) -> TaskEvent {
             collection: Arc::new(collection),
             duration_ms: started.elapsed().as_millis(),
         },
+        // The item itself is not changed yet, so the user can permit the write and continue.
+        Err(CoreError::CommentLoss { path, .. }) if path.ends_with(COLLECTION_FILE) => {
+            TaskEvent::CommentLoss {
+                operation: job.operation.with_comment_loss(),
+                file: path,
+            }
+        }
         Err(error) => TaskEvent::Failed {
             operation: job.operation.name(),
             message: Message::new(error.key(), error.args()),
@@ -234,18 +282,30 @@ fn apply(collection: &Collection, operation: &Operation) -> Result<(), CoreError
             path,
             name,
             allow_comment_loss,
+            collection_comment_loss,
         } => {
             let id = item_id(collection, path)?;
-            let options = WriteOptions {
-                allow_comment_loss: *allow_comment_loss,
-                allow_overwrite: false,
-            };
-            collection.rename(id, name, options).map(|_| ())
+            let options = comment_loss(*allow_comment_loss);
+            let collection_options = comment_loss(*collection_comment_loss);
+            collection
+                .rename(id, name, options, collection_options)
+                .map(|_| ())
         }
-        Operation::Delete { path } => {
+        Operation::Delete {
+            path,
+            collection_comment_loss,
+        } => {
             let id = item_id(collection, path)?;
-            collection.delete(id)
+            collection.delete(id, comment_loss(*collection_comment_loss))
         }
+    }
+}
+
+/// Write options with only the permission to delete comments.
+fn comment_loss(allow_comment_loss: bool) -> WriteOptions {
+    WriteOptions {
+        allow_comment_loss,
+        allow_overwrite: false,
     }
 }
 

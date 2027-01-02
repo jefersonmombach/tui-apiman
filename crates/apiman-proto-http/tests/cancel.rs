@@ -18,6 +18,7 @@ fn context(ram_limit: u64, temp: &Path) -> ExecutionContext {
         ram_limit,
         temp_dir: Some(temp.to_path_buf()),
         collection_root: None,
+        body_limit: None,
     }
 }
 

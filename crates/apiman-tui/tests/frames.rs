@@ -268,3 +268,77 @@ fn a_key_is_fast_during_a_git_action() {
         assert!(longest_reaction(&user).await < LIMIT);
     });
 }
+
+/// The longest time from a click on a panel to its frame.
+async fn longest_click(user: &support::User) -> Duration {
+    let mut longest = Duration::ZERO;
+    for _ in 0..5 {
+        for (panel, shown) in [("Collection", "╔ Collection"), ("Response", "╔ Response")] {
+            let started = std::time::Instant::now();
+            user.click(panel);
+            while !user.text().contains(shown) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            longest = longest.max(started.elapsed());
+        }
+    }
+    longest
+}
+
+/// The actions of feature 006 never stop the input (SC-010). The memory is read during the test,
+/// because the test is longer than the interval of its timer.
+#[test]
+#[ignore = "timing test: run with --release and --ignored on a quiet machine"]
+fn a_key_and_a_click_are_fast_during_a_token_call_and_a_sign_in() {
+    use support::identity::{self, collection, request, section};
+    let code = ["callbackUrl: https://app.test/callback"];
+    let dir = collection(&[
+        (
+            "a.yml",
+            &request("a", &section(2, "client_credentials", &[])),
+        ),
+        (
+            "b.yml",
+            &request("b", &section(2, "authorization_code", &code)),
+        ),
+    ]);
+    let (state, identity) = identity::state(dir.path());
+    let mut screen = Screen::new(120, 40, state);
+    screen.memory.values = (1..1000).map(|count| Some(count * 1024 * 1024)).collect();
+    screen.live(async |user| {
+        user.click("• a");
+        user.sees("Address").await;
+        user.click("Access");
+        user.sees("No token").await;
+        identity.hang();
+        user.typed("t");
+        user.sees("Getting the token.").await;
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_millis(2500) {
+            assert!(longest_reaction(&user).await < LIMIT);
+            assert!(longest_click(&user).await < LIMIT);
+        }
+        user.sees("MEM 2 MB").await;
+        user.ctrl('c');
+        user.sees("The sign-in was cancelled.").await;
+        user.click("• b");
+        user.sees("╔ b").await;
+        user.click("Access");
+        user.sees("No token").await;
+        user.click("Get token");
+        user.sees("╔ Sign in").await;
+        for letter in ["x", "y", "z"] {
+            let before = user.text();
+            let started = std::time::Instant::now();
+            user.typed(letter);
+            while user.text() == before {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            assert!(started.elapsed() < LIMIT);
+        }
+        let started = std::time::Instant::now();
+        user.click("Cancel");
+        user.loses("╔ Sign in").await;
+        assert!(started.elapsed() < LIMIT);
+    });
+}

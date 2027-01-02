@@ -4,6 +4,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
+use apiman_core::error::CoreError;
 use apiman_core::response::{ResponseBody, ResponseBodyWriter};
 
 const LIMIT: u64 = 1024;
@@ -210,4 +211,27 @@ fn a_hundred_bodies_on_disk_keep_no_open_file() {
     );
     drop(bodies);
     assert_eq!(files(directory.path()), 0);
+}
+
+#[test]
+fn a_body_above_the_body_limit_gives_an_error_and_no_file() {
+    let directory = tempfile::tempdir().unwrap();
+    // The RAM limit is lower than the body limit, and the chunk goes above both limits.
+    for ram_limit in [10, LIMIT, LIMIT * 4] {
+        let mut writer =
+            ResponseBodyWriter::new(ram_limit, Some(directory.path())).with_body_limit(Some(LIMIT));
+        writer.write_chunk(&[7; 10]).unwrap();
+        let error = writer.write_chunk(&[7; LIMIT as usize]).unwrap_err();
+        assert_eq!(error, CoreError::BodyTooLarge { limit: LIMIT });
+        assert_eq!(files(directory.path()), 0, "{ram_limit}");
+    }
+}
+
+#[test]
+fn a_body_at_the_body_limit_is_complete() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut writer =
+        ResponseBodyWriter::new(LIMIT, Some(directory.path())).with_body_limit(Some(LIMIT));
+    writer.write_chunk(&[7; LIMIT as usize]).unwrap();
+    assert_eq!(writer.finish().unwrap().len(), LIMIT);
 }

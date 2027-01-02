@@ -58,6 +58,13 @@ fn needs_a_key(action: &Action) -> bool {
         | Action::NewFolder
         | Action::RenameItem
         | Action::DeleteItem
+        | Action::FolderSettings
+        | Action::CollectionSettings
+        | Action::Token(_)
+        | Action::SignInCopy
+        | Action::SignInConfirm
+        | Action::SignInCancel
+        | Action::SignInScroll(_)
         | Action::OpenEnvironment
         | Action::Reveal
         | Action::Send
@@ -92,10 +99,13 @@ fn needs_a_key(action: &Action) -> bool {
         // The terminal, the workspace, or the mouse does these. Each click has a key that does the
         // same: the arrows and Enter.
         Action::Resize
+        | Action::Tick
         | Action::OpenDialog(_)
         | Action::PreferencesSaved(_)
         | Action::Files(_)
         | Action::OpenRequest(_)
+        | Action::OpenSettings(_)
+        | Action::TokenClick(_)
         | Action::GitSelect(_)
         | Action::GitScroll(_)
         | Action::ExternalEdited { .. }

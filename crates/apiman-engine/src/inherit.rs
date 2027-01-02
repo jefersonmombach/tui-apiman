@@ -11,6 +11,16 @@ use apiman_core::yaml::Node;
 
 const INHERIT: &str = "inherit";
 
+/// The item that has the effective authentication section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AuthSource {
+    /// The request itself.
+    Own,
+    /// A folder of the list `Inherited.folders`.
+    Folder(usize),
+    Collection,
+}
+
 /// The defaults that apply to one request.
 pub(crate) struct Inherited<'a> {
     pub(crate) collection: &'a Defaults,
@@ -61,11 +71,28 @@ impl<'a> Inherited<'a> {
         result
     }
 
-    /// The nearest authentication that is not `inherit`.
-    fn auth(&self) -> Option<&'a Node> {
+    /// The nearest authentication that is not `inherit`, and its source.
+    fn auth(&self) -> Option<(AuthSource, &'a Node)> {
         self.levels()
-            .filter_map(|level| level.auth.as_ref())
-            .find(|auth| auth.as_str() != Some(INHERIT))
+            .enumerate()
+            .filter_map(|(index, level)| {
+                let source = if index < self.folders.len() {
+                    AuthSource::Folder(index)
+                } else {
+                    AuthSource::Collection
+                };
+                Some((source, level.auth.as_ref()?))
+            })
+            .find(|(_, auth)| auth.as_str() != Some(INHERIT))
+    }
+
+    /// The item that has the effective authentication section of a request. Without a section,
+    /// the source is `None`.
+    pub(crate) fn auth_source(&self, document: &RequestDocument) -> Option<AuthSource> {
+        match document.model().payload.get("auth")? {
+            auth if auth.as_str() == Some(INHERIT) => self.auth().map(|(source, _)| source),
+            _ => Some(AuthSource::Own),
+        }
     }
 
     /// The value of one setting: the request value, or the nearest default value.
@@ -105,7 +132,7 @@ impl<'a> Inherited<'a> {
             && let Node::Mapping(entries) = &mut request.payload
         {
             match self.auth() {
-                Some(auth) => {
+                Some((_, auth)) => {
                     for (_, value) in entries.iter_mut().filter(|(key, _)| key == "auth") {
                         value.clone_from(auth);
                     }

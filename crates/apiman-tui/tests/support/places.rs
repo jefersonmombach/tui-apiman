@@ -4,8 +4,11 @@ use std::fs;
 use std::sync::Arc;
 
 use apiman_core::collection::{Collection, PathAccess};
+use apiman_engine::report::Message;
+use apiman_tui::app::sign_in::{Listening, SignInAttempt, SignInEvent};
 use apiman_tui::app::{
-    Action, AppState, Dialog, DialogKind, Effect, Focus, Overlay, TaskKind, Workspace, update,
+    Action, AppState, Dialog, DialogKind, Effect, Focus, Overlay, Slot, TaskEvent, TaskKind,
+    Workspace, update,
 };
 use apiman_tui::input::keys::Command;
 use apiman_tui::preferences::Preferences;
@@ -163,5 +166,88 @@ pub fn places() -> Vec<(&'static str, tempfile::TempDir, AppState)> {
         update(state, Command::FormChange.action());
         assert_eq!(state.overlay, Some(Overlay::ChoiceList));
     });
+    places.extend(authorization_places());
     places
+}
+
+/// The places of the authorization: the tab of each grant type, the settings of a folder and of the
+/// collection, the token, and the sign-in dialog (feature 006).
+fn authorization_places() -> Vec<(&'static str, tempfile::TempDir, AppState)> {
+    use super::identity::{self, collection, request, section};
+    let client = "client_credentials";
+    let settings = |name| {
+        let section = section(2, client, &[]);
+        format!("info:\n  name: {name}\n\nrequest:\n{section}")
+    };
+    let place = |name, flow, action, token| {
+        let dir = collection(&[
+            ("opencollection.yml", &settings("Sample")),
+            ("users/folder.yml", &settings("Users")),
+            ("a.yml", &request("a", &section(2, flow, &[]))),
+        ]);
+        let (mut state, _) = identity::state(dir.path());
+        identity::open(&mut state, action, token);
+        (name, dir, state)
+    };
+    let a = || Action::OpenRequest("a.yml".into());
+    let settings = |path: &str| Action::OpenSettings(path.into());
+    let code = "authorization_code";
+    let mut places = vec![
+        place("client credentials", client, a(), false),
+        place("authorization code", code, a(), false),
+        place(
+            "password credentials",
+            "resource_owner_password_credentials",
+            a(),
+            false,
+        ),
+        {
+            let (name, dir, mut state) = place("token", client, a(), true);
+            update(&mut state, Action::EditorMove(isize::MAX));
+            (name, dir, state)
+        },
+        place("folder settings", client, settings("users"), false),
+        place("collection settings", client, settings(""), false),
+    ];
+    for listening in [
+        Listening::Waiting,
+        Listening::External,
+        Listening::PortInUse,
+    ] {
+        let (_, dir, mut state) = place("", code, a(), false);
+        show_sign_in(&mut state, listening);
+        places.push(("sign-in", dir, state));
+    }
+    places
+}
+
+/// Opens the sign-in dialog with an address of three rows and an error.
+pub fn show_sign_in(state: &mut AppState, listening: Listening) {
+    let address = format!("https://id.test/authorize?scope={}", "a".repeat(190));
+    let (answers, _) = tokio::sync::mpsc::unbounded_channel();
+    let attempt = SignInAttempt::new(
+        address.clone(),
+        address,
+        "http://127.0.0.1:8765/callback".to_owned(),
+        listening,
+        answers,
+    );
+    let generation = state.begin_task(TaskKind::Token);
+    let error = Message::new("error.oauth2.state_mismatch", Vec::new());
+    for event in [
+        SignInEvent::Started(Slot::new(attempt)),
+        SignInEvent::Rejected(error),
+    ] {
+        let event = TaskEvent::SignIn(event);
+        let kind = TaskKind::Token;
+        update(
+            state,
+            Action::Task {
+                kind,
+                generation,
+                event,
+            },
+        );
+    }
+    assert_eq!(state.overlay, Some(Overlay::SignIn));
 }

@@ -48,6 +48,7 @@ fn job(collection: Arc<Collection>, cancel: CancelToken, total_limit: Option<u64
         },
         session: RunSession::default(),
         total_limit,
+        authorizer: None,
     }
 }
 

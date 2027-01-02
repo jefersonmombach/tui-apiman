@@ -16,6 +16,7 @@ pub const DEFAULT_RAM_LIMIT: u64 = 10 * 1024 * 1024;
 /// Receives a response body in chunks. It moves the data to a file above the RAM limit.
 pub struct ResponseBodyWriter {
     ram_limit: u64,
+    body_limit: Option<u64>,
     temp_dir: Option<PathBuf>,
     buffer: Vec<u8>,
     file: Option<NamedTempFile>,
@@ -27,6 +28,7 @@ impl ResponseBodyWriter {
     pub fn new(ram_limit: u64, temp_dir: Option<&Path>) -> Self {
         Self {
             ram_limit,
+            body_limit: None,
             temp_dir: temp_dir.map(Path::to_path_buf),
             buffer: Vec::new(),
             file: None,
@@ -34,9 +36,20 @@ impl ResponseBodyWriter {
         }
     }
 
-    /// Adds one chunk.
+    /// Sets the maximum size of the body. `None` means no limit.
+    pub fn with_body_limit(mut self, body_limit: Option<u64>) -> Self {
+        self.body_limit = body_limit;
+        self
+    }
+
+    /// Adds one chunk. A chunk that goes above the body limit gives an error before the write.
     pub fn write_chunk(&mut self, chunk: &[u8]) -> Result<(), CoreError> {
         let length = self.length + chunk.len() as u64;
+        if let Some(limit) = self.body_limit
+            && length > limit
+        {
+            return Err(CoreError::BodyTooLarge { limit });
+        }
         if self.file.is_none() && length <= self.ram_limit {
             self.reserve(chunk.len());
             self.buffer.extend_from_slice(chunk);

@@ -91,6 +91,8 @@ pub struct ExecutionContext {
     pub temp_dir: Option<PathBuf>,
     /// The root directory of the collection, if the request comes from one.
     pub collection_root: Option<PathBuf>,
+    /// The maximum size of a response body. `None` means no limit.
+    pub body_limit: Option<u64>,
 }
 
 /// Runs the requests of one protocol.
@@ -99,7 +101,7 @@ pub struct ExecutionContext {
 ///
 /// - The request contains no variable tokens that the resolver can replace.
 /// - Create the body with [`ResponseBodyWriter`](crate::response::ResponseBodyWriter) and
-///   `context.ram_limit`.
+///   `context.ram_limit`. Give it `context.body_limit`, and stop the transfer when a write fails.
 /// - Stop all work when the caller drops the future. Do not start a detached task.
 /// - Obey `request.options`. The engine always sets `timeout` before the call and also
 ///   enforces it.
@@ -160,6 +162,71 @@ pub struct FieldDescriptor {
     pub clear_path: Option<&'static str>,
     /// Only for a key-value list. It names the key of each entry and gives its options.
     pub entry_choice: Option<EntryChoice>,
+    /// The value that applies while the file has none.
+    pub default: Option<DefaultValue>,
+    /// Setting this field removes the value at this path. The editor shows the default only while
+    /// the path has no value.
+    pub excludes: Option<&'static str>,
+    /// Only for a choice. An option that replaces a full section with one text.
+    pub whole_value: Option<WholeValue>,
+    pub store: FieldStore,
+    /// Only for a key-value list. False when an entry cannot be disabled.
+    pub entry_toggle: bool,
+    /// Only for a key-value list. True when the name of an entry can make its value a secret.
+    pub credential_names: bool,
+}
+
+impl FieldDescriptor {
+    /// A field that is always visible and has no special rule.
+    pub fn new(
+        payload_path: &'static str,
+        label_key: &'static str,
+        kind: FieldKind,
+        content_type: &'static str,
+    ) -> Self {
+        Self {
+            payload_path,
+            label_key,
+            kind,
+            editor: EditorHint { content_type },
+            secret: false,
+            visible_when: None,
+            clear_path: None,
+            entry_choice: None,
+            default: None,
+            excludes: None,
+            whole_value: None,
+            store: FieldStore::Document,
+            entry_toggle: true,
+            credential_names: false,
+        }
+    }
+}
+
+/// The value of a field that the file does not contain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DefaultValue {
+    /// The editor shows it, and the file does not contain it.
+    Shown(&'static str),
+    /// The editor writes it when the field appears.
+    Written(&'static str),
+}
+
+/// An option of a choice that replaces the section at `path` with the text `option`, for example
+/// `inherit`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WholeValue {
+    pub option: &'static str,
+    pub path: &'static str,
+}
+
+/// Where the value of a field is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldStore {
+    /// In the document, at the payload path.
+    Document,
+    /// In the map of token prefixes of the collection file.
+    TokenPrefix,
 }
 
 /// A condition on the current value of another field.
@@ -186,6 +253,8 @@ pub struct TabDescriptor {
     pub id: &'static str,
     pub label_key: &'static str,
     pub fields: Vec<FieldDescriptor>,
+    /// The tab also shows the source and the token of the authorization.
+    pub authorization: bool,
 }
 
 /// Metadata that a user interface uses to show one protocol. It has no terminal code.
@@ -193,6 +262,12 @@ pub trait ProtocolUiDescriptor: Send + Sync {
     fn kind(&self) -> ProtocolKind;
     fn label_key(&self) -> &'static str;
     fn tabs(&self) -> &[TabDescriptor];
+
+    /// The tabs for the settings of a folder or a collection. If more than one protocol supplies
+    /// the same tab identifier, the first protocol applies.
+    fn defaults_tabs(&self) -> &[TabDescriptor] {
+        &[]
+    }
 }
 
 #[cfg(test)]

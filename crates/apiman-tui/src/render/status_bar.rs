@@ -53,18 +53,63 @@ pub fn draw(
         let warning = text::sanitize(catalog.get("tui.warning.tls_off"));
         bar.push(&warning, theme.chip(Tone::Bad));
     }
+    // The names and the warning come first, then the indicator, and then the message (R18).
+    let free = area.width.saturating_sub(bar.column);
+    let indicator = indicator(state, theme, free);
+    let reserved = indicator.map_or(0, |text| indicator_width(text, theme));
     if let Some(status) = &state.status {
         let style = match status.level {
             Level::Error => theme.chip(Tone::Bad),
             Level::Warning => theme.chip(Tone::Warn),
             Level::Info => theme.status(),
         };
-        let room = usize::from(area.width.saturating_sub(bar.column + 3));
+        let room = usize::from(area.width.saturating_sub(bar.column + reserved + 3));
         let message = text::line(&state.redactor, &status.message.translate(catalog), room);
         bar.push(&message, style);
     }
     let line = Line::from(bar.spans);
     frame.render_widget(Paragraph::new(line).style(theme.status()), area);
+    if let Some(text) = indicator {
+        draw_indicator(frame, area, text, theme);
+    }
+}
+
+/// Draws only the memory indicator, for a window below the smallest size (FR-081).
+pub fn draw_small(frame: &mut Frame, area: Rect, state: &AppState, theme: &Theme) {
+    if let Some(text) = indicator(state, theme, area.width) {
+        draw_indicator(frame, area, text, theme);
+    }
+}
+
+/// The longest text of the indicator that fits the columns (FR-076).
+fn indicator<'a>(state: &'a AppState, theme: &Theme, columns: u16) -> Option<&'a str> {
+    let fits = |text: &&str| indicator_width(text, theme) <= columns;
+    state.memory.texts()?.into_iter().find(fits)
+}
+
+/// The columns of the indicator: one space on each side, and the separator without color.
+fn indicator_width(text: &str, theme: &Theme) -> u16 {
+    let separator = if theme.color { 0 } else { 1 };
+    u16::try_from(text.width() + 2 + separator).unwrap_or(u16::MAX)
+}
+
+/// Writes the indicator at the right end of the row. The text is borrowed, and its characters go
+/// directly into the cells, so a draw allocates no memory (FR-077).
+fn draw_indicator(frame: &mut Frame, area: Rect, text: &str, theme: &Theme) {
+    let width = indicator_width(text, theme).min(area.width);
+    let place = Rect {
+        x: area.right() - width,
+        width,
+        ..area
+    };
+    let buffer = frame.buffer_mut();
+    buffer.set_style(place, theme.status());
+    let mut column = place.x;
+    if !theme.color {
+        buffer.set_string(column, area.y, "|", theme.status());
+        column += 1;
+    }
+    buffer.set_string(column + 1, area.y, text, theme.status());
 }
 
 /// The parts of the row, from left to right.

@@ -230,7 +230,12 @@ fn a_rename_keeps_unknown_fields_and_updates_the_name() {
     let collection = scan(dir.path());
     let id = id_of(&collection, "get.yml");
     let new_path = collection
-        .rename(id, "Fetch user", WriteOptions::default())
+        .rename(
+            id,
+            "Fetch user",
+            WriteOptions::default(),
+            WriteOptions::default(),
+        )
         .unwrap();
     assert_eq!(new_path, PathBuf::from("Fetch user.yml"));
     assert!(!dir.path().join("get.yml").exists());
@@ -249,7 +254,12 @@ fn a_rename_with_comments_needs_the_comment_permission() {
     let collection = scan(dir.path());
     let id = id_of(&collection, "get.yml");
     let error = collection
-        .rename(id, "Other", WriteOptions::default())
+        .rename(
+            id,
+            "Other",
+            WriteOptions::default(),
+            WriteOptions::default(),
+        )
         .unwrap_err();
     assert!(matches!(error, CoreError::CommentLoss { .. }), "{error:?}");
     assert!(dir.path().join("get.yml").exists());
@@ -257,7 +267,9 @@ fn a_rename_with_comments_needs_the_comment_permission() {
         allow_comment_loss: true,
         allow_overwrite: false,
     };
-    collection.rename(id, "Other", allowed).unwrap();
+    collection
+        .rename(id, "Other", allowed, WriteOptions::default())
+        .unwrap();
     assert!(dir.path().join("Other.yml").exists());
 }
 
@@ -274,6 +286,7 @@ fn a_rename_to_a_name_in_use_is_refused_and_the_old_item_stays() {
                 allow_overwrite: true,
                 allow_comment_loss: false,
             },
+            WriteOptions::default(),
         )
         .unwrap_err();
     assert!(matches!(error, CoreError::NameInUse { .. }), "{error:?}");
@@ -289,7 +302,12 @@ fn a_case_only_rename_is_one_change() {
     let collection = scan(dir.path());
     let id = id_of(&collection, "notes.yml");
     collection
-        .rename(id, "Notes", WriteOptions::default())
+        .rename(
+            id,
+            "Notes",
+            WriteOptions::default(),
+            WriteOptions::default(),
+        )
         .unwrap();
     let names: Vec<String> = fs::read_dir(dir.path())
         .unwrap()
@@ -306,7 +324,12 @@ fn a_folder_rename_without_a_name_file_keeps_the_name() {
     let collection = scan(dir.path());
     let id = id_of(&collection, "old");
     let new_path = collection
-        .rename(id, "Renamed folder", WriteOptions::default())
+        .rename(
+            id,
+            "Renamed folder",
+            WriteOptions::default(),
+            WriteOptions::default(),
+        )
         .unwrap();
     assert_eq!(new_path, PathBuf::from("Renamed folder"));
     assert!(dir.path().join("Renamed folder/a.yml").exists());
@@ -323,7 +346,7 @@ fn a_folder_rename_with_a_name_file_updates_it() {
     let collection = scan(dir.path());
     let id = id_of(&collection, "old");
     collection
-        .rename(id, "New", WriteOptions::default())
+        .rename(id, "New", WriteOptions::default(), WriteOptions::default())
         .unwrap();
     let text = fs::read_to_string(dir.path().join("New/folder.yml")).unwrap();
     assert!(
@@ -345,7 +368,7 @@ fn a_delete_preview_counts_requests_and_other_files() {
     let preview = collection.delete_preview(id).unwrap();
     assert_eq!(preview.requests, 2);
     assert_eq!(preview.other_files, 2);
-    collection.delete(id).unwrap();
+    collection.delete(id, WriteOptions::default()).unwrap();
     assert!(!dir.path().join("tree").exists());
 }
 
@@ -353,7 +376,9 @@ fn a_delete_preview_counts_requests_and_other_files() {
 fn a_delete_of_a_request_removes_only_that_file() {
     let dir = root_with(&[("a.yml", REQUEST), ("b.yml", REQUEST)]);
     let collection = scan(dir.path());
-    collection.delete(id_of(&collection, "a.yml")).unwrap();
+    collection
+        .delete(id_of(&collection, "a.yml"), WriteOptions::default())
+        .unwrap();
     assert!(!dir.path().join("a.yml").exists());
     assert!(dir.path().join("b.yml").exists());
 }
@@ -369,7 +394,7 @@ mod links {
         symlink(dir.path().join("target.yml"), dir.path().join("link.yml")).unwrap();
         let collection = scan(dir.path());
         let id = id_of(&collection, "link.yml");
-        collection.delete(id).unwrap();
+        collection.delete(id, WriteOptions::default()).unwrap();
         assert!(!dir.path().join("link.yml").is_symlink());
         assert!(dir.path().join("target.yml").exists());
     }
@@ -467,4 +492,125 @@ fn a_collection_below_a_missing_directory_is_refused() {
     let error = Collection::create(&base.path().join("no/such")).unwrap_err();
     assert!(matches!(error, CoreError::NotFound { .. }), "{error:?}");
     assert_eq!(snapshot(base.path()), before);
+}
+
+const PREFIXES: &str = "\
+info:
+  name: Sample
+
+extensions:
+  tui-apiman:
+    oauth2:
+      tokenPrefixes:
+        .: Top
+        a.yml: One
+        users: Two
+        users/b.yml: Three
+        users2: Four
+";
+
+fn prefixes(dir: &Path) -> Vec<(String, String)> {
+    let defaults = scan(dir).defaults().unwrap();
+    defaults.token_prefixes.clone().into_iter().collect()
+}
+
+fn with_prefixes() -> tempfile::TempDir {
+    let dir = root_with(&[
+        ("a.yml", REQUEST),
+        ("users/b.yml", REQUEST),
+        ("users2/c.yml", REQUEST),
+    ]);
+    fs::write(dir.path().join("opencollection.yml"), PREFIXES).unwrap();
+    dir
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+/// The prefixes follow a renamed item and go with a deleted one (006, FR-008).
+#[test]
+fn token_prefixes_follow_a_rename_and_a_delete() {
+    let options = WriteOptions::default();
+    let dir = with_prefixes();
+    let collection = scan(dir.path());
+    let id = id_of(&collection, "a.yml");
+    collection.rename(id, "z", options, options).unwrap();
+    let id = id_of(&collection, "users");
+    collection.rename(id, "people", options, options).unwrap();
+    assert_eq!(
+        prefixes(dir.path()),
+        pairs(&[
+            (".", "Top"),
+            ("people", "Two"),
+            ("people/b.yml", "Three"),
+            ("users2", "Four"),
+            ("z.yml", "One"),
+        ])
+    );
+
+    let collection = scan(dir.path());
+    let id = id_of(&collection, "people");
+    collection.delete(id, options).unwrap();
+    let id = id_of(&collection, "z.yml");
+    collection.delete(id, options).unwrap();
+    assert_eq!(
+        prefixes(dir.path()),
+        pairs(&[(".", "Top"), ("users2", "Four")])
+    );
+}
+
+#[test]
+fn a_rename_and_a_delete_without_a_prefix_do_not_write_the_collection_file() {
+    // The comment would be lost in a write, and a write without permission would be an error.
+    let text = format!("# a comment\n{PREFIXES}");
+    let dir = with_prefixes();
+    fs::write(dir.path().join("opencollection.yml"), &text).unwrap();
+    let collection = scan(dir.path());
+    let options = WriteOptions::default();
+    let id = id_of(&collection, "users2/c.yml");
+    collection.rename(id, "d", options, options).unwrap();
+    let collection = scan(dir.path());
+    let id = id_of(&collection, "users2/d.yml");
+    collection.delete(id, options).unwrap();
+    let after = fs::read_to_string(dir.path().join("opencollection.yml")).unwrap();
+    assert_eq!(after, text);
+}
+
+#[test]
+fn a_comment_in_the_collection_file_stops_a_rename_and_a_delete_first() {
+    let dir = with_prefixes();
+    let text = format!("# a comment\n{PREFIXES}");
+    fs::write(dir.path().join("opencollection.yml"), text).unwrap();
+    let before = snapshot(dir.path());
+    let collection = scan(dir.path());
+    let none = WriteOptions::default();
+    let allowed = WriteOptions {
+        allow_comment_loss: true,
+        allow_overwrite: false,
+    };
+    for path in ["a.yml", "users"] {
+        let id = id_of(&collection, path);
+        // The permission for the file of the item is not a permission for the collection file.
+        for error in [
+            collection.rename(id, "new", allowed, none).unwrap_err(),
+            collection.delete(id, none).unwrap_err(),
+        ] {
+            let CoreError::CommentLoss { path, count: 1 } = error else {
+                panic!("{error:?}");
+            };
+            assert!(path.ends_with("opencollection.yml"));
+        }
+        assert_eq!(snapshot(dir.path()), before);
+    }
+    let id = id_of(&collection, "a.yml");
+    collection.rename(id, "new", none, allowed).unwrap();
+    let id = id_of(&collection, "users");
+    collection.delete(id, allowed).unwrap();
+    assert_eq!(
+        prefixes(dir.path()),
+        pairs(&[(".", "Top"), ("new.yml", "One"), ("users2", "Four")])
+    );
 }

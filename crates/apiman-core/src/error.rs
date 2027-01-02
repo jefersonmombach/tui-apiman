@@ -4,6 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::auth::AuthError;
 use crate::git::GitError;
 
 /// Arguments of a translated message, as name and value pairs.
@@ -84,6 +85,12 @@ pub enum CoreError {
     SecretValue { path: PathBuf, name: String },
     /// The file format has no section for this protocol.
     UnsupportedProtocol { protocol: String },
+    /// A custom token prefix has no collection file to go to.
+    PrefixNeedsCollection,
+    /// A response body has more bytes than the caller permits.
+    BodyTooLarge { limit: u64 },
+    /// An OAuth 2.0 configuration, token call, or sign-in failed.
+    Auth(AuthError),
     /// A `.env` line is not valid. The line text is never stored.
     DotenvSyntax { path: PathBuf, line: usize },
     /// The environment does not exist.
@@ -108,7 +115,8 @@ pub enum CoreError {
 }
 
 impl CoreError {
-    /// All static translation keys. Executors supply their own keys.
+    /// All static translation keys. Executors supply their own keys, and the keys of `Auth` are
+    /// in [`AuthError::KEYS`].
     pub const KEYS: &'static [&'static str] = &[
         "error.io",
         "error.file.not_found",
@@ -127,6 +135,8 @@ impl CoreError {
         "error.write.conflict",
         "error.write.secret_value",
         "error.write.unsupported_protocol",
+        "error.write.prefix_needs_collection",
+        "error.response.too_large",
         "error.dotenv.syntax",
         "error.environment.unknown",
         "error.variable.undefined",
@@ -177,6 +187,9 @@ impl CoreError {
             Self::InvalidName => "error.file.invalid_name",
             Self::SecretValue { .. } => "error.write.secret_value",
             Self::UnsupportedProtocol { .. } => "error.write.unsupported_protocol",
+            Self::PrefixNeedsCollection => "error.write.prefix_needs_collection",
+            Self::BodyTooLarge { .. } => "error.response.too_large",
+            Self::Auth(error) => error.key(),
             Self::DotenvSyntax { .. } => "error.dotenv.syntax",
             Self::UnknownEnvironment { .. } => "error.environment.unknown",
             Self::UndefinedVariable { .. } => "error.variable.undefined",
@@ -194,7 +207,9 @@ impl CoreError {
         let show = |path: &Path| path.display().to_string();
         match self {
             Self::NameInUse { name } => vec![("name", name.clone())],
-            Self::InvalidName => Vec::new(),
+            Self::InvalidName | Self::PrefixNeedsCollection => Vec::new(),
+            Self::BodyTooLarge { limit } => vec![("limit", limit.to_string())],
+            Self::Auth(error) => error.args(),
             Self::Io { path, detail } => vec![("path", show(path)), ("detail", detail.clone())],
             Self::NotFound { path }
             | Self::OutsideCollection { path }
@@ -232,6 +247,12 @@ impl CoreError {
     }
 }
 
+impl From<AuthError> for CoreError {
+    fn from(error: AuthError) -> Self {
+        Self::Auth(error)
+    }
+}
+
 impl fmt::Display for CoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.key())
@@ -241,8 +262,11 @@ impl fmt::Display for CoreError {
 impl fmt::Debug for CoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut args = self.args();
-        // Executor arguments can contain request data.
-        if matches!(self, Self::Protocol { .. }) {
+        // Executor arguments can contain request data, and provider text can contain anything.
+        if matches!(
+            self,
+            Self::Protocol { .. } | Self::Auth(AuthError::Provider { .. })
+        ) {
             for (_, value) in &mut args {
                 "[REDACTED]".clone_into(value);
             }

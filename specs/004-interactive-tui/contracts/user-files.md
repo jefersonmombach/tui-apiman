@@ -59,6 +59,8 @@ The workspace writes only these events:
 | `terminal_failed` | Warning | `error`, `detail` |
 | `git_finished` | Info | `action`, `duration_ms` |
 | `git_failed` | Error | `action`, `error` |
+| `token_finished` | Info | `action` (feature 006) |
+| `token_failed` | Warning | `action`, `error` (feature 006) |
 
 ## Temporary files
 

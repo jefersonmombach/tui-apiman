@@ -6,11 +6,14 @@ use super::action::{Action, Effect, SaveFailure, TaskEvent, TextEdit};
 use super::choices;
 use super::collection;
 use super::dialog::{Choice, Dialog, DialogKind};
+use super::document::OpenDocument;
 use super::editor::{EntryPart, OpenRequest, visible_fields};
 use super::edits;
 use super::manage;
-use super::save::literal_secret;
-use super::state::{AppState, Focus, Overlay, TaskKind, ViewRows, Work, Workspace};
+use super::save::{is_secret_entry, literal_secret};
+use super::sign_in;
+use super::state::{AppState, CommentLoss, Focus, Overlay, TaskKind, ViewRows, Work, Workspace};
+use super::token::{self, TokenButton};
 use crate::external_editor::{self, ExternalEdit};
 use crate::input::text_input::TextInput;
 use crate::log::Level;
@@ -31,8 +34,10 @@ pub struct Update {
 
 /// Applies one action to the state. It does no input, no output, and no waiting.
 pub fn update(state: &mut AppState, action: Action) -> Update {
-    let result = apply_action(state, action);
+    let mut result = apply_action(state, action);
     sync_reveal(state);
+    result.changed |= token::sync(state);
+    result.changed |= sign_in::sync(state);
     result
 }
 
@@ -50,6 +55,9 @@ fn sync_reveal(state: &mut AppState) {
 
 fn apply_action(state: &mut AppState, action: Action) -> Update {
     let mut result = Update::default();
+    if sign_in::apply(state, &mut result, &action) {
+        return result;
+    }
     match action {
         // The prompt for unsaved edits comes first, and then the one for the Git action.
         Action::Quit if edits::must_wait(state, &mut result, Action::Quit) => {}
@@ -74,7 +82,8 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
             if stopped {
                 return result;
             }
-            if state.run.is_some() {
+            if token::cancel(state, &mut result) {
+            } else if state.run.is_some() {
                 super::runs::cancel(state, &mut result);
             } else {
                 super::git::cancel(state, &mut result);
@@ -273,6 +282,12 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
             }
         }
         Action::Resize => result.changed = true,
+        // The open sign-in dialog has done its own actions before this match.
+        Action::Tick
+        | Action::SignInCopy
+        | Action::SignInConfirm
+        | Action::SignInCancel
+        | Action::SignInScroll(_) => {}
         Action::CloseOverlay if state.overlay == Some(Overlay::ChoiceList) => {
             choices::close(state, &mut result);
         }
@@ -282,6 +297,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
             if state.overlay.is_some() {
                 result.changed = true;
                 state.pending_delete = None;
+                state.comment_loss = None;
                 state.waiting = None;
                 state.dialog = None;
                 state.overlay = None;
@@ -335,7 +351,9 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                         }
                         result.changed = true;
                     }
-                    ItemKind::Request => activate_request(state, &mut result, row.path),
+                    ItemKind::Request => {
+                        activate(state, &mut result, Action::OpenRequest(row.path));
+                    }
                 }
             }
         }
@@ -383,7 +401,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
         Action::DeleteItem => manage::delete(state, &mut result),
         Action::OpenEnvironment => {
             result.changed = true;
-            if let Some(refusal) = state.refusal(Work::Change) {
+            if let Some(refusal) = state.refusal(Work::Environment) {
                 state.set_status(Level::Warning, refusal);
             } else if state.workspace.is_some() {
                 state.environment_choices = vec![None];
@@ -573,9 +591,9 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
             }
             let registry = Arc::clone(&state.registry);
             if let Some(open) = state.workspace.as_mut().and_then(|w| w.open.as_mut())
-                && let Some(descriptor) = registry.descriptor(&open.document.model().protocol)
+                && let Some(tabs) = open.document.tabs(&registry)
             {
-                open.move_tab(delta, descriptor.tabs().len());
+                open.move_tab(delta, tabs.len());
                 state.focus = Focus::Editor;
                 result.changed = true;
             }
@@ -597,11 +615,12 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
         }
         Action::EditorMove(delta) => {
             let registry = Arc::clone(&state.registry);
+            let token_row = token::has_row(state);
             if let Some(open) = state.workspace.as_mut().and_then(|w| w.open.as_mut())
-                && let Some(descriptor) = registry.descriptor(&open.document.model().protocol)
+                && let Some(tabs) = open.document.tabs(&registry)
             {
-                let fields = open.visible_fields(descriptor.tabs());
-                open.move_rows(delta, &fields);
+                let fields = open.visible_fields(tabs);
+                open.move_rows(delta, &fields, token_row);
                 result.changed = true;
             }
         }
@@ -670,8 +689,10 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
         }
         Action::EditorClear => {
             let outcome = edit_field(state, |open, field, _| {
-                if let FieldKind::Choice { .. } = field.kind {
-                    open.clear_choice(field)?;
+                // A list has no single value, and the other fields go back to their default.
+                let choice = matches!(field.kind, FieldKind::Choice { .. });
+                if !(choice && open.clear_choice(field)?) {
+                    open.restore_default(field)?;
                 }
                 Ok(())
             });
@@ -680,7 +701,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
         Action::Save => {
             // An edit in progress is written first, so the save has the value that the user sees.
             if state.overlay.is_none() && edits::commit_running_edit(state, &mut result) {
-                start_save(state, &mut result, WriteOptions::default());
+                start_new_save(state, &mut result);
             }
         }
         Action::EditorDiscard => {
@@ -731,7 +752,50 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
             state.set_status(Level::Error, message);
             result.changed = true;
         }
-        Action::OpenRequest(path) => {
+        Action::Token(button) => {
+            token::act(state, &mut result, button);
+            if button == TokenButton::Reveal {
+                return update(state, Action::Reveal);
+            }
+        }
+        Action::TokenClick(button) => {
+            if !leave_text(state, &mut result) {
+                return result;
+            }
+            state.focus = Focus::Editor;
+            result.changed = true;
+            let clicked = update(state, Action::Token(button));
+            result.effects.extend(clicked.effects);
+        }
+        Action::FolderSettings => {
+            let selected = state
+                .workspace
+                .as_ref()
+                .and_then(|workspace| workspace.tree.selected_row().cloned());
+            match selected.filter(|row| row.kind == ItemKind::Folder) {
+                Some(row) => activate(state, &mut result, Action::OpenSettings(row.path)),
+                None => {
+                    state.set_status(
+                        Level::Warning,
+                        Message::new("tui.notice.select_folder", Vec::new()),
+                    );
+                    result.changed = true;
+                }
+            }
+        }
+        Action::CollectionSettings => {
+            activate(
+                state,
+                &mut result,
+                Action::OpenSettings(std::path::PathBuf::new()),
+            );
+        }
+        Action::OpenRequest(_) | Action::OpenSettings(_) => {
+            let (path, settings) = match action {
+                Action::OpenSettings(path) => (path, true),
+                Action::OpenRequest(path) => (path, false),
+                _ => return result,
+            };
             let root = state.workspace.as_ref().map(|workspace| {
                 (
                     workspace.collection.root().to_path_buf(),
@@ -749,6 +813,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                         access,
                         generation,
                         path,
+                        settings,
                     }));
                 }
                 result.changed = true;
@@ -773,6 +838,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                     Operation::Scan
                     | Operation::ChangeCollection { .. }
                     | Operation::CreateCollection { .. } => Work::Reload,
+                    Operation::ListEnvironments => Work::Environment,
                     _ => Work::Change,
                 };
                 if let Some(refusal) = state.refusal(work) {
@@ -804,19 +870,52 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                         result.changed = true;
                     }
                     TaskEvent::Completed(None) => {}
-                    TaskEvent::Opened { path, document } => {
-                        opened(state, path, document);
+                    TaskEvent::Opened {
+                        path,
+                        document,
+                        prefix,
+                    } => {
+                        opened(state, path, document, prefix);
                         result.changed = true;
                     }
-                    TaskEvent::Saved { path, document } => {
+                    TaskEvent::Authorization { path, view } => token::on_view(state, &path, view),
+                    TaskEvent::SignIn(event) => {
+                        sign_in::on_event(state, event);
+                        result.changed = true;
+                    }
+                    TaskEvent::TokenFinished(done) => {
+                        token::on_finished(state, *done);
+                        result.changed = true;
+                    }
+                    TaskEvent::CommentLoss { operation, file } => {
+                        state.busy = false;
+                        ask_comment_loss(state, Some(&file));
+                        state.comment_loss = Some(CommentLoss::Operation(operation));
+                        result.changed = true;
+                    }
+                    TaskEvent::Saved {
+                        path,
+                        document,
+                        prefix,
+                        collection,
+                    } => {
                         state.busy = false;
                         state.redactor_stale = true;
-                        if let Some(open) = state.workspace.as_mut().and_then(|w| w.open.as_mut())
-                            && open.path == path
-                        {
-                            open.document = *document;
+                        state.token.stale = true;
+                        let saved = match document {
+                            OpenDocument::Request(_) => "tui.notice.saved",
+                            OpenDocument::Settings(_) => "tui.notice.settings_saved",
+                        };
+                        if let Some(workspace) = state.workspace.as_mut() {
+                            if let Some(collection) = collection {
+                                workspace.replace(collection);
+                            }
+                            if let Some(open) = workspace.open.as_mut().filter(|o| o.path == path) {
+                                open.document = document;
+                                open.saved_prefix = prefix.or(open.saved_prefix.take());
+                            }
                         }
-                        state.set_status(Level::Info, Message::new("tui.notice.saved", Vec::new()));
+                        state.set_status(Level::Info, Message::new(saved, Vec::new()));
                         result.changed = true;
                         edits::resume(state, &mut result);
                     }
@@ -824,8 +923,10 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                         state.busy = false;
                         match failure {
                             SaveFailure::Conflict => open_dialog(state, DialogKind::FileChanged),
-                            SaveFailure::CommentLoss => {
-                                open_dialog(state, DialogKind::SaveDeletesComments)
+                            SaveFailure::CommentLoss => ask_comment_loss(state, None),
+                            SaveFailure::CollectionCommentLoss(file) => {
+                                ask_comment_loss(state, Some(&file));
+                                state.comment_loss = Some(CommentLoss::CollectionFile);
                             }
                             SaveFailure::Other(message) => {
                                 state.waiting = None;
@@ -897,6 +998,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                     TaskEvent::Scanned { collection, .. } => {
                         state.busy = false;
                         state.redactor_stale = true;
+                        state.token.stale = true;
                         let previous = collection::root_of(state);
                         match state.workspace.as_mut() {
                             Some(workspace) => workspace.replace(collection),
@@ -926,7 +1028,15 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
                         }
                         "run" => {
                             state.run = None;
+                            // The session of the run is lost, and its tokens with it.
+                            state.session.clear();
                             state.redactor_stale = true;
+                            state.token.stale = true;
+                            state.set_status(Level::Error, message);
+                            result.changed = true;
+                        }
+                        "token" => {
+                            state.token.active = None;
                             state.set_status(Level::Error, message);
                             result.changed = true;
                         }
@@ -952,7 +1062,7 @@ fn apply_action(state: &mut AppState, action: Action) -> Update {
 }
 
 /// Applies one edit to a text field.
-fn apply_edit(field: &mut TextInput, edit: TextEdit) {
+pub(super) fn apply_edit(field: &mut TextInput, edit: TextEdit) {
     match edit {
         TextEdit::Insert(character) => field.insert(character),
         TextEdit::Paste(text) => field.paste(&text),
@@ -978,10 +1088,10 @@ pub(super) fn edit_field(
     let Some(open) = state.workspace.as_mut().and_then(|w| w.open.as_mut()) else {
         return Ok(());
     };
-    let Some(descriptor) = registry.descriptor(&open.document.model().protocol) else {
+    let Some(tabs) = open.document.tabs(&registry) else {
         return Ok(());
     };
-    let Some(field) = open.current_field(descriptor.tabs()).cloned() else {
+    let Some(field) = open.current_field(tabs).cloned() else {
         return Ok(());
     };
     let entry = open
@@ -990,9 +1100,11 @@ pub(super) fn edit_field(
     let name = entry.as_ref().map_or("", |parts| parts.name.as_str());
     // The name of an entry is no secret, only its value.
     let editing_name = open.input.is_some() && entry.is_some() && open.part != EntryPart::Value;
-    let secret = (field.secret || state.redactor.is_sensitive_header(name))
+    let secret = is_secret_entry(&field, name, &state.redactor)
         && !editing_name
         && state.revealed.as_ref() != Some(&open.path);
+    // An edit can change the effective authorization.
+    state.token.stale = true;
     change(open, &field, secret)
 }
 
@@ -1007,14 +1119,17 @@ fn leave_text(state: &mut AppState, result: &mut Update) -> bool {
     edits::commit_running_edit(state, result)
 }
 
-/// Opens the selected request. The open one only gets the focus, and its file is read again when
-/// it has no edits. Another one waits for the prompt when edits would be lost (FR-014).
-fn activate_request(state: &mut AppState, result: &mut Update, path: std::path::PathBuf) {
+/// Opens the item of an open action. The open one only gets the focus, and its file is read again
+/// when it has no edits. Another one waits for the prompt when edits would be lost (FR-014).
+fn activate(state: &mut AppState, result: &mut Update, action: Action) {
+    let (Action::OpenRequest(path) | Action::OpenSettings(path)) = &action else {
+        return;
+    };
     let same = state
         .workspace
         .as_ref()
         .and_then(|workspace| workspace.open.as_ref())
-        .is_some_and(|open| open.path == path);
+        .is_some_and(|open| open.path == *path);
     if same {
         super::git::close(state);
         state.focus = Focus::Editor;
@@ -1022,36 +1137,56 @@ fn activate_request(state: &mut AppState, result: &mut Update, path: std::path::
         if edits::edited(state) {
             return;
         }
-    } else if edits::must_wait(state, result, Action::OpenRequest(path.clone())) {
+    } else if edits::must_wait(state, result, action.clone()) {
         return;
     }
-    let inner = update(state, Action::OpenRequest(path));
+    let inner = update(state, action);
     result.effects.extend(inner.effects);
     result.changed |= inner.changed;
 }
 
-/// Shows a request that was read. A new read of the open request keeps the cursor and the focus,
-/// and it never replaces edits that the user made in the meantime (FR-066).
+/// The action that reads the open item again.
+pub(super) fn open_again(open: &OpenRequest) -> Action {
+    let path = open.path.clone();
+    match open.document {
+        OpenDocument::Request(_) => Action::OpenRequest(path),
+        OpenDocument::Settings(_) => Action::OpenSettings(path),
+    }
+}
+
+/// Shows an item that was read. A new read of the open item keeps the cursor and the focus, and it
+/// never replaces edits that the user made in the meantime (FR-066).
 fn opened(
     state: &mut AppState,
     path: std::path::PathBuf,
-    document: Box<apiman_core::collection::RequestDocument>,
+    document: OpenDocument,
+    prefix: Option<String>,
 ) {
     state.busy = false;
     state.redactor_stale = true;
-    let protocol = document.model().protocol.clone();
-    let known = state.registry.descriptor(&protocol).is_some();
+    state.token.stale = true;
+    let known = document.has_tabs(&state.registry);
     let Some(workspace) = state.workspace.as_mut() else {
         return;
     };
     if let Some(open) = workspace.open.as_mut().filter(|open| open.path == path) {
-        if !open.modified() && open.input.is_none() {
-            open.document = *document;
+        open.saved_prefix = prefix;
+        if std::mem::take(&mut open.moved) {
+            // The edits stay after a rename of the folder.
+            if let (OpenDocument::Settings(edited), OpenDocument::Settings(fresh)) =
+                (&mut open.document, document)
+            {
+                edited.rebase(*fresh);
+            }
+        } else if !open.modified() && open.input.is_none() {
+            open.document = document;
             open.list_entry = None;
         }
         return;
     }
-    workspace.open = Some(OpenRequest::new(path, *document));
+    let mut open = OpenRequest::new(path, document);
+    open.saved_prefix = prefix;
+    workspace.open = Some(open);
     if !known {
         // Without a descriptor the editor has no fields to show (FR-011).
         state.set_status(
@@ -1069,7 +1204,7 @@ fn answer(state: &mut AppState, result: &mut Update, kind: DialogKind, choice: C
     match (kind, choice) {
         (DialogKind::UnsavedEdits, Choice::Save) => {
             // The waiting action continues when the save succeeds.
-            if !start_save(state, result, WriteOptions::default()) {
+            if !start_new_save(state, result) {
                 state.waiting = None;
             }
         }
@@ -1088,38 +1223,66 @@ fn answer(state: &mut AppState, result: &mut Update, kind: DialogKind, choice: C
         (DialogKind::DiscardEdits, Choice::Discard) | (DialogKind::FileChanged, Choice::Reload) => {
             // The file on the disk is the truth after both choices (FR-013, FR-064).
             state.waiting = None;
-            let path = state
+            let again = state
                 .workspace
                 .as_ref()
                 .and_then(|workspace| workspace.open.as_ref())
-                .map(|open| open.path.clone());
-            if let Some(path) = path
+                .map(open_again);
+            if let Some(again) = again
                 && edits::discard(state)
             {
-                let inner = update(state, Action::OpenRequest(path));
+                let inner = update(state, again);
                 result.effects.extend(inner.effects);
             }
         }
         (DialogKind::FileChanged, Choice::Overwrite) => {
-            let options = WriteOptions {
-                allow_overwrite: true,
-                ..state.save_options
-            };
-            start_save(state, result, options);
+            state.save_options.allow_overwrite = true;
+            start_save(state, result);
         }
         (DialogKind::SaveDeletesComments, Choice::Continue) => {
-            let options = WriteOptions {
-                allow_comment_loss: true,
-                ..state.save_options
-            };
-            start_save(state, result, options);
+            match state.comment_loss.take() {
+                None => state.save_options.allow_comment_loss = true,
+                Some(CommentLoss::CollectionFile) => {
+                    state.collection_save_options.allow_comment_loss = true;
+                }
+                Some(CommentLoss::Operation(operation)) => {
+                    // The name prompt of a rename comes back until the job ends.
+                    state.overlay = state.name_draft.is_some().then_some(Overlay::NameInput);
+                    let inner = update(state, Action::Files(operation));
+                    result.effects.extend(inner.effects);
+                    return;
+                }
+            }
+            start_save(state, result);
         }
         (DialogKind::Delete, Choice::Delete) => manage::start_delete(state, result),
         _ => {
+            if let Some(CommentLoss::Operation(_)) = state.comment_loss.take() {
+                state.name_draft = None;
+            }
             state.pending_delete = None;
             state.waiting = None;
         }
     }
+}
+
+/// Asks before a write deletes comments. The dialog names the file. `None` is the file of the open
+/// item.
+fn ask_comment_loss(state: &mut AppState, file: Option<&std::path::Path>) {
+    state.comment_loss = None;
+    let detail = state.workspace.as_ref().and_then(|workspace| {
+        let file = file.or_else(|| Some(workspace.open.as_ref()?.document.path()))?;
+        let file = file
+            .strip_prefix(workspace.collection.root())
+            .unwrap_or(file);
+        Some(Message::new(
+            "tui.dialog.save_deletes_comments.file",
+            vec![("file", file.display().to_string())],
+        ))
+    });
+    let detail = detail.into_iter().collect();
+    state.dialog = Some(Dialog::with_detail(DialogKind::SaveDeletesComments, detail));
+    state.overlay = Some(Overlay::Confirmation);
 }
 
 /// Opens a confirmation dialog of the given kind.
@@ -1128,12 +1291,18 @@ fn open_dialog(state: &mut AppState, kind: DialogKind) {
     state.overlay = Some(Overlay::Confirmation);
 }
 
-/// Starts a save of the open request, unless a check stops it (FR-111). The check runs first, so
+/// Starts a save without the permissions of an earlier one.
+fn start_new_save(state: &mut AppState, result: &mut Update) -> bool {
+    state.save_options = WriteOptions::default();
+    state.collection_save_options = WriteOptions::default();
+    start_save(state, result)
+}
+
+/// Starts a save of the open item, unless a check stops it (FR-111). The check runs first, so
 /// a literal secret keeps the edits and shows the field name. It returns `true` when the save
 /// starts.
-fn start_save(state: &mut AppState, result: &mut Update, options: WriteOptions) -> bool {
+fn start_save(state: &mut AppState, result: &mut Update) -> bool {
     result.changed = true;
-    state.save_options = options;
     if state.busy {
         state.set_status(Level::Warning, Message::new("tui.error.busy", Vec::new()));
         return false;
@@ -1149,9 +1318,7 @@ fn start_save(state: &mut AppState, result: &mut Update, options: WriteOptions) 
         );
         return false;
     }
-    let tabs = registry
-        .descriptor(&open.document.model().protocol)
-        .map_or(&[][..], |descriptor| descriptor.tabs());
+    let tabs = open.document.tabs(&registry).unwrap_or_default();
     if let Some(name) = literal_secret(open, tabs, &state.redactor) {
         state.set_status(
             Level::Error,
@@ -1163,7 +1330,8 @@ fn start_save(state: &mut AppState, result: &mut Update, options: WriteOptions) 
     state.busy = true;
     result.effects.push(Effect::Save(SaveRequest {
         generation,
-        options,
+        options: state.save_options,
+        collection_options: state.collection_save_options,
     }));
     true
 }
@@ -1184,17 +1352,15 @@ fn external_edit(state: &mut AppState, result: &mut Update) {
         .as_ref()
         .and_then(|workspace| workspace.open.as_ref())
         .and_then(|open| {
-            let descriptor = registry.descriptor(&open.document.model().protocol)?;
-            let fields = open.visible_fields(descriptor.tabs());
+            let tabs = open.document.tabs(&registry)?;
+            let fields = open.visible_fields(tabs);
             let selected = fields
                 .get(open.field)
                 .copied()
                 .filter(|field| field.kind == FieldKind::MultilineText);
             // Without a selected one, the first one of the request opens, also from another tab.
             let field = selected.or_else(|| {
-                descriptor
-                    .tabs()
-                    .iter()
+                tabs.iter()
                     .flat_map(|tab| visible_fields(tab, &open.document))
                     .find(|field| field.kind == FieldKind::MultilineText)
             })?;
@@ -1231,6 +1397,7 @@ fn apply_external(
             }
             // The number of lines can be different now.
             open.list_entry = None;
+            state.token.stale = true;
             match open.write_text(path, &text) {
                 Ok(()) => state.set_status(
                     Level::Info,

@@ -1,8 +1,10 @@
 //! Collections on disk.
 
+pub mod defaults;
 pub mod document;
 mod manage;
 mod merge;
+mod prefixes;
 pub mod scan;
 pub mod write;
 
@@ -11,8 +13,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+pub use defaults::{DefaultsDocument, DefaultsOwner};
 pub use document::{Defaults, RequestDocument, WriteOutcome};
 pub use manage::{DeletePreview, file_stem};
+pub use prefixes::{PrefixDocument, prefix_key};
 pub use write::WriteOptions;
 
 use crate::error::{CoreError, FileWarning};
@@ -21,7 +25,8 @@ use crate::variables::environment::Environment;
 use crate::yaml::Node;
 use crate::yaml::parse::parse;
 use crate::yaml::schema::FileKind;
-use scan::{COLLECTION_FILE, ENVIRONMENT_DIR, FOLDER_FILE, Scanner};
+pub use scan::COLLECTION_FILE;
+use scan::{ENVIRONMENT_DIR, FOLDER_FILE, Scanner};
 
 /// The identifier of one item of one scan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -190,6 +195,13 @@ impl Collection {
         lock(&self.cache).remove(&id);
     }
 
+    /// The folders of an item, with the nearest folder first. A folder item is its own nearest
+    /// folder. The sequence is equal to the one of `folder_defaults`.
+    pub fn folders(&self, id: ItemId) -> Result<Vec<&IndexItem>, CoreError> {
+        let chain = self.chain(id)?.into_iter().rev();
+        Ok(chain.filter(|item| item.kind == ItemKind::Folder).collect())
+    }
+
     /// The tree of a file, or `None` if the file does not exist.
     fn read_tree(&self, relative: &Path) -> Result<Option<(Node, PathBuf)>, CoreError> {
         if fs::symlink_metadata(self.root.join(relative)).is_err() {
@@ -233,10 +245,8 @@ impl Collection {
     /// The defaults of the folders of an item, with the nearest folder first. A folder item
     /// is its own nearest folder.
     pub fn folder_defaults(&self, id: ItemId) -> Result<Vec<Arc<Defaults>>, CoreError> {
-        self.chain(id)?
+        self.folders(id)?
             .into_iter()
-            .rev()
-            .filter(|item| item.kind == ItemKind::Folder)
             .map(|folder| {
                 if let Some(defaults) = lock(&self.folder_defaults).get(&folder.id) {
                     return Ok(Arc::clone(defaults));

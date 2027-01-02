@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use apiman_core::auth::is_secret_parameter;
 use apiman_core::redact::Redactor;
 use apiman_core::variables::contains_token;
 use apiman_engine::registry::ExecutorRegistry;
@@ -53,7 +54,7 @@ pub fn in_diff(diff: &str, registry: &ExecutorRegistry, session: &Redactor) -> R
         };
         let (key, value) = (unquoted(key), unquoted(value));
         if key == "name" {
-            sensitive_entry = session.is_sensitive_header(value);
+            sensitive_entry = session.is_sensitive_header(value) || is_secret_parameter(value);
         }
         if !(names.contains(key) || (sensitive_entry && key == "value")) {
             continue;
@@ -74,7 +75,7 @@ fn secret_names(registry: &ExecutorRegistry) -> BTreeSet<&'static str> {
     registry
         .descriptors()
         .iter()
-        .flat_map(|descriptor| descriptor.tabs())
+        .flat_map(|descriptor| descriptor.tabs().iter().chain(descriptor.defaults_tabs()))
         .flat_map(|tab| &tab.fields)
         .filter(|field| field.secret)
         .filter_map(|field| field.payload_path.rsplit('.').next())

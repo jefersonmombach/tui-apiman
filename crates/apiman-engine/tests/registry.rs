@@ -5,7 +5,7 @@ mod support;
 use std::sync::Arc;
 
 use apiman_core::protocol::{
-    EditorHint, ExecutionContext, FieldDescriptor, FieldKind, ProtocolExecutor, ProtocolKind,
+    ExecutionContext, FieldDescriptor, FieldKind, ProtocolExecutor, ProtocolKind,
     ProtocolUiDescriptor, TabDescriptor,
 };
 use apiman_core::request::RequestModel;
@@ -42,18 +42,13 @@ fn descriptor() -> Arc<FakeDescriptor> {
         tabs: vec![TabDescriptor {
             id: "message",
             label_key: "tab.message",
-            fields: vec![FieldDescriptor {
-                payload_path: "message.data",
-                label_key: "field.data",
-                kind: FieldKind::MultilineText,
-                editor: EditorHint {
-                    content_type: "json",
-                },
-                secret: false,
-                visible_when: None,
-                clear_path: None,
-                entry_choice: None,
-            }],
+            fields: vec![FieldDescriptor::new(
+                "message.data",
+                "field.data",
+                FieldKind::MultilineText,
+                "json",
+            )],
+            authorization: false,
         }],
     })
 }
@@ -63,6 +58,7 @@ fn context() -> ExecutionContext {
         ram_limit: DEFAULT_RAM_LIMIT,
         temp_dir: None,
         collection_root: None,
+        body_limit: None,
     }
 }
 

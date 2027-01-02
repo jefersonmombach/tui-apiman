@@ -14,13 +14,15 @@ pub mod parts;
 pub mod preferences_form;
 pub mod prompt;
 pub mod response;
+pub mod sign_in;
 pub mod status_bar;
 pub mod theme;
+pub mod token;
 pub mod tree;
 
 use apiman_core::i18n::I18nCatalog;
 use ratatui::Frame;
-use ratatui::layout::Alignment;
+use ratatui::layout::{Alignment, Rect};
 use ratatui::text::Line;
 use ratatui::widgets::{Clear, Paragraph, Wrap};
 
@@ -53,19 +55,7 @@ pub fn draw(
             }
         });
     let Some(areas) = layout::split(area, tree_width) else {
-        let width = MIN_WIDTH.to_string();
-        let height = MIN_HEIGHT.to_string();
-        let message = catalog.format(
-            "tui.resize",
-            &[("width", width.as_str()), ("height", height.as_str())],
-        );
-        frame.render_widget(Clear, area);
-        frame.render_widget(
-            Paragraph::new(Line::raw(message))
-                .alignment(Alignment::Center)
-                .wrap(Wrap { trim: true }),
-            area,
-        );
+        draw_small(frame, area, state, catalog, theme, cache);
         return;
     };
 
@@ -120,7 +110,7 @@ pub fn draw(
         );
     }
     // A window covers the panels only, so the hints and the status bar are always visible.
-    let main = ratatui::layout::Rect {
+    let main = Rect {
         height: areas.hints.y - area.y,
         ..area
     };
@@ -129,13 +119,56 @@ pub fn draw(
     hints::draw(frame, areas.hints, state, catalog, theme, cache);
 }
 
+/// Draws the message for a window below the smallest size. The help and the memory indicator stay
+/// in the two last rows, and the help overlay also opens here (FR-081).
+fn draw_small(
+    frame: &mut Frame,
+    area: Rect,
+    state: &AppState,
+    catalog: &I18nCatalog,
+    theme: &Theme,
+    cache: &mut LayoutCache,
+) {
+    frame.render_widget(Clear, area);
+    let help = state.overlay == Some(Overlay::Help);
+    let mut upper = area;
+    if area.height >= 3 {
+        upper.height -= 2;
+        let row = |y| Rect {
+            y,
+            height: 1,
+            ..area
+        };
+        if !help {
+            hints::draw_help(frame, row(upper.bottom()), catalog, theme, cache);
+        }
+        status_bar::draw_small(frame, row(upper.bottom() + 1), state, theme);
+    }
+    if help {
+        help::draw(frame, upper, state.help_scroll, catalog, theme, cache);
+        return;
+    }
+    let width = MIN_WIDTH.to_string();
+    let height = MIN_HEIGHT.to_string();
+    let message = catalog.format(
+        "tui.resize",
+        &[("width", width.as_str()), ("height", height.as_str())],
+    );
+    frame.render_widget(
+        Paragraph::new(Line::raw(message))
+            .alignment(Alignment::Center)
+            .wrap(Wrap { trim: true }),
+        upper,
+    );
+}
+
 /// The title of a panel. The request panel shows the name of the open request, and a star when
 /// the request has unsaved edits (FR-013).
 fn panel_title(state: &AppState, catalog: &I18nCatalog, panel: Focus, key: &str) -> String {
     if panel == Focus::Editor
         && let Some(open) = state.workspace.as_ref().and_then(|w| w.open.as_ref())
     {
-        let name = text::line(&state.redactor, &open.document.model().name, 40);
+        let name = text::line(&state.redactor, open.document.name(), 40);
         let star = if open.modified() { " *" } else { "" };
         return format!("{name}{star}");
     }
@@ -145,7 +178,7 @@ fn panel_title(state: &AppState, catalog: &I18nCatalog, panel: Focus, key: &str)
 /// Draws the open window over the screen, if there is one.
 fn draw_overlay(
     frame: &mut Frame,
-    area: ratatui::layout::Rect,
+    area: Rect,
     state: &AppState,
     catalog: &I18nCatalog,
     theme: &Theme,
@@ -226,6 +259,11 @@ fn draw_overlay(
                 theme,
                 cache,
             );
+        }
+        Some(Overlay::SignIn) => {
+            if let Some(attempt) = &state.sign_in {
+                sign_in::draw(frame, area, state, attempt, catalog, theme, cache);
+            }
         }
         None => {}
     }
@@ -311,6 +349,25 @@ mod tests {
         let text = text_of(&buffer);
         assert!(text.contains("too small"));
         assert!(!text.contains(" Collection "));
+        assert!(text.lines().nth(22).unwrap().ends_with(" F1  Help "));
+        // Two rows have no space for the help.
+        let text = text_of(&draw_at(59, 2, &state, true));
+        assert!(text.contains("too small") && !text.contains("F1"));
+    }
+
+    #[test]
+    fn the_help_and_the_memory_use_are_visible_on_a_small_screen() {
+        let mut state = AppState::new(Preferences::default());
+        let megabytes = Some(12 * 1024 * 1024);
+        state.memory.set(megabytes, &I18nCatalog::english());
+        let text = text_of(&draw_at(20, 3, &state, true));
+        let rows: Vec<&str> = text.lines().collect();
+        assert!(rows[1].ends_with(" F1  Help "), "{text}");
+        assert!(rows[2].ends_with(" MEM 12 MB "), "{text}");
+        state.overlay = Some(Overlay::Help);
+        let text = text_of(&draw_at(40, 12, &state, true));
+        assert!(text.contains("╔ Help"), "{text}");
+        assert!(text.ends_with(" MEM 12 MB "), "{text}");
     }
 
     #[test]

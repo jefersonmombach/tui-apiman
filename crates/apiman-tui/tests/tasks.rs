@@ -78,6 +78,7 @@ fn a_rename_that_loses_comments_fails_with_its_message() {
         path: PathBuf::from("a.yml"),
         name: "B".to_owned(),
         allow_comment_loss: false,
+        collection_comment_loss: false,
     };
     assert_eq!(
         failed_key(execute(&job(&dir, operation))),
@@ -91,6 +92,7 @@ fn a_delete_of_a_missing_item_fails_with_not_found() {
     let dir = root_with(&[]);
     let operation = Operation::Delete {
         path: PathBuf::from("missing.yml"),
+        collection_comment_loss: false,
     };
     assert_eq!(
         failed_key(execute(&job(&dir, operation))),
@@ -103,6 +105,7 @@ fn a_delete_removes_the_file_and_the_index_no_longer_has_it() {
     let dir = root_with(&[("a.yml", REQUEST), ("b.yml", REQUEST)]);
     let operation = Operation::Delete {
         path: PathBuf::from("a.yml"),
+        collection_comment_loss: false,
     };
     let collection = scanned(execute(&job(&dir, operation)));
     assert!(!dir.path().join("a.yml").exists());
@@ -114,7 +117,8 @@ fn operations_name_their_task_kind() {
     assert_eq!(Operation::Scan.kind(), TaskKind::Scan);
     assert_eq!(
         Operation::Delete {
-            path: PathBuf::from("a.yml")
+            path: PathBuf::from("a.yml"),
+            collection_comment_loss: false,
         }
         .kind(),
         TaskKind::FileChange

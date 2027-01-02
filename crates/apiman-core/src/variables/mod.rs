@@ -325,6 +325,13 @@ impl VariableScopes {
         Ok(resolved)
     }
 
+    /// Replaces the tokens of one section of a file, with the rules of `resolve_request`.
+    pub fn resolve_section(&self, section: &Node, mode: ResolveMode) -> Result<Node, CoreError> {
+        let mut resolved = section.clone();
+        self.resolve_node(&mut resolved, mode)?;
+        Ok(resolved)
+    }
+
     fn resolve_node(&self, node: &mut Node, mode: ResolveMode) -> Result<(), CoreError> {
         let is_true = |node: &Node, key| node.get(key).and_then(Node::as_bool) == Some(true);
         match node {

@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::document::RequestDocument;
+use super::prefixes::{Prefixes, PreparedPrefixes, prefix_key};
 use super::scan::{COLLECTION_FILE, ENVIRONMENT_DIR, FOLDER_FILE};
 use super::write::{self, Fingerprint, WriteOptions};
 use super::{Collection, IndexItem, ItemId, ItemKind};
@@ -23,7 +24,7 @@ use crate::yaml::schema::FileKind;
 const REQUEST_EXTENSION: &str = "yml";
 
 /// The version of the OpenCollection format in a new collection file.
-const FORMAT_VERSION: &str = "1.0.0";
+pub(super) const FORMAT_VERSION: &str = "1.0.0";
 
 /// The device names of Windows. A file with one of them as its first part is not usable there.
 const RESERVED_WINDOWS: &[&str] = &[
@@ -302,11 +303,15 @@ impl Collection {
 
     /// Renames a request or a folder (R6, FR-097). The `name` field gets the exact text. The
     /// file or the directory gets the file stem of the text.
+    ///
+    /// The custom token prefixes follow the item. `collection_options` is the permission for
+    /// `opencollection.yml`, which changes only if the item or its content has a prefix.
     pub fn rename(
         &self,
         id: ItemId,
         name: &str,
         options: WriteOptions,
+        collection_options: WriteOptions,
     ) -> Result<PathBuf, CoreError> {
         let item = self.find_item(id)?.clone();
         let stem = file_stem(name)?;
@@ -329,11 +334,44 @@ impl Collection {
         }
         let source = self.checked_dir(&item.path)?;
         let target = directory.join(&new_file);
-        match item.kind {
-            ItemKind::Request => rename_request(&source, &target, name, options)?,
-            ItemKind::Folder => rename_folder(&source, &target, name)?,
+        let new_path = relative_dir.join(&new_file);
+        let (old_key, new_key) = (prefix_key(&item.path), prefix_key(&new_path));
+        // The new keys come before the rename, and the old keys go after it. A stop between the
+        // two steps thus loses no prefix.
+        let added = if old_key == new_key {
+            None
+        } else {
+            self.prepare_prefixes(|map| copy_keys(map, &old_key, &new_key), collection_options)?
+        };
+        let moved = added.is_some();
+        let add_keys = || added.map_or(Ok(()), PreparedPrefixes::persist);
+        let renamed = match item.kind {
+            ItemKind::Request => rename_request(&source, &target, name, options, add_keys),
+            ItemKind::Folder => add_keys().and_then(|()| rename_folder(&source, &target, name)),
+        };
+        if moved {
+            let unused = if renamed.is_ok() { &old_key } else { &new_key };
+            let removed = self.remove_keys(unused);
+            renamed?;
+            removed?;
+        } else {
+            renamed?;
         }
-        Ok(relative_dir.join(new_file))
+        Ok(new_path)
+    }
+
+    /// Removes the prefixes of an item and its content. The comments of the file are already
+    /// gone, because the first write had the permission for this.
+    fn remove_keys(&self, key: &str) -> Result<(), CoreError> {
+        let options = WriteOptions {
+            allow_comment_loss: true,
+            allow_overwrite: false,
+        };
+        let change = |map: &mut Prefixes| map.retain(|name, _| !belongs_to(name, key));
+        match self.prepare_prefixes(change, options)? {
+            Some(prepared) => prepared.persist(),
+            None => Ok(()),
+        }
     }
 
     /// The counts that a delete would remove (FR-098). A link counts as one file.
@@ -353,9 +391,19 @@ impl Collection {
     }
 
     /// Deletes a request or a folder with all its content (FR-098). A link is removed and its
-    /// target stays.
-    pub fn delete(&self, id: ItemId) -> Result<(), CoreError> {
+    /// target stays. The custom token prefixes of the item go too, and `collection_options` is
+    /// the permission for this change of `opencollection.yml`.
+    pub fn delete(&self, id: ItemId, collection_options: WriteOptions) -> Result<(), CoreError> {
         let item = self.find_item(id)?;
+        let key = prefix_key(&item.path);
+        let change = |map: &mut Prefixes| map.retain(|name, _| !belongs_to(name, &key));
+        // All checks come before the delete.
+        let prefixes = self.prepare_prefixes(change, collection_options)?;
+        self.delete_files(item)?;
+        prefixes.map_or(Ok(()), PreparedPrefixes::persist)
+    }
+
+    fn delete_files(&self, item: &IndexItem) -> Result<(), CoreError> {
         let path = self.root().join(&item.path);
         let metadata = fs::symlink_metadata(&path).map_err(|error| io_error(&path, error))?;
         if metadata.file_type().is_symlink() {
@@ -370,6 +418,22 @@ impl Collection {
             fs::remove_file(&checked).map_err(|error| io_error(&checked, error))
         }
     }
+}
+
+/// True when a key of the prefix map is the item or a part of its content.
+fn belongs_to(name: &str, item: &str) -> bool {
+    name.strip_prefix(item)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Adds the keys of a renamed item and its content. The old keys stay.
+fn copy_keys(map: &mut Prefixes, old: &str, new: &str) {
+    let copies: Vec<(String, String)> = map
+        .iter()
+        .filter(|(name, _)| belongs_to(name, old))
+        .map(|(name, prefix)| (format!("{new}{}", &name[old.len()..]), prefix.clone()))
+        .collect();
+    map.extend(copies);
 }
 
 /// The request files of the subtree, counted from the index.
@@ -404,12 +468,13 @@ fn count_entries(path: &Path) -> Result<(usize, usize), CoreError> {
 }
 
 /// The steps of a request rename (R6). The new file is written first, and the old one is
-/// deleted after it. A failed delete removes the new file, so the old item stays complete.
+/// deleted after it. `before_write` runs after the checks. A failed delete removes the new file, so the old item stays complete.
 fn rename_request(
     source: &Path,
     target: &Path,
     name: &str,
     options: WriteOptions,
+    before_write: impl FnOnce() -> Result<(), CoreError>,
 ) -> Result<(), CoreError> {
     let old_bytes = write::read_limited(source)?.ok_or_else(|| CoreError::NotFound {
         path: source.to_path_buf(),
@@ -426,6 +491,7 @@ fn rename_request(
     set_key(info_of(&mut tree), "name", Node::string(name));
     let new_text = emit(&tree, FileKind::Request);
     parse(&new_text, target)?;
+    before_write()?;
 
     let same_file = target.file_name().map(|n| n.to_ascii_lowercase())
         == source.file_name().map(|n| n.to_ascii_lowercase());
