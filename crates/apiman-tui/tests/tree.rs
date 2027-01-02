@@ -27,22 +27,49 @@ fn sample() -> (tempfile::TempDir, Collection) {
 fn folders_show_their_children_only_when_open() {
     let (_dir, collection) = sample();
     let mut tree = TreeState::new(collection.items());
-    assert_eq!(tree.rows.len(), 2);
+    assert_eq!(tree.rows.len(), 3);
     assert!(tree.set_open(&PathBuf::from("users"), true));
     tree.rebuild(collection.items());
-    assert_eq!(tree.rows.len(), 3);
+    assert_eq!(tree.rows.len(), 4);
     let child = tree
         .rows
         .iter()
         .find(|row| row.path.as_path() == Path::new("users/a.yml"))
         .unwrap();
-    assert_eq!(child.depth, 1);
+    assert_eq!(child.depth, 2);
     let folder = tree
         .rows
         .iter()
         .find(|row| row.path.as_path() == Path::new("users"))
         .unwrap();
     assert!(folder.open);
+}
+
+#[test]
+fn the_root_is_the_first_row_and_never_closes() {
+    let (_dir, collection) = sample();
+    let mut tree = TreeState::new(collection.items());
+    assert!(tree.rows[0].is_root() && tree.rows[0].open);
+    assert!(!tree.set_open(&PathBuf::new(), false));
+    tree.rebuild(collection.items());
+    assert_eq!(tree.rows.len(), 3);
+}
+
+#[test]
+fn a_request_at_the_start_is_selected_first() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.yml"), REQUEST).unwrap();
+    let collection = Collection::scan(dir.path(), &PathAccess::default()).unwrap();
+    let tree = TreeState::new(collection.items());
+    assert_eq!(tree.selected, Some(PathBuf::from("a.yml")));
+}
+
+#[test]
+fn a_collection_without_items_has_no_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let collection = Collection::scan(dir.path(), &PathAccess::default()).unwrap();
+    let tree = TreeState::new(collection.items());
+    assert!(tree.rows.is_empty() && tree.selected.is_none());
 }
 
 #[test]
@@ -57,11 +84,11 @@ fn the_selection_moves_and_stops_at_the_ends() {
     let (_dir, collection) = sample();
     let mut tree = TreeState::new(collection.items());
     tree.move_by(5);
-    assert_eq!(tree.selected_index(), Some(1));
+    assert_eq!(tree.selected_index(), Some(2));
     tree.move_by(-9);
     assert_eq!(tree.selected_index(), Some(0));
     tree.end();
-    assert_eq!(tree.selected_index(), Some(1));
+    assert_eq!(tree.selected_index(), Some(2));
     tree.home();
     assert_eq!(tree.selected_index(), Some(0));
 }
@@ -94,7 +121,7 @@ fn the_expanded_folders_survive_a_rebuild() {
     tree.set_open(&PathBuf::from("users"), true);
     tree.rebuild(collection.items());
     tree.rebuild(collection.items());
-    assert_eq!(tree.rows.len(), 3);
+    assert_eq!(tree.rows.len(), 4);
 }
 
 mod keys {
@@ -229,13 +256,13 @@ fn a_find_opens_the_folders_of_a_hidden_item_and_closes_them_for_another_text() 
     let collection = Collection::scan(dir.path(), &PathAccess::default()).unwrap();
     let items = collection.items();
     let mut tree = TreeState::new(items);
-    assert_eq!(tree.rows.len(), 2);
+    assert_eq!(tree.rows.len(), 3);
     tree.select_matching(items, "create");
     let hidden = Path::new("users/admin/new.yml");
     assert_eq!(tree.selected.as_deref(), Some(hidden));
-    assert_eq!(tree.selected_row().unwrap().depth, 2);
+    assert_eq!(tree.selected_row().unwrap().depth, 3);
     // A visible row comes first, and the folders close again.
     tree.select_matching(items, "sea");
     assert_eq!(tree.selected.as_deref(), Some(Path::new("root.yml")));
-    assert_eq!(tree.rows.len(), 2);
+    assert_eq!(tree.rows.len(), 3);
 }

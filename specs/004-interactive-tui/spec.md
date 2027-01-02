@@ -98,6 +98,9 @@ These terms have one meaning in this document:
   work? → A: It opens a list of all values, and the user selects one (FR-119).
 - Q: Can users create a collection in the workspace? The first scope did not include it. → A: Yes. Users type the folder
   of the new collection. A folder that has requests but no `opencollection.yml` file can also become one (FR-120).
+- Q: A collection with only folders at its root gives no way to create an item in the root, because a folder is always
+  selected. How can users select the root? → A: The first row of the tree is the root, with the name of the collection
+  (FR-095, FR-096).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -555,7 +558,8 @@ Create, rename, and delete:
 - **FR-095**: Users MUST be able to create a request in the collection or in a folder. They MUST be able to select one
   of the enabled protocols. The new request MUST be the last item of its folder. There is one exception. If a different
   item of the folder has no sequence number, the new request MUST also have none. Its file name then selects its
-  position. A create MUST NOT change other request files.
+  position. A create MUST NOT change other request files. The first row of the tree MUST be the collection root, so that
+  users can select it also when it contains only folders.
 - **FR-096**: Users MUST be able to create a folder in the collection or in a different folder.
 - **FR-120**: Users MUST be able to create a collection from a folder path, also when no collection is open. A folder
   that does not exist MUST be created. A folder that exists MUST keep all its files. The name of the folder MUST become

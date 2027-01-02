@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use apiman_core::collection::{Collection, PathAccess};
 use apiman_core::yaml::Node;
+use apiman_engine::options::RunTarget;
 use apiman_engine::report::StepStatus;
 use apiman_tui::app::responses::BodyState;
 use apiman_tui::app::{Action, AppState, Effect, TaskKind, Workspace, update};
@@ -299,6 +300,8 @@ fn the_results_of_a_folder_run_appear_one_at_a_time() {
     let mut screen = Screen::new(120, 30, state);
     screen.live(async |user| {
         user.sees("users").await;
+        // The root is selected at the start, and the folder is the row below it.
+        user.key(KeyCode::Down);
         user.key(KeyCode::F(6));
         for count in 0..3 {
             user.sees(&format!("Run: {count} of 3")).await;
@@ -426,4 +429,19 @@ fn each_change_during_a_run_shows_a_notice_and_changes_nothing() {
     }
     assert!(dir.path().join("a.yml").is_file());
     drive(&mut state, run, None);
+}
+
+#[test]
+fn the_row_of_the_root_runs_the_whole_collection() {
+    let (_dir, mut state) = requests(&[("users/a.yml", "fast"), ("z.yml", "fast")]);
+    let tree = &state.workspace.as_ref().unwrap().tree;
+    assert!(tree.selected_row().unwrap().is_root());
+    let effects = update(&mut state, Action::Run).effects;
+    let [Effect::Run(start)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    assert!(matches!(
+        start.take().unwrap().target,
+        RunTarget::Collection
+    ));
 }

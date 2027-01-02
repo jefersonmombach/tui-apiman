@@ -86,7 +86,7 @@ fn wheel_down(column: u16, row: u16) -> MouseEvent {
 fn a_click_on_a_request_in_the_tree_opens_it() {
     let (_dir, mut state) = state_with(&[("a.yml", "fast"), ("b.yml", "fast")]);
     let cache = draw(&state);
-    let at = point_of(&cache, HitTarget::TreeRow(0));
+    let at = point_of(&cache, HitTarget::TreeRow(1));
     let action = mouse::action(click(at.0, at.1), &state, &cache).expect("the click has an action");
     let effects = update(&mut state, action).effects;
     assert!(

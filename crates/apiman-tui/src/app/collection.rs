@@ -88,7 +88,8 @@ pub fn after_scan(state: &mut AppState, result: &mut Update, previous_root: Opti
         result.changed = true;
         return;
     }
-    if !edited {
+    // A new request opens already, and it replaces the open one.
+    if !edited && !state.busy {
         let inner = update(state, again);
         result.effects.extend(inner.effects);
     }

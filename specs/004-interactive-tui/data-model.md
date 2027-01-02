@@ -84,7 +84,7 @@ input, or confirmation.
 
 | Field | Type | Rule |
 |-------|------|------|
-| `rows` | list of visible items | It changes only when a folder opens or closes, or after a scan. |
+| `rows` | list of visible items | The first row is the root, with an empty path. It changes only when a folder opens or closes, or after a scan. |
 | `expanded` | set of relative paths | It stays after a reload. |
 | `selected` | optional relative path | If the item disappears, the nearest item above it is selected. |
 | `offset`, `width`, `visible` | numbers and a flag | FR-006 |
