@@ -57,7 +57,7 @@ These terms have one meaning in this document:
 - Inheritance between environments and external secret managers
 - Duplication, import, and export of environments
 - Encryption of the secret file
-- Changes to the headless run command
+- Changes to the headless run command, except for a missing own secret file (FR-059)
 - Synchronization of environments between computers
 
 ## Clarifications
@@ -74,6 +74,10 @@ These terms have one meaning in this document:
   window above the workspace. The open request stays as it is, also with unsaved edits (FR-056, FR-057).
 - Q: What happens to the secret file when the user deletes its environment? → A: The permission dialog asks. The default
   deletes only the environment. The other choice also deletes the own secret file (FR-005, FR-058).
+- Q: What happens when the own secret file of an environment does not exist, for example after a clone or in CI? → A: It
+  counts as an empty file, also in the headless run. This changes FR-118 of feature 001 (FR-059).
+- Q: Which additions from the technical plan apply? → A: All of them. They are in FR-006, FR-021, FR-055, FR-060,
+  FR-061, and in the edge cases.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -158,6 +162,8 @@ in each collection file, in the log, and on each screen.
    offers to correct `.gitignore`. Without this permission, it writes no value.
 8. **Given** the environments `dev` and `prod` from the workspace, **When** the user changes the secret of `dev`,
    **Then** the value in `prod` does not change.
+9. **Given** a clone without the secret file of `dev`, **When** the user sends a request that uses only plain variables,
+   **Then** the send works. A request that uses a secret variable fails, and the error shows the name of the variable.
 
 ---
 
@@ -214,7 +220,8 @@ files and the status bar.
 - **Folder without a collection file**: Users can also create environments there. The workspace creates no collection
   file.
 - **No `environments` directory**: The first new environment creates it.
-- **Name with a path separator, a control character, or only spaces**: The workspace shows a translated error.
+- **Name that is not permitted, for example with a path separator or only spaces**: The workspace shows a translated
+  error. It does not change the typed name automatically.
 - **Two names that differ only in uppercase and lowercase**: The workspace refuses the second name, because some systems
   cannot keep both files.
 - **Damaged environment file**: The selector shows the error mark. The user can rename and delete the file, but the
@@ -223,7 +230,9 @@ files and the status bar.
   the newer content without permission.
 - **Save that deletes comments**: The workspace asks for permission, as a save of a request does.
 - **Value with variants**: The editor shows the selected value and keeps all variants. Users cannot change this value
-  there.
+  there, and they cannot mark this variable as secret.
+- **Secret value with a variable, for example `{{host}}`**: The application uses the text as it is. The workspace shows
+  a notice, because it does not replace the variable.
 - **Unknown fields, certificates, and unsupported options**: A save keeps them unchanged.
 - **Environment from a start option with a path outside the collection**: The editor does not change this file. The
   workspace does not remember it.
@@ -231,8 +240,9 @@ files and the status bar.
   the variable, and the workspace shows a warning.
 - **Two environments from a different tool with the same secret file**: They share the values with equal names. The
   editor tells this before the save.
-- **Secret file that does not exist, for example after a Git clone**: The workspace shows a translated message with the
-  file name and offers to create the file. It does not use the values of a different file.
+- **Secret file that does not exist, for example after a Git clone**: The file counts as empty (FR-059). If the
+  environment has an enabled secret variable, the workspace shows a translated message with the file name. It offers to
+  create the file. It does not use the values of a different file.
 - **New environment whose own secret file already exists**: The environment uses this file with its old values. The
   workspace tells this to the user.
 - **Removed or renamed secret variable**: The old entry stays in the secret file, because requests can also use it. A
@@ -265,7 +275,8 @@ Create, rename, and delete:
 - **FR-058**: The dialog MUST also offer to delete the own secret file. It MUST tell that these values cannot come back.
   It MUST NOT offer this choice if a different environment uses the file.
 - **FR-006**: A name MUST NOT be empty, contain a path separator, or contain a control character. A name MUST be unique
-  in the collection, without regard to uppercase and lowercase.
+  in the collection, without regard to uppercase and lowercase. The workspace MUST also refuse each name that a file
+  cannot have on Linux, macOS, or Windows, for example `CON` or a name with `:`.
 - **FR-007**: Create and rename MUST NOT overwrite an existing file.
 - **FR-008**: These actions MUST NOT change files outside the collection. This rule also applies to links.
 - **FR-009**: The environment selector MUST show how to create an environment. If the collection has none, it MUST also
@@ -296,7 +307,7 @@ Secret variables:
 - **FR-019**: Users MUST be able to mark a variable as secret and to remove this mark.
 - **FR-020**: The workspace MUST NOT write a secret value to an environment file or to a different OpenCollection file.
 - **FR-021**: When users mark a plain variable as secret, the next save MUST move its value from the environment file to
-  the secret file.
+  the secret file. A variable with variants MUST NOT get the mark.
 - **FR-022**: When users remove the secret mark, the value MUST become empty. The workspace MUST NOT copy the secret
   value to the environment file.
 - **FR-023**: Users MUST be able to type a secret value in the environment editor. A save MUST write it to the secret
@@ -316,7 +327,12 @@ Secret variables:
   `.env.<environment>`. The environment file MUST name this file. The create MUST NOT change an existing secret file.
 - **FR-054**: While an environment with its own secret file is active, the application does not read the common file
   `.env`. The editor MUST show the name of the secret file that applies.
-- **FR-055**: A rename MUST also rename the own secret file, if no other environment uses it.
+- **FR-055**: A rename MUST also rename the own secret file, if no other environment uses it. If this file contains a
+  value, the rules FR-046 to FR-049 MUST also apply to its new name.
+- **FR-059**: If the own secret file of an environment does not exist, the application MUST use it as an empty file.
+  This rule also applies to the headless run. A different missing secret file MUST give an error, as in feature 001.
+- **FR-060**: If a secret value contains a variable, the workspace MUST tell the user that it does not replace this
+  variable.
 - **FR-052**: An environment from a different tool keeps its secret file. If a different environment uses the same entry
   of this file, the editor MUST tell this before the save.
 - **FR-024**: The editor MUST mask secret values. The action that shows secrets in the request editor MUST also work
@@ -349,6 +365,8 @@ Operation:
 - **FR-038**: Users MUST be able to do each task of this feature with only the keyboard. They MUST also be able to do
   each task with only the mouse, except for typed text.
 - **FR-039**: A click on the environment name in the status bar MUST open the environment selector.
+- **FR-061**: The first click on a row of the selector MUST only select this row. A click on the selected row MUST make
+  its environment active.
 - **FR-040**: The key hints and the help MUST show the keys of the selector and of the editor.
 - **FR-041**: During a run, the workspace MUST NOT create, change, rename, or delete an environment. During a pull, the
   same rule applies. It MUST show a notice.
@@ -401,6 +419,7 @@ Operation:
 
 ### Dependencies
 
+- This feature changes FR-118 of feature 001 for a missing own secret file (FR-059).
 - Feature 001 supplies the environment files, the secret file, the masks, and the safe writes. It has no function that
   writes an environment file or a secret file. This feature needs these additions.
 - Feature 003 supplies the Git status. It has no check for ignored files. This feature needs this addition.

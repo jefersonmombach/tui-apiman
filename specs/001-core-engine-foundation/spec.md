@@ -46,7 +46,7 @@ requests.
 - Q: Should the resolver support `{{process.env.NAME}}`? → A: Yes. It uses the `.env` value of `NAME`. FR-093 controls access to the process environment.
 - Q: Does a request without the `auth` field inherit authentication? → A: No. Only `auth: inherit` inherits. A request without `auth` sends no credentials.
 - Q: Which `.env` file applies when no environment supplies `dotEnvFilePath`? → A: The `.env` file in the collection root directory applies, if it exists. If it does not exist, the run continues without `.env` values.
-- Q: How does the loader use a `dotEnvFilePath` value? → A: A relative path starts at the collection root directory. A missing file gives a structured not-found error, because the user selected that file.
+- Q: How does the loader use a `dotEnvFilePath` value? → A: A relative path starts at the collection root directory. A missing file gives a structured not-found error, because the user selected that file. Changed on 2027-01-01 by feature 007: see the exception in FR-118.
 - Q: Can a collection read a process environment variable when it declares the name with `secret: true`? → A: Only if the caller also permits that name. A hostile collection can contain its own environment files, so the flag alone gives no protection.
 - Q: Does the redactor mask caller overrides? → A: Yes. It always masks an override for a variable with the `secret: true` flag. It masks other override values of 6 or more characters.
 - Q: Which timeout applies when only the run has a timeout? → A: The run timeout applies. The default of 30 seconds applies only when the request and the run have no timeout.
@@ -492,7 +492,8 @@ Clarified behavior:
   MUST use the `.env` file in the collection root directory. A missing default file MUST NOT cause an error.
 - **FR-118**: `apiman-core` MUST resolve a relative `dotEnvFilePath` from the collection root directory. If that
   file does not exist, `apiman-core` MUST return a structured not-found `CoreError`. FR-088 also applies to
-  this path.
+  this path. Exception from feature 007 (FR-059): a missing file with the name `.env.<environment>` in the collection
+  root directory counts as an empty file. `<environment>` is the name of the active environment.
 - **FR-119**: The redactor MUST also mask the percent-encoded form and the escaped JSON form of each secret
   value.
 - **FR-120**: The writer MUST NOT add or change the value of a variable with the `secret: true` flag in a file.

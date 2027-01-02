@@ -96,8 +96,8 @@ A capture comes from an action with type `set-variable`, phase `after-response`,
 - `Environment` contains `name`, a list of `Variable`, and an optional `.env` path.
 - Without a `.env` path or an active environment, the `.env` file in the collection root directory applies.
   If this default file does not exist, the `.env` scope is empty (FR-117).
-- A relative `.env` path starts at the collection root directory. A missing file gives `CoreError::NotFound`
-  (FR-118).
+- A relative `.env` path starts at the collection root directory. A missing file gives `CoreError::NotFound`.
+  A missing file with the name `.env.<environment>` in this directory counts as empty (FR-118).
 - A disabled variable is not visible to the resolver.
 
 The resolver uses the first value in this order:
