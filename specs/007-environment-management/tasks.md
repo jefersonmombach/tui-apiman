@@ -53,7 +53,7 @@ checkpoint.
 
 **Purpose**: Create the module files. No behavior changes.
 
-- [ ] T001 Create the new module files of the plan tree in `specs/007-environment-management/plan.md`. Each file has one module comment. Declare these modules:
+- [X] T001 Create the new module files of the plan tree in `specs/007-environment-management/plan.md`. Each file has one module comment. Declare these modules:
   - `crates/apiman-core/src/collection/environments.rs`, `crates/apiman-core/src/collection/environment_document.rs`, and `crates/apiman-core/src/git/secret_file.rs`
   - `crates/apiman-tui/src/remembered.rs`, `app/environment.rs`, `app/environment_editor.rs`, and `render/environment_editor.rs`
 
@@ -67,18 +67,18 @@ checkpoint.
 
 **⚠️ CRITICAL**: T006 must come before the first create. Without it, a clone of a new environment cannot run.
 
-- [ ] T002 Add the errors of "New errors" in `core-environments.md` to `crates/apiman-core/src/error.rs` and to the three catalogs. Each error has its key and its arguments in `CoreError::KEYS`.
-- [ ] T003 [P] Add `prepare_private` to `crates/apiman-core/src/collection/write.rs` (R4, FR-050). A new file gets the mode `0600` on Unix. An existing file keeps its mode. Test both cases in the same file.
-- [ ] T004 [P] Add `environment_name` to `crates/apiman-core/src/collection/environments.rs` (R2, FR-006). Move the shared file name rules out of `file_stem` in `crates/apiman-core/src/collection/manage.rs`. `file_stem` keeps its results. Names such as `environments` and `folder` are valid for an environment.
-- [ ] T005 [P] Implement `EnvironmentDocument` in `crates/apiman-core/src/collection/environment_document.rs` (R1, FR-010 to FR-012). Follow `EnvironmentDocument.name`, `EnvironmentDocument.path`, `EnvironmentDocument.tree`, `EnvironmentDocument.saved_tree`, and `EnvironmentDocument.fingerprint` in `data-model.md`.
+- [X] T002 Add the errors of "New errors" in `core-environments.md` to `crates/apiman-core/src/error.rs` and to the three catalogs. Each error has its key and its arguments in `CoreError::KEYS`.
+- [X] T003 [P] Add `prepare_private` to `crates/apiman-core/src/collection/write.rs` (R4, FR-050). A new file gets the mode `0600` on Unix. An existing file keeps its mode. Test both cases in the same file.
+- [X] T004 [P] Add `environment_name` to `crates/apiman-core/src/collection/environments.rs` (R2, FR-006). Move the shared file name rules out of `file_stem` in `crates/apiman-core/src/collection/manage.rs`. `file_stem` keeps its results. Names such as `environments` and `folder` are valid for an environment.
+- [X] T005 [P] Implement `EnvironmentDocument` in `crates/apiman-core/src/collection/environment_document.rs` (R1, FR-010 to FR-012). Follow `EnvironmentDocument.name`, `EnvironmentDocument.path`, `EnvironmentDocument.tree`, `EnvironmentDocument.saved_tree`, and `EnvironmentDocument.fingerprint` in `data-model.md`.
   - Return `EnvironmentVariable.name`, `EnvironmentVariable.value`, `EnvironmentVariable.secret`, `EnvironmentVariable.disabled`, and `EnvironmentVariable.has_variants` of `data-model.md` in the sequence of the file.
   - Implement the plain edits of "Edits of a variable": add, rename, value, disable, and remove. The secret mark comes in T030.
   - An empty file becomes a mapping with `name`. A value with variants gives `VariableHasVariants`.
-- [ ] T006 [P] Add the rule for a missing own secret file to `load_dotenv` in `crates/apiman-core/src/variables/dotenv.rs` (R9, FR-054, FR-059, "Missing secret file" in `files.md`). Extend `crates/apiman-core/tests/variables.rs` with each row of this table. Add a run without the file to `crates/apiman-cli/tests/run.rs`:
+- [X] T006 [P] Add the rule for a missing own secret file to `load_dotenv` in `crates/apiman-core/src/variables/dotenv.rs` (R9, FR-054, FR-059, "Missing secret file" in `files.md`). Extend `crates/apiman-core/tests/variables.rs` with each row of this table. Add a run without the file to `crates/apiman-cli/tests/run.rs`:
   - A request with only plain variables works. The file `.env` has no effect.
   - A request with a missing secret fails, and the error contains the name of the variable.
   - The headless run reads no remembered environment (FR-037). The test first writes an `environments.yml` of "Remembered environments" in `files.md` to a temporary state directory. This file names the collection and an existing environment.
-- [ ] T007 Implement `environment_entries` and `open_environment` in `crates/apiman-core/src/collection/environments.rs`. Depends on T004 and T005.
+- [X] T007 Implement `environment_entries` and `open_environment` in `crates/apiman-core/src/collection/environments.rs`. Depends on T004 and T005.
   - Follow `EnvironmentEntry.name` and `EnvironmentEntry.state` in `data-model.md`.
   - Follow `EnvironmentSummary.variables`, `EnvironmentSummary.has_secrets`, `EnvironmentSummary.secret_file`, `EnvironmentSummary.own_secret_file`, `EnvironmentSummary.secret_file_exists`, and `EnvironmentSummary.secret_file_shared` in `data-model.md`.
   - A damaged file gives the state `Damaged` and no error. A link to a file outside the collection gives `OutsideCollection` on open (FR-008).
@@ -100,8 +100,8 @@ refused keys in the selector.
 **Independent Test**: Open a collection without environments. Create the environment `dev` with the variable `host`.
 Send a request that uses `{{host}}`, and examine the address that the server receives.
 
-- [ ] T010 [US1] Implement `create_environment` in `crates/apiman-core/src/collection/environments.rs` (R8, FR-001, FR-007, FR-008, FR-053, "New environment" in `files.md`). Write the secret file first with `prepare_private`. Keep an existing one, and return this fact. Create the directory `environments` if it is missing. Depends on T003 and T007.
-- [ ] T011 [US1] Implement `save_environment` for plain variables in the same file (R7, FR-012, FR-013, FR-017). Add `EnvironmentWriteOptions` with `EnvironmentWriteOptions.file` of `data-model.md`. Do the checks of "Validation" in `data-model.md` before the write. Until T031, each secret value in the environment file gives `LiteralSecret`, and the save writes no file (FR-020). Depends on T007.
+- [X] T010 [US1] Implement `create_environment` in `crates/apiman-core/src/collection/environments.rs` (R8, FR-001, FR-007, FR-008, FR-053, "New environment" in `files.md`). Write the secret file first with `prepare_private`. Keep an existing one, and return this fact. Create the directory `environments` if it is missing. Depends on T003 and T007.
+- [X] T011 [US1] Implement `save_environment` for plain variables in the same file (R7, FR-012, FR-013, FR-017). Add `EnvironmentWriteOptions` with `EnvironmentWriteOptions.file` of `data-model.md`. Do the checks of "Validation" in `data-model.md` before the write. Until T031, each secret value in the environment file gives `LiteralSecret`, and the save writes no file (FR-020). Depends on T007.
 - [ ] T012 [US1] Add the operations and the events for list, create, open, and save to `crates/apiman-tui/src/tasks/mod.rs` and `crates/apiman-tui/src/tasks/files.rs`. The list event contains entries and not only names. Use the operation names of "Log" in `workspace-ui.md` (FR-028). Depends on T010 and T011.
 - [ ] T013 [US1] Implement the state of the editor in `crates/apiman-tui/src/app/environment_editor.rs` (R11, FR-011, FR-014, FR-056). Depends on T009 and T012.
   - Follow `EnvironmentEditor.document`, `EnvironmentEditor.rows`, `EnvironmentEditor.secret_file`, `EnvironmentEditor.cursor`, `EnvironmentEditor.part`, `EnvironmentEditor.input`, `EnvironmentEditor.options`, and `EnvironmentEditor.modified` in `data-model.md`.
@@ -118,7 +118,7 @@ Send a request that uses `{{host}}`, and examine the address that the server rec
   - The first click selects a row, and a click on the selected row makes it active (FR-061). Draw only the visible rows (FR-043).
   - A run, a pull, and a token action still refuse the selector with a notice (FR-041).
 - [ ] T017 [US1] Add the create prompt to `crates/apiman-tui/src/app/environment.rs`, and use `NameDraft` of `crates/apiman-tui/src/app/manage.rs` (FR-001, FR-002). An error keeps the typed name. After the create, clear the session, make the environment active, and open the editor. Show `tui.notice.environment_created`, or `tui.notice.secret_file_reused` for an existing secret file. Depends on T016.
-- [ ] T018 [P] [US1] Write `crates/apiman-core/tests/environments.rs`. Depends on T010 and T011.
+- [X] T018 [P] [US1] Write `crates/apiman-core/tests/environments.rs`. Depends on T010 and T011.
   - Create, save, and read again. Each file is valid in the official schema.
   - Names of R2, equal names with different letter case, a damaged file, a missing directory, and a collection without `opencollection.yml`.
   - An existing file never changes. A link in `environments` to a directory or a file outside the collection gives an error.
@@ -142,7 +142,7 @@ not know. Change one value, save, and compare the file with its old content.
   - Each permission stays in `EnvironmentEditor.options` until the save ends.
   - `Ctrl+Q` asks about the environment first and about the request second. A cancel stops the exit.
 - [ ] T022 [US2] Add the buttons and the click targets of the editor to `crates/apiman-tui/src/render/environment_editor.rs`, `render/layout.rs`, and `input/mouse.rs` ("Mouse" in `workspace-ui.md`, FR-038). Depends on T020.
-- [ ] T023 [P] [US2] Extend `crates/apiman-core/tests/environments.rs` with the edits. For a set of files in the stable form, a new value changes only the lines of this variable (SC-005, R16). Unknown fields, certificates, `extends`, typed values, variants, and descriptions stay. Test also an edit with a rename and a new value together.
+- [X] T023 [P] [US2] Extend `crates/apiman-core/tests/environments.rs` with the edits. For a set of files in the stable form, a new value changes only the lines of this variable (SC-005, R16). Unknown fields, certificates, `extends`, typed values, variants, and descriptions stay. Test also an edit with a rename and a new value together.
 - [ ] T024 [US2] Extend `crates/apiman-tui/tests/environments.rs` with the acceptance scenarios of User Story 2. Test each answer of each dialog, and a file that changes between the open and the save. A save of the active environment keeps the captured values and the cookies, and the next send uses the new value (FR-015). Depends on T021 and T022.
 
 **Checkpoint**: User Stories 1 and 2 work with plain variables.
@@ -156,16 +156,16 @@ not know. Change one value, save, and compare the file with its old content.
 **Independent Test**: Create a secret variable with a known value and send a request that uses it. Search for the value
 in each collection file, in the log, and on each screen.
 
-- [ ] T025 [P] [US3] Implement `DotenvDocument` in `crates/apiman-core/src/variables/dotenv.rs` (R4, FR-050, "Secret file" in `files.md`). Follow `DotenvDocument.text` and `DotenvDocument.fingerprint` in `data-model.md`. An unsupported name gives `SecretNameNotSupported`.
-- [ ] T026 [US3] Write `crates/apiman-core/tests/secret_file.rs`. Test each value of the list in R4, `export`, comments at the end of a line, repeated names, and a missing last line end. Test also `CRLF`, a byte order mark, the size limit, and the file mode. Depends on T025.
-- [ ] T027 [P] [US3] Implement `secret_file_state` in `crates/apiman-core/src/git/secret_file.rs` with all values of `SecretFileState` in `data-model.md` (R5, FR-046, FR-048, FR-049). Do not use translated output of Git. A missing file uses its parent directory.
-- [ ] T028 [US3] Add the change of `.gitignore` to `crates/apiman-core/src/collection/environments.rs` (R6, FR-047, "Git rules for a secret value" in `files.md`). Write the exact line with its escapes, and do the check again. Refuse a link to a file outside the collection. Depends on T027.
-- [ ] T029 [US3] Write `crates/apiman-core/tests/secret_git.rs` with real repositories (SC-010). Depends on T027 and T028.
+- [X] T025 [P] [US3] Implement `DotenvDocument` in `crates/apiman-core/src/variables/dotenv.rs` (R4, FR-050, "Secret file" in `files.md`). Follow `DotenvDocument.text` and `DotenvDocument.fingerprint` in `data-model.md`. An unsupported name gives `SecretNameNotSupported`.
+- [X] T026 [US3] Write `crates/apiman-core/tests/secret_file.rs`. Test each value of the list in R4, `export`, comments at the end of a line, repeated names, and a missing last line end. Test also `CRLF`, a byte order mark, the size limit, and the file mode. Depends on T025.
+- [X] T027 [P] [US3] Implement `secret_file_state` in `crates/apiman-core/src/git/secret_file.rs` with all values of `SecretFileState` in `data-model.md` (R5, FR-046, FR-048, FR-049). Do not use translated output of Git. A missing file uses its parent directory.
+- [X] T028 [US3] Add the change of `.gitignore` to `crates/apiman-core/src/collection/environments.rs` (R6, FR-047, "Git rules for a secret value" in `files.md`). Write the exact line with its escapes, and do the check again. Refuse a link to a file outside the collection. Depends on T027.
+- [X] T029 [US3] Write `crates/apiman-core/tests/secret_git.rs` with real repositories (SC-010). Depends on T027 and T028.
   - Test each row of "Git rules for a secret value" in `files.md`. Include a collection in a subdirectory, a lower `.gitignore` that cancels the line, and names with special characters.
   - Test a link, a repository without a commit, and a system without the `git` program.
   - After each permitted write, `git add --all` does not add the secret value.
-- [ ] T030 [US3] Add `mark_secret`, `unmark_secret`, and `credential_names` to `crates/apiman-core/src/collection/environment_document.rs` (R3, FR-019 to FR-022, FR-026, "Secret mark" in `files.md`). Use `is_secret_parameter` for the credential names. Each form is valid in the official schema.
-- [ ] T031 [US3] Extend `save_environment` in `crates/apiman-core/src/collection/environments.rs` with secret values, and add `create_secret_file` (R7, FR-020, FR-023, FR-051). Depends on T025, T028, T029, and T030.
+- [X] T030 [US3] Add `mark_secret`, `unmark_secret`, and `credential_names` to `crates/apiman-core/src/collection/environment_document.rs` (R3, FR-019 to FR-022, FR-026, "Secret mark" in `files.md`). Use `is_secret_parameter` for the credential names. Each form is valid in the official schema.
+- [X] T031 [US3] Extend `save_environment` in `crates/apiman-core/src/collection/environments.rs` with secret values, and add `create_secret_file` (R7, FR-020, FR-023, FR-051). Depends on T025, T028, T029, and T030.
   - Follow `SecretChange.name`, `SecretChange.value`, `SecretChange.replace`, and `EnvironmentWriteOptions.add_to_gitignore` in `data-model.md`.
   - Move each secret value that is already in the environment file (R17, FR-020). A value that cannot move gives `LiteralSecret`.
   - All checks come before the first write. The secret file uses `PathAccess`.
@@ -217,12 +217,12 @@ files and the status bar.
 This story needs User Stories 3 and 4, because it changes the secret file and the remembered name.
 
 - [ ] T043 [P] [US5] Implement `RunSession::rename_environment` in `crates/apiman-engine/src/session.rs` and `crates/apiman-engine/src/oauth2/store.rs` (R13, FR-035). Extend `crates/apiman-engine/tests/oauth2.rs`. After a rename, a request uses the stored token without a new token call.
-- [ ] T044 [P] [US5] Implement `rename_environment` in `crates/apiman-core/src/collection/environments.rs` (R8, R17, FR-003, FR-007, FR-020, FR-055, "Rename" in `files.md`). Extend `crates/apiman-core/tests/environments.rs` and `crates/apiman-core/tests/secret_git.rs`.
+- [X] T044 [P] [US5] Implement `rename_environment` in `crates/apiman-core/src/collection/environments.rs` (R8, R17, FR-003, FR-007, FR-020, FR-055, "Rename" in `files.md`). Extend `crates/apiman-core/tests/environments.rs` and `crates/apiman-core/tests/secret_git.rs`.
   - Test each row of "Rename" in `files.md`. After a rename without the own secret file, `load_dotenv` gives no error.
   - Test an existing new secret file, a damaged file, and a change of only the letter case. An environment file with a secret value gives `LiteralSecret` and no change.
   - Test an error after each step. No secret value is lost.
   - The Git rules apply to the new name of a secret file with a value (SC-010).
-- [ ] T045 [US5] Implement `delete_environment` in `crates/apiman-core/src/collection/environments.rs` (R8, FR-004, FR-058). Extend `crates/apiman-core/tests/environments.rs`. A shared file, a different file, and a link target outside the collection never disappear. Depends on T044.
+- [X] T045 [US5] Implement `delete_environment` in `crates/apiman-core/src/collection/environments.rs` (R8, FR-004, FR-058). Extend `crates/apiman-core/tests/environments.rs`. A shared file, a different file, and a link target outside the collection never disappear. Depends on T044.
 - [ ] T046 [US5] Add the rename to `crates/apiman-tui/src/app/environment.rs`, `tasks/files.rs`, and `render/environment.rs` (FR-003, FR-034, FR-035). Use the name prompt and the Git dialogs of T034. Keep the session of the active environment, and change the remembered name. Show `tui.notice.environment_renamed`. Depends on T043 and T044.
 - [ ] T047 [US5] Add the delete and its dialog to `crates/apiman-tui/src/app/environment.rs`, `app/dialog.rs`, and `render/environment.rs` (FR-004, FR-005, FR-034, FR-035, FR-058). Show the second choice only if `data-model.md` permits it with `EnvironmentSummary.own_secret_file` and `EnvironmentSummary.secret_file_shared`. A delete of the active environment clears the session. Show `tui.notice.environment_deleted`. Depends on T045 and T046.
 - [ ] T048 [US5] Extend `crates/apiman-tui/tests/environments.rs` with the acceptance scenarios of User Story 5. Test also the row "no env", a damaged file, and a remembered name of a different environment. The dialog for a missing secret file also opens for a remembered environment at the start and after a change of the collection. Depends on T047.

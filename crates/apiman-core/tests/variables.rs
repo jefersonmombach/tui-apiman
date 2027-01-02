@@ -269,3 +269,32 @@ fn loads_the_selected_dotenv_file() {
     let error = load(&access, None).unwrap_err();
     assert_eq!(error.key(), "error.limit.file_size");
 }
+
+/// The table "Missing secret file" in the file contract of feature 007.
+#[test]
+fn a_missing_own_secret_file_counts_as_empty() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join(".env"), "A=common").unwrap();
+    let load = |path: Option<&str>| {
+        let environment = Environment {
+            name: "dev".into(),
+            dotenv_path: path.map(PathBuf::from),
+            ..Environment::default()
+        };
+        load_dotenv(root, &PathAccess::default(), Some(&environment))
+    };
+    for path in [".env.dev", "./.env.dev"] {
+        // The common file does not apply.
+        assert_eq!(load(Some(path)).unwrap(), DotenvValues::default());
+    }
+    for path in [".env.prod", "sub/.env.dev", "dev.env", ".env.DEV"] {
+        let error = load(Some(path)).unwrap_err();
+        assert_eq!(error.key(), "error.file.not_found", "{path}");
+    }
+    assert_eq!(load(None).unwrap().get("A"), Some("common"));
+    fs::write(root.join(".env.dev"), "A=own").unwrap();
+    assert_eq!(load(Some(".env.dev")).unwrap().get("A"), Some("own"));
+    fs::remove_file(root.join(".env")).unwrap();
+    assert_eq!(load(None).unwrap(), DotenvValues::default());
+}

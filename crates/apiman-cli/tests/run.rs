@@ -5,7 +5,7 @@
 mod support;
 
 use support::mock::{Canned, Mock, Recorded, start, start_raw};
-use support::{COLLECTION, apiman, collection, request, run, text};
+use support::{COLLECTION, apiman, collection, path_text, request, run, text};
 
 /// A runtime that keeps the mock server alive for the test.
 fn runtime() -> tokio::runtime::Runtime {
@@ -315,4 +315,65 @@ fn env_accepts_a_path_and_a_zero_ram_limit_still_reports() {
     ]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(targets(&mock), ["/pathed"]);
+}
+
+/// An environment of the workspace after a Git clone, which has no secret file (feature 007).
+fn cloned(url: &str) -> tempfile::TempDir {
+    let environment = "name: dev\n\nvariables:\n  - name: host\n    value: \"HOST\"\n  - secret: true\n    name: api_token\n\ndotEnvFilePath: .env.dev\n";
+    collection(&[
+        ("opencollection.yml", COLLECTION),
+        ("plain.yml", &request("Plain", 1, "{{host}}/plain")),
+        (
+            "secret.yml",
+            &request("Secret", 2, "{{host}}/{{api_token}}"),
+        ),
+        ("environments/dev.yml", &environment.replace("HOST", url)),
+        (".env", "api_token=common\n"),
+    ])
+}
+
+#[test]
+fn a_missing_own_secret_file_stops_only_the_requests_with_a_secret() {
+    let runtime = runtime();
+    let mock = server(&runtime, 200);
+    let directory = cloned(&mock.url(""));
+    let plain = directory.path().join("plain.yml").display().to_string();
+    let output = run(&["run", &plain, "--env", "dev"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(targets(&mock), ["/plain"]);
+
+    let secret = directory.path().join("secret.yml").display().to_string();
+    let output = run(&["run", &secret, "--env", "dev"]);
+    assert_eq!(output.status.code(), Some(1));
+    let out = text(&output.stdout) + &text(&output.stderr);
+    assert!(
+        out.contains("api_token") && !out.contains("common"),
+        "{out}"
+    );
+    assert_eq!(targets(&mock), ["/plain"]);
+}
+
+/// FR-037: only the workspace uses the remembered environment.
+#[test]
+fn a_run_does_not_read_the_remembered_environment() {
+    let runtime = runtime();
+    let mock = server(&runtime, 200);
+    let directory = cloned(&mock.url(""));
+    let state = tempfile::tempdir().unwrap();
+    let file = state.path().join("tui-apiman/environments.yml");
+    let root = std::fs::canonicalize(directory.path()).unwrap();
+    let remembered = format!("- collection: {:?}\n  environment: dev\n", path_text(&root));
+    support::write_file(&file, &remembered);
+    let plain = directory.path().join("plain.yml").display().to_string();
+    let output = apiman()
+        .args(["run", &plain])
+        .env("XDG_STATE_HOME", state.path())
+        .env("LOCALAPPDATA", state.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let out = text(&output.stdout) + &text(&output.stderr);
+    assert!(out.contains("host"), "{out}");
+    assert!(mock.requests().is_empty());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), remembered);
 }

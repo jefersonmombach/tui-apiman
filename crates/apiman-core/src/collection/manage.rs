@@ -44,6 +44,21 @@ pub struct DeletePreview {
 /// a minus sign. A name that is reserved gets a minus sign at its end. The name keeps its text
 /// in the `name` field, so the stem is only the file name.
 pub fn file_stem(name: &str) -> Result<String, CoreError> {
+    let mut stem = safe_name(name)?;
+    let request_file = format!("{stem}.{REQUEST_EXTENSION}");
+    if [FOLDER_FILE, COLLECTION_FILE]
+        .iter()
+        .any(|reserved| reserved.eq_ignore_ascii_case(&request_file))
+        || stem.eq_ignore_ascii_case(ENVIRONMENT_DIR)
+    {
+        stem.push('-');
+    }
+    Ok(stem)
+}
+
+/// The name as a file name that each system accepts. It has the rules of all names, and not the
+/// reserved names of a collection.
+pub(super) fn safe_name(name: &str) -> Result<String, CoreError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err(CoreError::InvalidName);
@@ -71,20 +86,16 @@ pub fn file_stem(name: &str) -> Result<String, CoreError> {
     {
         stem.push('-');
     }
-    let request_file = format!("{stem}.{REQUEST_EXTENSION}");
-    if [FOLDER_FILE, COLLECTION_FILE]
-        .iter()
-        .any(|reserved| reserved.eq_ignore_ascii_case(&request_file))
-        || stem.eq_ignore_ascii_case(ENVIRONMENT_DIR)
-    {
-        stem.push('-');
-    }
     Ok(stem)
 }
 
 /// True when a directory has an entry with this name, in any letter case. An entry named
 /// `except` is not a conflict, so an item may change the case of its own name.
-fn name_in_use(directory: &Path, file: &str, except: Option<&str>) -> Result<bool, CoreError> {
+pub(super) fn name_in_use(
+    directory: &Path,
+    file: &str,
+    except: Option<&str>,
+) -> Result<bool, CoreError> {
     let io_error = |error: io::Error| CoreError::io(directory, &error);
     for entry in fs::read_dir(directory).map_err(io_error)? {
         let entry = entry.map_err(io_error)?;
@@ -114,7 +125,7 @@ fn next_seq(siblings: &[IndexItem]) -> Option<f64> {
 }
 
 /// Sets a key of a mapping. A key that is not there is added at the end.
-fn set_key(node: &mut Node, key: &str, value: Node) {
+pub(super) fn set_key(node: &mut Node, key: &str, value: Node) {
     if let Node::Mapping(entries) = node {
         match entries.iter_mut().find(|(name, _)| name == key) {
             Some((_, existing)) => *existing = value,

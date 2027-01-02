@@ -8,6 +8,8 @@ pub mod copy;
 pub mod dialog;
 mod document;
 pub mod editor;
+pub mod environment;
+pub mod environment_editor;
 mod edits;
 pub mod git;
 pub mod manage;

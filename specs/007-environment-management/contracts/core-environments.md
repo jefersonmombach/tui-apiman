@@ -11,6 +11,10 @@ impl Collection {
     /// One entry for each file, sorted by name. A damaged file gives an entry and no error.
     pub fn environment_entries(&self) -> Result<Vec<EnvironmentEntry>, CoreError>;
 
+    /// For each secret variable of the environment, the other environments that use the same entry of
+    /// the same secret file. The key is the variable name (FR-052).
+    pub fn shared_secrets(&self, name: &str) -> Result<BTreeMap<String, Vec<String>>, CoreError>;
+
     pub fn open_environment(&self, name: &str) -> Result<EnvironmentDocument, CoreError>;
 
     /// Creates the two files. The result tells if the secret file already existed.
@@ -60,6 +64,10 @@ Rules:
 ```rust
 impl EnvironmentDocument {
     pub fn name(&self) -> &str;
+    /// The canonical path of the file in the collection.
+    pub fn path(&self) -> &Path;
+    /// The environment as the loader reads it, for the secret file that applies.
+    pub fn environment(&self) -> Result<Environment, CoreError>;
     pub fn variables(&self) -> Vec<EnvironmentVariable>;
     pub fn is_modified(&self) -> bool;
     pub fn discard_edits(&mut self);
@@ -74,6 +82,10 @@ impl EnvironmentDocument {
     pub fn mark_secret(&mut self, index: usize) -> Result<Option<String>, CoreError>;
     pub fn unmark_secret(&mut self, index: usize);
 
+    /// Removes the value of a secret variable from the file. It is used when the user types a new
+    /// value for it, which then goes to the secret file. A value with variants stays.
+    pub fn drop_literal(&mut self, index: usize);
+
     /// The names of the plain variables with a credential name and a literal value.
     pub fn credential_names(&self) -> Vec<String>;
 }
@@ -82,6 +94,8 @@ impl EnvironmentDocument {
 - `set_value` and `mark_secret` give an error for a value with variants.
 - `set_value` gives `CoreError::SecretValue` for a secret variable (FR-120 of feature 001).
 - An index that does not exist has no effect.
+- `SecretFileNotIgnored.path` is relative to the collection root when a `.gitignore` line can correct it, and absolute
+  otherwise. The workspace offers the `.gitignore` dialog only for a relative path.
 
 ## Secret file
 

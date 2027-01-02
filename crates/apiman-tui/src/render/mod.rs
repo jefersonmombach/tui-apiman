@@ -4,6 +4,7 @@
 pub mod choices;
 pub mod dialog;
 pub mod editor;
+pub mod environment_editor;
 pub mod environment;
 pub mod git;
 pub mod help;

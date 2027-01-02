@@ -28,6 +28,12 @@ impl RunSession {
         &self.tokens
     }
 
+    /// Gives the tokens of an environment to its new name, so that a rename needs no new sign-in
+    /// (R13). A copy of the token handle sees the change.
+    pub fn rename_environment(&self, from: &str, to: &str) {
+        self.tokens.rename_environment(from, to);
+    }
+
     /// Deletes the captured values, the known secrets, and all tokens. An earlier copy of the
     /// token handle is then also empty (FR-039).
     pub fn clear(&mut self) {
@@ -80,5 +86,29 @@ mod tests {
         session.clear();
         assert!(copy.access_token(&key).is_none());
         assert!(session.tokens().access_token(&key).is_none());
+    }
+
+    #[test]
+    fn a_rename_of_the_environment_moves_only_its_tokens() {
+        let session = RunSession::default();
+        let key =
+            |environment| crate::oauth2::TokenKey::new(environment, crate::oauth2::test_config());
+        let set = |environment, token| {
+            let entry = session.tokens().entry(&key(environment));
+            entry.set(Some(crate::oauth2::test_token(token)));
+        };
+        set(Some("dev"), "tk-dev-123");
+        set(Some("prod"), "tk-prod-12");
+        set(None, "tk-none-12");
+        // A call that started before the rename writes its token to the renamed entry.
+        let active_call = session.tokens().entry(&key(Some("dev")));
+        session.rename_environment("dev", "test");
+        let token = |environment| session.tokens().access_token(&key(environment));
+        assert!(token(Some("dev")).is_none());
+        assert_eq!(token(Some("test")).as_deref(), Some("tk-dev-123"));
+        assert_eq!(token(Some("prod")).as_deref(), Some("tk-prod-12"));
+        assert_eq!(token(None).as_deref(), Some("tk-none-12"));
+        active_call.set(Some(crate::oauth2::test_token("tk-late-12")));
+        assert_eq!(token(Some("test")).as_deref(), Some("tk-late-12"));
     }
 }

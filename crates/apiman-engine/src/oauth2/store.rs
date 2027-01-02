@@ -156,6 +156,23 @@ impl TokenStore {
         lock(&self.0.entries).clear();
     }
 
+    /// Moves the tokens of one environment to another name. The lock of each entry goes with it, so
+    /// an active token call writes its result into the moved entry.
+    pub(crate) fn rename_environment(&self, from: &str, to: &str) {
+        let mut entries = lock(&self.0.entries);
+        let moved: Vec<TokenKey> = entries
+            .keys()
+            .filter(|key| key.environment.as_deref() == Some(from))
+            .cloned()
+            .collect();
+        for mut key in moved {
+            if let Some(entry) = entries.remove(&key) {
+                key.environment = Some(to.to_owned());
+                entries.insert(key, entry);
+            }
+        }
+    }
+
     /// The entry of a key. The first call creates it.
     pub(crate) fn entry(&self, key: &TokenKey) -> Arc<Entry> {
         Arc::clone(lock(&self.0.entries).entry(key.clone()).or_default())

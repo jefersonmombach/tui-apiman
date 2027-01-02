@@ -47,6 +47,16 @@ pub struct PreparedWrite {
 
 /// Writes the bytes to a temporary file in the directory of the target.
 pub fn prepare(target: &Path, bytes: &[u8]) -> Result<PreparedWrite, CoreError> {
+    prepare_with(target, bytes, false)
+}
+
+/// Like [`prepare`], for a file with secrets. Only the owner can read a new file (Unix). An
+/// existing file keeps its permissions.
+pub fn prepare_private(target: &Path, bytes: &[u8]) -> Result<PreparedWrite, CoreError> {
+    prepare_with(target, bytes, true)
+}
+
+fn prepare_with(target: &Path, bytes: &[u8], private: bool) -> Result<PreparedWrite, CoreError> {
     let directory = match target.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
@@ -56,10 +66,13 @@ pub fn prepare(target: &Path, bytes: &[u8]) -> Result<PreparedWrite, CoreError> 
     builder.prefix(".apiman-").suffix(".tmp");
     // A new file gets the usual permissions of the user. The process mask applies.
     #[cfg(unix)]
-    if !target.exists() {
+    if private || !target.exists() {
         use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o666));
+        let mode = if private { 0o600 } else { 0o666 };
+        builder.permissions(fs::Permissions::from_mode(mode));
     }
+    #[cfg(not(unix))]
+    let _ = private;
     let mut file = builder.tempfile_in(directory).map_err(io_error)?;
     file.write_all(bytes).map_err(io_error)?;
     file.as_file().sync_all().map_err(io_error)?;
@@ -122,9 +135,13 @@ pub(super) fn to_text(bytes: Vec<u8>, path: &Path) -> Result<String, CoreError> 
 impl PreparedWrite {
     /// Copies the permissions of the existing target to the temporary file.
     fn share_permissions(&self) -> Result<(), CoreError> {
-        let target = self.target.as_path();
-        let io_error = |error: io::Error| CoreError::io(target, &error);
-        let permissions = fs::metadata(target).map_err(io_error)?.permissions();
+        self.copy_permissions(&self.target)
+    }
+
+    /// Copies the permissions of a file to the temporary file.
+    pub(super) fn copy_permissions(&self, source: &Path) -> Result<(), CoreError> {
+        let io_error = |error: io::Error| CoreError::io(source, &error);
+        let permissions = fs::metadata(source).map_err(io_error)?.permissions();
         self.file
             .as_file()
             .set_permissions(permissions)
@@ -233,6 +250,26 @@ mod replace_tests {
         let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o640);
         assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_private_file_is_readable_only_by_its_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join(".env.dev");
+        let mode = || fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        let write = |bytes: &[u8], expected| {
+            let prepared = prepare_private(&target, bytes).unwrap();
+            prepared.persist(expected, WriteOptions::default()).unwrap()
+        };
+        let first = write(b"A=1\n", Fingerprint::Absent);
+        assert_eq!(mode(), 0o600);
+        // An existing file keeps its mode.
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
+        write(b"A=2\n", first);
+        assert_eq!(mode(), 0o640);
+        assert_eq!(fs::read(&target).unwrap(), b"A=2\n");
     }
 
     #[test]

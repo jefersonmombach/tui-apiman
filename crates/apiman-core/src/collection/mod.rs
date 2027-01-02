@@ -2,6 +2,8 @@
 
 pub mod defaults;
 pub mod document;
+mod environment_document;
+mod environments;
 mod manage;
 mod merge;
 mod prefixes;
@@ -15,6 +17,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub use defaults::{DefaultsDocument, DefaultsOwner};
 pub use document::{Defaults, RequestDocument, WriteOutcome};
+pub use environment_document::{EnvironmentDocument, EnvironmentVariable};
+pub use environments::{
+    CreatedEnvironment, EnvironmentEntry, EnvironmentState, EnvironmentSummary,
+    EnvironmentWriteOptions, SecretChange, environment_name,
+};
 pub use manage::{DeletePreview, file_stem};
 pub use prefixes::{PrefixDocument, prefix_key};
 pub use write::WriteOptions;

@@ -49,6 +49,8 @@ pub mod paths;
 #[doc(hidden)]
 pub mod preferences;
 #[doc(hidden)]
+pub mod remembered;
+#[doc(hidden)]
 pub mod render;
 #[doc(hidden)]
 pub mod runtime;

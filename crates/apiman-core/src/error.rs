@@ -95,6 +95,25 @@ pub enum CoreError {
     DotenvSyntax { path: PathBuf, line: usize },
     /// The environment does not exist.
     UnknownEnvironment { name: String },
+    /// A variable of an environment has no name.
+    EmptyVariableName,
+    /// Two enabled variables of an environment have the same name.
+    DuplicateVariable { name: String },
+    /// The value of a variable has variants, so it is read-only.
+    VariableHasVariants { name: String },
+    /// A `.env` file cannot contain this name.
+    SecretNameNotSupported { name: String },
+    /// Git tracks the secret file, so a write would show a secret value to Git.
+    SecretFileTracked { path: PathBuf },
+    /// Git does not ignore the secret file. The path is relative to the collection root if a
+    /// line in `.gitignore` can correct this. Otherwise, it is absolute.
+    SecretFileNotIgnored { path: PathBuf },
+    /// Git gives no status for the secret file.
+    SecretFileUnchecked { path: PathBuf },
+    /// An environment file contains a secret value that cannot move to the secret file.
+    LiteralSecret { name: String },
+    /// The secret file exists already, or a different environment uses it.
+    SecretFileInUse { path: PathBuf },
     /// A variable has no value.
     UndefinedVariable { name: String },
     /// The caller did not permit a process environment variable.
@@ -139,6 +158,15 @@ impl CoreError {
         "error.response.too_large",
         "error.dotenv.syntax",
         "error.environment.unknown",
+        "error.environment.empty_variable_name",
+        "error.environment.duplicate_variable",
+        "error.environment.variants",
+        "error.environment.secret_name",
+        "error.environment.secret_file_tracked",
+        "error.environment.secret_file_not_ignored",
+        "error.environment.secret_file_unchecked",
+        "error.environment.literal_secret",
+        "error.environment.secret_file_in_use",
         "error.variable.undefined",
         "error.variable.process_not_permitted",
         "error.variable.loop",
@@ -192,6 +220,15 @@ impl CoreError {
             Self::Auth(error) => error.key(),
             Self::DotenvSyntax { .. } => "error.dotenv.syntax",
             Self::UnknownEnvironment { .. } => "error.environment.unknown",
+            Self::EmptyVariableName => "error.environment.empty_variable_name",
+            Self::DuplicateVariable { .. } => "error.environment.duplicate_variable",
+            Self::VariableHasVariants { .. } => "error.environment.variants",
+            Self::SecretNameNotSupported { .. } => "error.environment.secret_name",
+            Self::SecretFileTracked { .. } => "error.environment.secret_file_tracked",
+            Self::SecretFileNotIgnored { .. } => "error.environment.secret_file_not_ignored",
+            Self::SecretFileUnchecked { .. } => "error.environment.secret_file_unchecked",
+            Self::LiteralSecret { .. } => "error.environment.literal_secret",
+            Self::SecretFileInUse { .. } => "error.environment.secret_file_in_use",
             Self::UndefinedVariable { .. } => "error.variable.undefined",
             Self::ProcessVariableNotPermitted { .. } => "error.variable.process_not_permitted",
             Self::VariableLoop { .. } => "error.variable.loop",
@@ -207,13 +244,17 @@ impl CoreError {
         let show = |path: &Path| path.display().to_string();
         match self {
             Self::NameInUse { name } => vec![("name", name.clone())],
-            Self::InvalidName | Self::PrefixNeedsCollection => Vec::new(),
+            Self::InvalidName | Self::PrefixNeedsCollection | Self::EmptyVariableName => Vec::new(),
             Self::BodyTooLarge { limit } => vec![("limit", limit.to_string())],
             Self::Auth(error) => error.args(),
             Self::Io { path, detail } => vec![("path", show(path)), ("detail", detail.clone())],
             Self::NotFound { path }
             | Self::OutsideCollection { path }
             | Self::WriteConflict { path }
+            | Self::SecretFileTracked { path }
+            | Self::SecretFileNotIgnored { path }
+            | Self::SecretFileUnchecked { path }
+            | Self::SecretFileInUse { path }
             | Self::LimitExceeded { path, .. } => vec![("path", show(path))],
             Self::YamlSyntax { path, line, column } => vec![
                 ("path", show(path)),
@@ -235,6 +276,10 @@ impl CoreError {
                 vec![("path", show(path)), ("line", line.to_string())]
             }
             Self::UnknownEnvironment { name }
+            | Self::DuplicateVariable { name }
+            | Self::VariableHasVariants { name }
+            | Self::SecretNameNotSupported { name }
+            | Self::LiteralSecret { name }
             | Self::UndefinedVariable { name }
             | Self::ExpansionLimit { name, .. }
             | Self::ProcessVariableNotPermitted { name } => vec![("name", name.clone())],
@@ -327,6 +372,27 @@ mod tests {
         assert_eq!(error.to_string(), "error.variable.undefined");
         assert!(CoreError::KEYS.contains(&error.key()));
         assert_eq!(error.args(), vec![("name", "token".to_owned())]);
+    }
+
+    #[test]
+    fn each_environment_error_has_a_known_key_and_its_argument() {
+        let name = || "a".to_owned();
+        let path = || PathBuf::from(".env.dev");
+        assert!(CoreError::KEYS.contains(&CoreError::EmptyVariableName.key()));
+        assert!(CoreError::EmptyVariableName.args().is_empty());
+        for (error, argument) in [
+            (CoreError::DuplicateVariable { name: name() }, "name"),
+            (CoreError::VariableHasVariants { name: name() }, "name"),
+            (CoreError::SecretNameNotSupported { name: name() }, "name"),
+            (CoreError::LiteralSecret { name: name() }, "name"),
+            (CoreError::SecretFileTracked { path: path() }, "path"),
+            (CoreError::SecretFileNotIgnored { path: path() }, "path"),
+            (CoreError::SecretFileUnchecked { path: path() }, "path"),
+            (CoreError::SecretFileInUse { path: path() }, "path"),
+        ] {
+            assert!(CoreError::KEYS.contains(&error.key()), "{error:?}");
+            assert_eq!(error.args()[0].0, argument);
+        }
     }
 
     #[test]

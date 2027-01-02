@@ -13,6 +13,7 @@
 
 mod error;
 mod process;
+mod secret_file;
 mod status;
 
 use std::env;
@@ -26,6 +27,7 @@ use std::time::Duration;
 use crate::error::CoreError;
 
 pub use error::GitError;
+pub use secret_file::{SecretFileState, secret_file_state};
 pub use status::{ChangeKind, GitChange, GitStatus};
 
 /// The `ssh` command of a remote operation that cannot ask the user (R2).
