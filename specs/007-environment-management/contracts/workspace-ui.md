@@ -104,17 +104,19 @@ A click outside the two windows has no effect, as with other dialogs.
 | Save deletes comments | Continue, cancel | Cancel |
 | Variables with a credential name | Mark as secret, keep plain, cancel | Mark as secret |
 | Git does not ignore the secret file | Add to `.gitignore`, cancel | Add to `.gitignore` |
-| Git status not available | Continue, cancel | Cancel |
 | Delete an environment | Delete the environment, delete also the secret file, cancel | Delete the environment |
 | Missing secret file | Create the file, cancel | Create the file |
 
-- The dialog for credential names shows all names of one save together.
+- The dialog for credential names shows all names of one save together. After a cancel, the next save asks again.
+- If the Git status is not available, or if Git tracks the secret file, a save shows an error and no dialog.
 - The delete dialog shows the name and the number of variables. For a damaged file, it shows only the name.
 - The second choice of the delete dialog appears only for an own secret file that no different environment uses. The
   text then tells that these values cannot come back.
 - A cancel keeps all edits and writes no file.
-- The dialog for a missing secret file opens after the environment becomes active. It opens only if the environment has
-  an enabled secret variable. It opens one time for each environment in a session.
+- The dialog for a missing secret file opens after the environment becomes active. This includes the start, `--env` with
+  a name, and a change of the collection. It does not open for `--env <PATH>`.
+- This dialog opens only if the environment has an enabled secret variable. It opens one time for each environment in a
+  session.
 
 ## Active environment
 

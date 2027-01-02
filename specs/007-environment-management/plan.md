@@ -53,7 +53,7 @@ No item needs clarification.
 | V. Low RAM use | Pass | The close of the editor drops its content. The draw uses only visible rows. |
 | VI. Terminal and logs | Pass | Each action has a key and a click target. See [workspace-ui.md](./contracts/workspace-ui.md). |
 | VII. OpenCollection and Git | Pass | The schema tests include each form of R3. The system `git` does the check of R5. |
-| VIII. Security and privacy | Pass | See R4 to R8, R10, and R13. |
+| VIII. Security and privacy | Pass | See R4 to R8, R10, R13, and R17. No permission can skip the Git check. |
 | IX. Network and TLS | Not applicable | This feature makes no network call. |
 | X. Headless engine and CLI | Pass, with items D5 and D6 | The run command does not use the remembered environment. |
 | XI. Quality checks | Pass | The CI workflow already runs all checks with `--workspace`. |
@@ -110,10 +110,10 @@ crates/
 │   │   ├── app/environment_editor.rs  # New: state of the editor and the save
 │   │   ├── app/{state,update,action,dialog,edits,collection,manage}.rs
 │   │   ├── input/{keys,mouse}.rs
-│   │   └── render/              # environment.rs, environment_editor.rs (new), hints.rs, and mod.rs
+│   │   └── render/              # environment.rs, environment_editor.rs (new), hints.rs, layout.rs, and mod.rs
 │   └── tests/                   # environments.rs, remembered.rs, and the existing files
 └── apiman-cli/
-    └── tests/run.rs             # Run after a clone
+    └── tests/                   # run.rs (run after a clone) and redaction.rs
 ```
 
 **Structure Decision**: No new crate is necessary. `apiman-core` owns the file formats and the Git check. `apiman-tui`
@@ -121,11 +121,12 @@ owns the windows and the remembered environments.
 
 ## Implementation Order
 
-1. Add `DotenvDocument`, the private mode, and the Git check to `apiman-core`.
-2. Add `EnvironmentDocument` and the functions of `Collection`. Add the rule for a missing own secret file.
+1. Add the private mode, `EnvironmentDocument`, and the rule for a missing own secret file to `apiman-core`.
+2. Add the list and the open of environments to `Collection`.
 3. Add the overlay that comes back after a dialog, and refuse a send and a run in the selector.
 4. Add the create of an environment and the editor for plain variables. This step completes the stories 1 and 2.
-5. Add secret variables, their sources, and all dialogs of a save. This step completes story 3.
+5. Add `DotenvDocument`, the Git check, secret variables, their sources, and all dialogs of a save. This step
+   completes story 3.
 6. Add the remembered environment (story 4). This step needs only the selector.
 7. Add rename and delete, with the tokens and the remembered name (story 5).
 8. Complete the translations, update the README and the older contracts, and run the quickstart guide.
@@ -145,8 +146,9 @@ without the checks.
 
 ## Specification Updates
 
-The user approved these items on 2027-01-01. The specification contains all changes, and FR-118 of feature 001 contains
-the exception of S1.
+The user approved the items S1 to S6 on 2027-01-01. The items S7 to S9 come from the analysis on the same day, and the
+user requested their correction. The specification contains all changes, and FR-118 of feature 001 contains the
+exception of S1.
 
 | Item | Earlier text | Change |
 |------|--------------|--------|
@@ -156,6 +158,9 @@ the exception of S1.
 | S4 | Feature 004: a click on a row of the selector makes it active. | The first click selects the row. A click on the selected row makes it active. See FR-061 and R12. |
 | S5 | FR-055 has no Git rule for a rename. | The rules FR-046 to FR-049 also apply to the new name of the secret file. See R8. |
 | S6 | FR-021 has no rule for a value with variants or variables. | A value with variants cannot get the mark. A value with variables gives a notice. See FR-060, R3, and R15. |
+| S7 | FR-049 permits a write without the Git status after a permission. | The workspace refuses this write. See R5. |
+| S8 | A save keeps a secret value that is already in an environment file. | The save moves it. A rename refuses the environment. See FR-020 and R17. |
+| S9 | FR-003 keeps the name of the secret file in the environment file. | A rename changes this name together with the own secret file. See FR-055 and R8. |
 
 ## Risks
 
@@ -163,6 +168,7 @@ the exception of S1.
 |------|--------|---------|
 | A secret was in an environment file before the mark. | The Git history still contains it. | The README tells the user to replace such a credential. |
 | No prototype ran on macOS or Windows. | File names with different letter case can behave differently. | The CI label `all-platforms`, and manual scenarios in the quickstart guide |
+| Git is not available in a repository. | The user cannot save a secret value. | The error tells the reason. A permitted process variable can supply the value. |
 | A user changes `.gitignore` after a save. | Git can add the secret file. | Each save does the check again. |
 | A file is not in the stable form of the writer. | The first save changes more lines. | The same rule as for requests. See R16. |
 | The return to the editor changes the handling of all overlays. | An old dialog can behave differently. | Step 3 is separate and adds no function. All tests stay. |

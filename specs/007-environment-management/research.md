@@ -3,7 +3,8 @@
 **Feature**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md) | **Date**: 2027-01-01
 
 This document records each technical decision, the reason, and the rejected alternatives. No clarification stays open.
-The user approved the items S1 to S6 of the [plan](./plan.md#specification-updates) on 2027-01-01.
+The user approved the items S1 to S6 of the [plan](./plan.md#specification-updates) on 2027-01-01. The items S7 to S9
+come from the analysis on the same day.
 
 ## Evidence
 
@@ -12,7 +13,7 @@ Throwaway prototypes ran on Linux. They used the real `apiman-core` crate, the d
 
 | Check | Result |
 |-------|--------|
-| 19 difficult values go through the encoder of R4 and come back from the existing `.env` parser without a change. | Yes |
+| The 23 test values of R4 go through its encoder and come back from the existing `.env` parser without a change. | Yes |
 | A new value in an environment file in the form of the writer changes only the line of this value. | Yes |
 | Time to read and parse 200 environment files, one of them with 1,000 variables | 23 ms |
 | Time to compare two trees with 1,000 variables | 0.2 ms |
@@ -30,6 +31,7 @@ These facts come from the code and from the official schema:
   `value` there. A plain variable can have `value`, but not `type`.
 - The schema requires `name` in an environment file, and it contains `dotEnvFilePath`.
 - The resolver expands variables in a value of an environment file. It does not expand them in a value of a `.env` file.
+- A `value` in the environment file has priority over the process and the secret file, also for a secret variable.
 - The identifier of a stored token contains the name of the environment.
 - `F5` and `F6` are global keys. They also work while a window is open.
 - A click on a row of the selector makes this environment active and closes the selector.
@@ -59,7 +61,8 @@ These facts come from the code and from the official schema:
 ## R3. Secret mark in the file
 
 - **Decision**: The mark removes `value` and writes `secret: true`. A typed value keeps its type in `type`.
-- **Decision**: The removal of the mark removes `secret` and `type`, and it writes an empty `value`.
+- **Decision**: The removal of the mark removes `secret` and writes an empty `value`. A `type` moves back into `value`,
+  for example `value: {type: number, data: ""}`.
 - **Decision**: A variable with variants cannot get the mark. The workspace shows a notice.
 - **Rationale**: These forms are valid in the official schema. The mark would delete the other variants.
 - **Alternatives considered**: To move only the selected variant. The other variants can also be secrets, and they would
@@ -79,6 +82,16 @@ These facts come from the code and from the official schema:
   other tools.
 - **Alternatives considered**: To write the parsed map. It would delete comments and the sequence.
 
+The tests use these values. The text has the notation of a Rust string:
+
+```text
+""                "abc"             "https://a.test/x?y=1"   "a b"            " a "
+"a#b"             "a #b"            "#a"                     "a\"b"           "it's"
+"'a'"             "\"a\""           "it's \"x\""             "a\\nb"          "it's a\\nb"
+"a\nb"            "a\r\nb"          "a\tb"                   "$HOME ${X}"     "{{host}}"
+"é 日本"          "a=b=="           "it's\\"
+```
+
 A `.env` name accepts only ASCII letters, digits, `_`, `.`, and `-`. A secret variable with a different name gives an
 error before the first write.
 
@@ -92,14 +105,20 @@ error before the first write.
 | `Ignored` | The file is not in the index, and `git check-ignore` gives exit code 0. | Permitted |
 | `Tracked` | `git ls-files` finds the file in the index. | Refused (FR-048) |
 | `NotIgnored` | All other files of a repository | After a change of `.gitignore` (FR-047) |
-| `Unknown` | Git is not available, or a command fails. | After a permission (FR-049) |
+| `Unknown` | Git is not available, or a command fails. | Refused (FR-049) |
 
 - **Decision**: The commands run in the directory of the real file and use only its file name. The function first
   resolves links.
 - **Decision**: If the system has no `git` program and no parent directory contains `.git`, the result is
   `NoRepository`.
-- **Rationale**: A path behind a link gives an error in Git. Users without Git must not get a question for each save.
-- **Alternatives considered**: To read the `.gitignore` files directly. Git has more sources and more rules.
+- **Decision (S7)**: No permission skips the check. With the result `Unknown`, the save gives an error and keeps the
+  edits.
+- **Rationale**: A path behind a link gives an error in Git. Users without Git and without a repository need no check.
+  With the result `Unknown`, Git can already track the file. Principle VIII of the constitution does not permit a write
+  to such a file.
+- **Alternatives considered**:
+  - To read the `.gitignore` files directly. Git has more sources and more rules.
+  - To ask for a permission with the result `Unknown`. The user also cannot know if Git tracks the file.
 
 ## R6. Change of `.gitignore`
 
@@ -133,7 +152,12 @@ error before the first write.
 - **Decision**: A rename first copies the own secret file to its new name. It then writes the new environment file. At
   the end, it deletes the two old files. An error before the deletes removes the new files.
 - **Decision**: The rename does the check of R5 for the new name of the secret file, if the file has a value.
+- **Decision (S9)**: The new environment file gets the new name in `name` and, for an own secret file, in
+  `dotEnvFilePath`. This also applies if the own secret file does not exist, for example after a clone. Without this
+  change, the missing file would no longer be an own file, and each send would fail.
+- **Decision**: If a different environment uses the own secret file, the file and `dotEnvFilePath` stay.
 - **Decision**: If the new secret file already exists, the rename gives an error with the file name.
+- **Decision**: A rename refuses an environment file with a secret value (R17).
 - **Decision**: A change of only uppercase and lowercase renames the files directly.
 - **Decision**: A delete removes the environment file first and the secret file second.
 - **Rationale**: An exact line for `.env.dev` in `.gitignore` does not hide `.env.test`. Without the check, a rename
@@ -141,6 +165,7 @@ error before the first write.
 - **Alternatives considered**: Two direct renames. An error between them leaves an environment without its secrets.
 
 A damaged file can have a link to any secret file. While one exists, a delete and a rename do not change a secret file.
+The rename of a damaged file changes only its file name and writes no content.
 
 ## R9. Secret file that does not exist
 
@@ -163,7 +188,8 @@ A damaged file can have a link to any secret file. While one exists, a delete an
 - **Decision**: The editor never receives a value of the process or of the start option.
 - **Decision**: The same job compares the secret file with the one of all other environments. It gives the names of the
   environments that use the same entry (FR-052).
-- **Rationale**: FR-025 requires the source. The sequence is the one of the resolver.
+- **Rationale**: FR-025 requires the source. The sequence is the one of the resolver. A value in the environment file
+  comes first, and then the process, the start option, and the secret file.
 - **Alternatives considered**: To calculate the source during a draw. A draw must not read files.
 
 ## R11. Editor in the workspace
@@ -226,3 +252,22 @@ The workspace does not remember a collection whose path is not valid UTF-8. A da
 The writer of feature 001 writes each file in one stable form. A file that a user wrote in a different form gets this
 form with the first save. SC-005 thus applies to files that are already in the stable form. The same rule applies to
 requests today. Comments need a permission, as FR-017 says.
+
+## R17. Secret value that is already in an environment file
+
+- **Problem**: A `secret: true` variable from a different tool can have a `value`. A save of a different variable would
+  write this secret value again, and Git usually tracks the file.
+- **Decision (S8)**: `save_environment` removes each such `value` and writes it to the secret file. All checks of R5 and
+  R7 apply, so the save writes nothing if the Git rules refuse the secret file.
+- **Decision**: The moved value replaces an existing entry of an enabled variable, because it is the value that applies
+  today.
+- **Decision**: These values cannot move, and the save gives the error `LiteralSecret`: a value with variants, and a
+  value of a disabled variable if the secret file has a different value for its name.
+- **Decision**: `rename_environment` gives the same error and moves no value. The user first saves the environment.
+- **Rationale**: FR-020, SC-010, and principle VIII of the constitution have no exception for such a file. The editor
+  shows a warning before the save.
+- **Alternatives considered**:
+  - To keep the value until the user changes it. This writes a secret value to a file that Git tracks.
+  - To move the value during a rename. The rename then needs the steps of a save and their questions.
+
+The Git history still contains the old value. The README tells the user to replace such a credential.

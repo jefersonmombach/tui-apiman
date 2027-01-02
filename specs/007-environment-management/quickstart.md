@@ -34,7 +34,7 @@ scripts/check-license.sh
 | Scenario | Command | Expected result |
 |----------|---------|-----------------|
 | Environment files and schema | `cargo test -p apiman-core --test environments` | FR-001 to FR-013, FR-019 to FR-022, SC-005 |
-| Secret files | `cargo test -p apiman-core --test secret_file` | FR-050 to FR-055, and the table in [files.md](./contracts/files.md#secret-file) |
+| Secret files | `cargo test -p apiman-core --test secret_file --test environments` | FR-050 to FR-055, and the table in [files.md](./contracts/files.md#secret-file) |
 | Git rules | `cargo test -p apiman-core --test secret_git` | FR-046 to FR-049, SC-010 |
 | Missing secret file | `cargo test -p apiman-core --test variables` | The table in [files.md](./contracts/files.md#missing-secret-file) |
 | Tokens after a rename | `cargo test -p apiman-engine --test oauth2` | FR-035 |
@@ -43,6 +43,7 @@ scripts/check-license.sh
 | Remembered environment | `cargo test -p apiman-tui --test remembered` | FR-029 to FR-036, SC-003 |
 | Keyboard and mouse | `cargo test -p apiman-tui --test keyboard --test mouse` | FR-038 to FR-040, FR-061, SC-007 |
 | Secrets on each screen and in the log | `cargo test -p apiman-tui --test safety` | FR-027, FR-028, SC-004 |
+| Secrets in the reports | `cargo test -p apiman-cli --test redaction` | SC-004 |
 | Languages and sizes | `cargo test -p apiman-tui --test i18n --test frames` | FR-042 to FR-044, SC-008 |
 
 ## First environment

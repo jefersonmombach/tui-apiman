@@ -28,10 +28,12 @@ These terms have one meaning in this document:
 - **Plain variable**: A variable with its value in the environment file.
 - **Secret variable**: A variable with a secret mark. The environment file contains its name, but not its value.
 - **Secret value**: The value of a secret variable.
-- **Secret file**: The file with the secret values of an environment. Its name is `.env` or starts with `.env.`, and it
-  is not an OpenCollection file.
-- **Own secret file**: A secret file with the name `.env.<environment>` that one environment file names.
-- **Credential name**: A name that contains `secret`, `password`, `token`, or `key`. Uppercase and lowercase are equal.
+- **Secret file**: The file with the secret values of an environment. The environment file can name it. Without this
+  name, it is the file `.env` in the collection root. It is not an OpenCollection file.
+- **Own secret file**: A secret file with the name `.env.<environment>` in the collection root that the environment file
+  names.
+- **Credential name**: A name that contains `secret`, `password`, `token`, or `key`, or the name `client_assertion`.
+  Uppercase and lowercase are equal.
 - **Remembered environment**: The environment that the workspace selects at the next start with the same collection.
 - **Mask**: To show the fixed marker `[REDACTED]` in the place of a secret value.
 
@@ -78,6 +80,10 @@ These terms have one meaning in this document:
   counts as an empty file, also in the headless run. This changes FR-118 of feature 001 (FR-059).
 - Q: Which additions from the technical plan apply? → A: All of them. They are in FR-006, FR-021, FR-055, FR-060,
   FR-061, and in the edge cases.
+- Q: Can the user permit the write of a secret value if the Git status is not available? → A: No. Git can already track
+  the file, and the constitution does not permit such a write (FR-049).
+- Q: What happens to a secret value that is already in an environment file? → A: The next save moves it to the secret
+  file. A rename refuses this environment until then (FR-020).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -164,6 +170,10 @@ in each collection file, in the log, and on each screen.
    **Then** the value in `prod` does not change.
 9. **Given** a clone without the secret file of `dev`, **When** the user sends a request that uses only plain variables,
    **Then** the send works. A request that uses a secret variable fails, and the error shows the name of the variable.
+10. **Given** an environment file that already contains a secret value, **When** the user saves a change, **Then** the
+    secret file contains this value. The environment file does not contain it.
+11. **Given** a repository whose Git status is not available, **When** the user saves a secret value, **Then** the
+    workspace writes no file. It shows a translated error and keeps the edits.
 
 ---
 
@@ -236,8 +246,9 @@ files and the status bar.
 - **Unknown fields, certificates, and unsupported options**: A save keeps them unchanged.
 - **Environment from a start option with a path outside the collection**: The editor does not change this file. The
   workspace does not remember it.
-- **Secret value that is already in an environment file**: The editor masks it. A save keeps it until the user changes
-  the variable, and the workspace shows a warning.
+- **Secret value that is already in an environment file**: The editor masks it and shows a warning. The next save moves
+  it to the secret file (FR-020). A value with variants cannot move. The save then shows a translated error and writes
+  no file.
 - **Two environments from a different tool with the same secret file**: They share the values with equal names. The
   editor tells this before the save.
 - **Secret file that does not exist, for example after a Git clone**: The file counts as empty (FR-059). If the
@@ -256,8 +267,8 @@ files and the status bar.
   correct.
 - **Large environment**: The editor draws only the visible rows.
 - **Link in the `environments` directory to a file outside the collection**: The workspace does not change the target.
-- **Preference storage that cannot be written**: The selection still applies to the session. The workspace shows one
-  warning.
+- **Storage of the remembered environments that cannot be written**: The selection still applies to the session. The
+  workspace shows one warning.
 
 ## Requirements *(mandatory)*
 
@@ -268,7 +279,8 @@ Create, rename, and delete:
 - **FR-001**: Users MUST be able to create an environment in the workspace with a name.
 - **FR-002**: After the create, the new environment MUST be active, and the environment editor MUST open.
 - **FR-003**: Users MUST be able to rename an environment. A rename MUST change the file name and the name in the file.
-  It MUST keep all other content.
+  If the environment file names its own secret file, the rename MUST also change this name as FR-055 says. It MUST keep
+  all other content.
 - **FR-004**: Users MUST be able to delete an environment. The workspace MUST ask for permission before each delete.
 - **FR-005**: The permission dialog MUST show the name and the number of variables. Its default choice MUST delete only
   the environment and keep the secret file.
@@ -286,8 +298,8 @@ Variables:
 
 - **FR-010**: Users MUST be able to add, rename, change, disable, enable, and remove a variable.
 - **FR-011**: The editor MUST show the variables in the sequence of the file. A new variable MUST be the last one.
-- **FR-012**: A save MUST change only the edited variables. It MUST keep the sequence, the unknown fields, and the
-  unsupported options.
+- **FR-012**: A save MUST change only the edited variables, except for the move of a secret value (FR-020). It MUST keep
+  the sequence, the unknown fields, and the unsupported options.
 - **FR-013**: A variable name MUST NOT be empty. An environment MUST NOT get two enabled variables with the same name.
 - **FR-014**: A value MUST accept variables, for example `{{host}}/v1`. The editor MUST show the typed text and not the
   result.
@@ -306,6 +318,8 @@ Secret variables:
 
 - **FR-019**: Users MUST be able to mark a variable as secret and to remove this mark.
 - **FR-020**: The workspace MUST NOT write a secret value to an environment file or to a different OpenCollection file.
+  If an environment file already contains a secret value, the next save MUST move it to the secret file. If the value
+  cannot move, the save MUST write no file and show an error. A rename MUST refuse such an environment with an error.
 - **FR-021**: When users mark a plain variable as secret, the next save MUST move its value from the environment file to
   the secret file. A variable with variants MUST NOT get the mark.
 - **FR-022**: When users remove the secret mark, the value MUST become empty. The workspace MUST NOT copy the secret
@@ -318,7 +332,7 @@ Secret variables:
 - **FR-048**: If Git already tracks the secret file, the workspace MUST NOT write the value. It MUST tell the user to
   remove the file from Git first.
 - **FR-049**: Outside a Git repository, the workspace MUST write the value without this check. If it cannot get the Git
-  status, it MUST ask for permission.
+  status, it MUST NOT write the value. It MUST show an error and keep the edits.
 - **FR-050**: A write of the secret file MUST change only the entry of the edited variable. It MUST keep all other lines
   and comments. A new secret file MUST be readable only by its owner, if the system supports this.
 - **FR-051**: The workspace MUST write the secret file before the environment file. An error in one of the two writes
@@ -327,8 +341,9 @@ Secret variables:
   `.env.<environment>`. The environment file MUST name this file. The create MUST NOT change an existing secret file.
 - **FR-054**: While an environment with its own secret file is active, the application does not read the common file
   `.env`. The editor MUST show the name of the secret file that applies.
-- **FR-055**: A rename MUST also rename the own secret file, if no other environment uses it. If this file contains a
-  value, the rules FR-046 to FR-049 MUST also apply to its new name.
+- **FR-055**: A rename MUST also rename the own secret file, if no other environment uses it. The environment file MUST
+  then name the new file. If the own secret file does not exist, the environment file MUST also get the new name. If the
+  secret file contains a value, the rules FR-046 to FR-049 MUST also apply to its new name.
 - **FR-059**: If the own secret file of an environment does not exist, the application MUST use it as an empty file.
   This rule also applies to the headless run. A different missing secret file MUST give an error, as in feature 001.
 - **FR-060**: If a secret value contains a variable, the workspace MUST tell the user that it does not replace this
@@ -339,7 +354,8 @@ Secret variables:
   here, and it MUST apply only to the selected environment.
 - **FR-025**: The editor MUST show for each secret variable if a value is available and which source supplies it.
 - **FR-026**: If a plain variable has a credential name and a literal value, a save MUST offer to mark it as secret.
-  Users MUST be able to keep it plain. The workspace MUST ask only once for each variable in a session.
+  Users MUST be able to keep it plain. After one of these two answers, the workspace MUST NOT ask again for this
+  variable in the session. A cancel is not an answer, so the next save MUST ask again.
 - **FR-027**: The workspace MUST mask a new secret value in all responses, logs, and messages before its first use.
 - **FR-028**: The log MUST NOT contain the name or the value of a variable.
 

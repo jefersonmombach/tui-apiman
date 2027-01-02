@@ -80,17 +80,20 @@ A change exists only in these cases:
 - The user renamed a secret variable that has an entry. `replace` is false, so an existing entry with the new name
   applies. The workspace tells this to the user.
 
+`save_environment` itself moves the secret values that are already in the environment file. See
+[research.md](./research.md#r17-secret-value-that-is-already-in-an-environment-file).
+
 ### EnvironmentWriteOptions
 
 | Field | Type | Default | Dialog that sets it |
 |-------|------|---------|---------------------|
 | `file` | `WriteOptions` | no permission | File changed, and deleted comments |
 | `add_to_gitignore` | `bool` | `false` | Secret file that Git does not ignore |
-| `allow_unchecked` | `bool` | `false` | Git status that is not available |
 
 ### SecretFileState
 
-The values are `NoRepository`, `Ignored`, `Tracked`, `NotIgnored`, and `Unknown`. See
+The values are `NoRepository`, `Ignored`, `Tracked`, `NotIgnored`, and `Unknown`. No permission changes the refusal for
+`Tracked` and `Unknown`. See
 [research.md](./research.md#r5-check-with-git).
 
 ### Validation
@@ -103,6 +106,8 @@ The values are `NoRepository`, `Ignored`, `Tracked`, `NotIgnored`, and `Unknown`
 | The name of a variable is not empty. | `EmptyVariableName` | Save |
 | Two enabled variables have different names. | `DuplicateVariable` | Save |
 | The secret file can contain the name of a secret variable. | `SecretNameNotSupported` | Save |
+| Each secret value in the environment file can move to the secret file (R17). | `LiteralSecret` | Save |
+| No secret value is in the environment file. | `LiteralSecret` | Rename |
 | The new secret file is not larger than the limit of feature 001. | `LimitExceeded` | Save |
 
 ## `apiman-engine`
@@ -165,4 +170,5 @@ Editing ── Ctrl+S ──> Checked ──> Saving ──> Saved ──> Editi
 
 - No path from a cancel or from an error deletes an edit.
 - After a save that a close or a quit started, the workspace continues with this action.
-- `AppState::credential_names_asked` contains the pairs of environment and variable of the session (FR-026).
+- `AppState::credential_names_asked` contains the pairs of environment and variable of the session (FR-026). A pair goes
+  in only after "mark as secret" or "keep plain", and not after a cancel.

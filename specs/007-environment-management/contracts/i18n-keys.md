@@ -16,7 +16,6 @@ error keys and the key groups. The tasks add the other keys together with their 
 | `tui.environment.*` | Titles, purpose, buttons, sources, and lines of the selector and the editor |
 | `tui.dialog.credential_names.*` | Variables with a credential name |
 | `tui.dialog.ignore_secret_file.*` | Secret file that Git does not ignore, with the argument `path` |
-| `tui.dialog.unchecked_secret_file.*` | Git status that is not available, with the argument `path` |
 | `tui.dialog.delete_environment.*` | Name, number of variables, and the text about lost values |
 | `tui.dialog.missing_secret_file.*` | Missing secret file, with the argument `path` |
 | `tui.choice.*` | `mark_secret`, `keep_plain`, `add_to_gitignore`, `delete_environment`, `delete_with_secrets`, `create_file` |

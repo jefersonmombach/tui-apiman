@@ -44,7 +44,8 @@ dotEnvFilePath: .env.dev
 | `value` with variants | Not permitted | Not applicable |
 
 - `name`, `description`, and `disabled` stay.
-- A `secret: true` variable that already has a `value` keeps it until the user changes this variable.
+- If a `secret: true` variable already has a `value`, the next save moves it to the secret file (FR-020). A value that
+  cannot move gives an error, and the save writes no file.
 - All files are valid in the official schema.
 
 ## Secret file
@@ -71,11 +72,22 @@ The file that applies is `dotEnvFilePath`, or `.env` in the collection root with
 | Tracked | No write. The message tells the user to remove the file from Git. |
 | Not ignored, in the collection | Question. With permission, one line is added to `.gitignore`. |
 | Not ignored, outside the collection | No write, with a message |
-| Git status not available | Question |
+| Git status not available | No write, with a message |
 
 The line in `.gitignore` is `/` with the path from the collection root, for example `/.env.dev`. The separator is always
 `/`. A backslash comes before `\`, `*`, `?`, `[`, `]`, and a space at the end. The file keeps its line ends and all
 other lines. If `.gitignore` is a link to a file outside the collection, the workspace does not change it.
+
+## Rename
+
+| Own secret file | Secret file after the rename | `dotEnvFilePath` after the rename |
+|-----------------|------------------------------|-----------------------------------|
+| Exists, and no other environment uses it | New name | New name |
+| Does not exist | No file | New name |
+| Exists, and a different environment uses it | No change | No change |
+
+A secret file with a different name and its `dotEnvFilePath` never change. `name` always gets the new name, except in a
+damaged file.
 
 ## Missing secret file
 

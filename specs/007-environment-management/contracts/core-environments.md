@@ -48,7 +48,11 @@ Rules:
 - The environment files must be in the collection after the resolution of links. A permission in `PathAccess` does not
   change this rule.
 - The secret file uses `PathAccess`, as the loader does.
-- `rename_environment` also works for a damaged file. It then changes only the file name.
+- `rename_environment` also works for a damaged file. It then changes only the file name. The table "Rename" in
+  [files.md](./files.md#rename) gives all other changes.
+- `save_environment` moves each secret value of the environment file to the secret file. `rename_environment` refuses a
+  file with such a value.
+- No option permits a write of a secret value with the state `Tracked` or `Unknown`.
 - After an error, the files have their old content, or the secret file already has the new value. No value is lost.
 
 ## Environment document
@@ -93,7 +97,7 @@ pub fn write::prepare_private(target: &Path, bytes: &[u8]) -> Result<PreparedWri
 ```
 
 - For each accepted value, `DotenvValues::parse` gives the same value after `set`. A test uses the values of
-  [research.md](../research.md#evidence).
+  [research.md](../research.md#r4-write-of-a-secret-file).
 - `prepare_private` gives a new file the mode `0600` on Unix.
 
 `load_dotenv` gets the rule for a missing own secret file from [files.md](./files.md#missing-secret-file). The headless
@@ -119,6 +123,7 @@ It does not change the repository. It uses the time limit of `GitClient`.
 | `SecretFileTracked` | `error.environment.secret_file_tracked` | `path` |
 | `SecretFileNotIgnored` | `error.environment.secret_file_not_ignored` | `path` |
 | `SecretFileUnchecked` | `error.environment.secret_file_unchecked` | `path` |
+| `LiteralSecret` | `error.environment.literal_secret` | `name` |
 | `SecretFileInUse` | `error.environment.secret_file_in_use` | `path` |
 
 `InvalidName`, `NameInUse`, `OutsideCollection`, `WriteConflict`, `CommentLoss`, and `LimitExceeded` keep their keys. No
